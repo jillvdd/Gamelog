@@ -419,6 +419,7 @@
 "backup.snapshotSaved" = "復元前のスナップショットを保存しました";
 "backup.emptyRestoreTitle" = "空のライブラリが見つかりました";
 "backup.emptyRestoreMessage" = "現在のライブラリは空ですが、自動バックアップに %lld 件のゲームがあります。復元しますか？";
+"backup.emptyRestoreNoAccounts" = "このバックアップにはゲームアカウントの連携が含まれていません。復元後に再連携が必要です。";
 "backup.restoreNow" = "バックアップから復元";
 "backup.keepEmpty" = "空のままにする";
 "backup.nowDone" = "バックアップを保存しました";

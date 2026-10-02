@@ -419,6 +419,7 @@
 "backup.snapshotSaved" = "恢复前快照已保留";
 "backup.emptyRestoreTitle" = "检测到库为空";
 "backup.emptyRestoreMessage" = "当前库为空，本地自动备份包含 %lld 款游戏。是否从自动备份恢复？";
+"backup.emptyRestoreNoAccounts" = "该备份不含游戏账号绑定，恢复后需要重新绑定。";
 "backup.restoreNow" = "从备份恢复";
 "backup.keepEmpty" = "保留空库";
 "backup.nowDone" = "已保存备份";

@@ -159,6 +159,19 @@ enum PlatformMigration {
             }
         }
 
+        // localId 幂等回填（2026-10-02 §93）：旧库的行 `localId == nil`，而它现在是
+        // 记录↔条目的绑定键（备份往返按它挂接）。只取需要的行（命中通常 0 行），
+        // 新行在 `Game.init` 已当场赋值。与上面平台改名同一条纪律：不用一次性闸门 ——
+        // 导入的备份可能带 nil 进来（由 applyGame 兜底，此处再兜一层）。
+        if let games = try? context.fetch(
+            FetchDescriptor<Game>(predicate: #Predicate { $0.localId == nil })
+        ) {
+            for game in games {
+                game.localId = UUID()
+                changed = true
+            }
+        }
+
         let logoRewriteKey = "migration.logoVerticalBottom20260828"
         if !UserDefaults.standard.bool(forKey: logoRewriteKey) {
             if let games = try? context.fetch(FetchDescriptor<Game>()) {

@@ -26,6 +26,10 @@ struct BackupScanResult: Sendable {
     /// `games` 键是否出现（缺失 = 非法备份，与 bulk 解码同口径报 keyNotFound）。
     var hasGamesKey = false
     var gameRanges: [BackupByteRange] = []
+    /// `accounts` 键的区间；nil = 旧版备份不含账号段（与 bulk 解码的 Optional 同口径）。
+    var accountsRange: BackupByteRange?
+    /// `records` 键的区间；nil = 旧版备份不含记录段（导入时保持现状）。
+    var recordsRange: BackupByteRange?
     var versionRange: BackupByteRange?
     var exportedAtRange: BackupByteRange?
     var groupsRange: BackupByteRange?
@@ -50,10 +54,16 @@ struct BackupCustomization: Sendable {
 /// `games` 之外的小顶层字段解码结果。
 struct BackupHeaderData: Sendable {
     var groups: [GroupDTO]
+    /// 绑定账号段；nil = 旧版备份不含该键（导入时保持现状，且恢复询问要提示需重新绑定）。
+    var accounts: [LinkedAccountDTO]?
+    /// 来源记录段；nil = 旧版备份不含该键（导入时保持现状）。
+    var records: [ExternalRecordDTO]?
     var customization: BackupCustomization
 }
 
 extension GroupDTO: Sendable {}
+extension LinkedAccountDTO: Sendable {}
+extension ExternalRecordDTO: Sendable {}
 
 enum StreamingBackupReader {
 
@@ -110,6 +120,21 @@ enum StreamingBackupReader {
             throw corrupted("groups missing")
         }
         let groups = try decoder.decode([GroupDTO].self, from: groupsData)
+        // accounts：键可以整体缺席（旧版备份）→ nil；存在就必须是数组。
+        let accounts: [LinkedAccountDTO]?
+        if let accountsData = try raw(scan.accountsRange, required: false, key: "accounts") {
+            accounts = try decoder.decode([LinkedAccountDTO].self, from: accountsData)
+        } else {
+            accounts = nil
+        }
+        // records 同理缺省 → nil（旧版备份）；单字段 64MB 上限见 raw()（记录段是中小体量，
+        // 真正的体积主体是 games，它走逐元素区间不受此限）。
+        let records: [ExternalRecordDTO]?
+        if let recordsData = try raw(scan.recordsRange, required: false, key: "records") {
+            records = try decoder.decode([ExternalRecordDTO].self, from: recordsData)
+        } else {
+            records = nil
+        }
         func str(_ range: BackupByteRange?, key: String) throws -> String? {
             guard let data = try raw(range, required: false, key: key) else { return nil }
             // 字段存在但值为 `null`（BackupWriter 对未设置项写 null）→ 解为 nil，
@@ -124,7 +149,8 @@ enum StreamingBackupReader {
             bannerSubtitle: try str(scan.bannerSubtitleRange, key: "bannerSubtitle"),
             bannerBackgroundBase64: try str(scan.bannerBackgroundRange, key: "bannerBackgroundBase64")
         )
-        return BackupHeaderData(groups: groups, customization: customization)
+        return BackupHeaderData(groups: groups, accounts: accounts, records: records,
+                                customization: customization)
     }
 
     /// 单个游戏区间 → `GameDTO`（复用同一 FileHandle，按序 seek 读）。
@@ -330,6 +356,8 @@ private struct ScanCursor {
                 case "version": result.versionRange = range
                 case "exportedAt": result.exportedAtRange = range
                 case "groups": result.groupsRange = range
+                case "accounts": result.accountsRange = range
+                case "records": result.recordsRange = range
                 case "username": result.usernameRange = range
                 case "avatarBase64": result.avatarRange = range
                 case "iconBase64": result.iconRange = range

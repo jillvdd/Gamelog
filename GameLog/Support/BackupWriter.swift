@@ -19,9 +19,9 @@ actor BackupWriter {
     static let backupBatchSize = 32
 
     /// 流式写整个备份到 url。返回写入字节数。
-    /// - 顶层结构按 BackupDTO 字段顺序手拼：version / exportedAt / groups / games /
-    ///   username / avatarBase64 / iconBase64 / bannerTitle / bannerSubtitle / bannerBackgroundBase64
-    /// - groups 数组一次编码（体量小）；games **逐个**编码写盘（单游戏峰值 ~几十 MB）
+    /// - 顶层结构按 BackupDTO 字段顺序手拼：version / exportedAt / groups / accounts / games /
+    ///   records / username / avatarBase64 / iconBase64 / bannerTitle / bannerSubtitle / bannerBackgroundBase64
+    /// - groups 与 accounts 数组一次编码（体量小）；games **逐个**编码写盘（单游戏峰值 ~几十 MB）
     /// - 头像/图标/横幅背景 PNG 由调用方传入（后台读文件），base64 后写盘
     /// - `atomic` = 先写同目录临时件再换名。**macOS NSSavePanel 选定的路径只有目标文件
     ///    本身有沙盒授权，同目录新建临时件会被拒**，该场景必须传 false 直写目标。
@@ -38,6 +38,17 @@ actor BackupWriter {
         modelContext.rollback()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+
+        // localId 兜底回填（2026-10-02 §93）：写入是绑定键唯一能进入备份的通道 ——
+        // 库里若还有没回填的行（启动迁移失败过 / 本函数被绕过启动链调用），先补上再写，
+        // 否则这些游戏写出的备份**永远不会**能与记录建立绑定。save 失败必须抛：
+        // 写一份缺绑定键的备份 = 静默丢用户数据，宁可本次导出失败。
+        let unbackfilled = try modelContext.fetch(
+            FetchDescriptor<Game>(predicate: #Predicate { $0.localId == nil }))
+        if !unbackfilled.isEmpty {
+            for game in unbackfilled { game.localId = UUID() }
+            try modelContext.save()
+        }
 
         // 先写临时文件、成功后原子换名：中途被杀只留孤儿临时件，目标文件（旧备份）完好。
         let tmpURL = atomic
@@ -82,6 +93,14 @@ actor BackupWriter {
         }
         try write(Data("\"groups\":".utf8))
         try write(try encoder.encode(groupDTOs))
+        // accounts（小，一次编）—— 只有元数据，凭证不在模型里、也就不会出现在这里。
+        // 按 localId 排序：写出序确定，两份同内容备份可逐字节比对（与 groups 按 name 同理）。
+        let accounts = try modelContext.fetch(FetchDescriptor<LinkedAccount>())
+        let accountDTOs: [LinkedAccountDTO] = accounts
+            .sorted { $0.localId.uuidString < $1.localId.uuidString }
+            .map { LinkedAccountDTO(from: $0) }
+        try write(Data(",\"accounts\":".utf8))
+        try write(try encoder.encode(accountDTOs))
         try write(Data(",\"games\":[".utf8))
 
         // games：按游标分批取、逐款编码写盘（2026-09-29 审计 P1）。
@@ -142,6 +161,20 @@ actor BackupWriter {
         // 收尾再回滚一次：最后一批的对象同样不该留到下一次写盘。
         modelContext.rollback()
 
+        // records（来源记录：条目绑定 + 抓取数据；中量级，一次编）。写出序确定与 groups/accounts 同理：
+        // 按 (provider, account, titleId) 排完再写，两份同内容备份可逐字节比对。
+        // gameLocalId 经 `liveGame` 取 —— 已删/脱离 context 的条目一律视为未绑定（与 UI 同一条守卫）。
+        let records = try modelContext.fetch(FetchDescriptor<ExternalGameRecord>())
+        let recordDTOs: [ExternalRecordDTO] = records
+            .sorted {
+                ($0.providerRaw, $0.externalAccountId, $0.titleId)
+                    < ($1.providerRaw, $1.externalAccountId, $1.titleId)
+            }
+            .map { ExternalRecordDTO(from: $0) }
+        try write(Data(",\"records\":".utf8))
+        try write(try encoder.encode(recordDTOs))
+        modelContext.rollback()
+
         // 自定义项（与 BackupManager.encode 同字段名；缺省 = null）
         try write(Data(",\"username\":".utf8))
         try write(try encoder.encode(username))
@@ -168,29 +201,89 @@ actor BackupWriter {
         return total
     }
 
-    /// 流式统计备份文件里的游戏数（数 `"reviewTitle"` 出现次数——每个 GameDTO 恰好一个；
-    /// 用户文本里的引号在 JSON 中转义为 `\"`，不会误配）。不把文件整个读进内存
-    /// （备份可达数百 MB）。供启动空库恢复询问用。
-    static func countGames(at url: URL) -> Int {
-        guard let fh = try? FileHandle(forReadingFrom: url) else { return 0 }
-        defer { try? fh.close() }
-        let needle = Array("\"reviewTitle\"".utf8)
-        var window: [UInt8] = []
-        var count = 0
-        let chunkSize = 1 << 20
-        while let chunk = try? fh.read(upToCount: chunkSize), !chunk.isEmpty {
-            window.append(contentsOf: Array(chunk))
-            while let range = window.firstRange(of: needle) {
-                count += 1
-                window.removeSubrange(0..<range.upperBound)
+    /// 流式统计备份文件里的游戏数 / 账号数 / 是否含 `accounts` 键。供启动空库恢复询问用。
+    ///
+    /// **结构化的：直接复用 `StreamingBackupReader.scan`**（每一次导入都走的那台字节状态机）。
+    /// 此前按「`"localId"` 出现次数」数账号 —— `GameDTO` 也带上 `localId` 之后会数成
+    /// 「游戏数 + 账号数」（735 款游戏报成 735 个账号，2026-10-02 决策②）。结构口径下：
+    /// - 游戏数 = `games` 数组元素个数（键盘值/用户文本一概不参与）；
+    /// - 账号数 = `accounts` 数组 depth-1 元素个数（数结构、不数字节）。
+    ///
+    /// 性能实测（本机 1.0GB / 1.18GB 真实备份）：**1.06s / 1.08s**，与旧 memmem 扫针法相当
+    ///（1.7s @1.18GB），并且省掉了「多针游标」那套只为本函数存在的机制。
+    /// 扫描失败（文件截断/结构非法）→ 全零返回：拿不出统计就不弹恢复询问（导入同样会失败）。
+    static func countContents(at url: URL) -> BackupFileContents {
+        guard let scan = try? StreamingBackupReader.scan(url: url) else {
+            return BackupFileContents(gameCount: 0, accountCount: 0, hasAccountsKey: false)
+        }
+        var accounts = 0
+        var hasAccountsKey = false
+        if let range = scan.accountsRange,
+           let fh = try? FileHandle(forReadingFrom: url),
+           let data = try? StreamingBackupReader.read(fh, range) {
+            // `accounts` 必须是数组才算「带账号段」（手改过的文件可能写 null/对象）：
+            // 认不出来按没有处理 —— 恢复询问会提示「需重新绑定」，比说「带绑定」却恢复不出来好。
+            if let first = data.first(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }),
+               first == 0x5B {
+                hasAccountsKey = true
+                accounts = countTopLevelElements(in: data)
             }
-            // 保留窗口尾部防跨块漏配（needle 长度 - 1 即可，留整长更稳）。
-            if window.count > needle.count * 2 {
-                window.removeFirst(window.count - needle.count)
+        }
+        return BackupFileContents(gameCount: scan.gameRanges.count, accountCount: accounts,
+                                  hasAccountsKey: hasAccountsKey)
+    }
+
+    /// 数一个 JSON 数组（`data` 含首尾方括号）里 depth-1 的元素个数。
+    /// 字符串与转义按状态跳过（元素内的引号/括号/逗号不参与结构计数）。
+    private static func countTopLevelElements(in data: Data) -> Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var count = 0
+        var atElementStart = false
+        for byte in data {
+            if inString {
+                if escaped { escaped = false }
+                else if byte == 0x5C { escaped = true }
+                else if byte == 0x22 { inString = false }
+                continue
+            }
+            if byte == 0x22 {                                   // 字符串起始（可能是元素）
+                if depth == 1 && atElementStart { count += 1; atElementStart = false }
+                inString = true
+                continue
+            }
+            switch byte {
+            case 0x5B:                                          // [
+                if depth == 1 && atElementStart { count += 1; atElementStart = false }
+                depth += 1
+                if depth == 1 { atElementStart = true }
+            case 0x7B:                                          // {
+                if depth == 1 && atElementStart { count += 1; atElementStart = false }
+                depth += 1
+            case 0x5D, 0x7D:                                    // ] }
+                depth -= 1
+            case 0x2C:                                          // ,
+                if depth == 1 { atElementStart = true }
+            case 0x20, 0x09, 0x0A, 0x0D:
+                break
+            default:                                            // 标量起始
+                if depth == 1 && atElementStart { count += 1; atElementStart = false }
             }
         }
         return count
     }
+}
+
+/// 备份文件内容统计（启动空库恢复询问用）。
+struct BackupFileContents: Sendable {
+    let gameCount: Int
+    /// `accounts` 数组的元素个数（结构口径；老实现数 `localId` 出现次数，
+    /// `GameDTO` 带上 `localId` 后那个口径会把游戏数也数进账号）。
+    let accountCount: Int
+    /// 是否含 `accounts` 键。false = 该备份由账号入备份之前的旧版本写出，
+    /// 恢复回去**不会**带绑定，界面必须提前说明。
+    let hasAccountsKey: Bool
 }
 
 /// 写备份文件本身建不出来（目录缺失/不可写）。与「磁盘写满」（在 `fh.write` 处抛真实 POSIX 错）

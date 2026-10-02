@@ -29,13 +29,15 @@ actor BackupImporter {
     /// 替换开始（clear 已执行）后的任何失败统一包装为 `ImportError.replacementFailed`，
     /// 调用方据此决定「库可能半替换 → 从快照回滚」；扫描/头字段失败不裹（DB 未动）。
     func applyStreaming(url: URL, requestAccess: Bool, scan: BackupScanResult,
-                        groups: [GroupDTO],
+                        groups: [GroupDTO], accounts: [LinkedAccountDTO]?,
+                        records: [ExternalRecordDTO]?,
                         onProgress: @escaping @Sendable (Int, Int) -> Void) throws {
         let didStart = requestAccess ? url.startAccessingSecurityScopedResource() : false
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
         let total = max(1, scan.gameRanges.count)
         do {
             let session = try BackupManager.beginReplace(groups: groups, into: modelContext, batching: true)
+            try session.applyAccounts(accounts)
             // 在 beginReplace（已清库）之后打开：读盘失败经外层 catch 归为 replacementFailed → 触发回滚。
             let fh = try FileHandle(forReadingFrom: url)
             defer { try? fh.close() }
@@ -51,6 +53,8 @@ actor BackupImporter {
                 }
                 onProgress(index + 1, total)
             }
+            // 记录段在游戏段之后：绑定按 gameLocalId 解析（映射由 applyGame 边建边走）。
+            try session.applyRecords(records)
             try session.finish(save: true)
         } catch let error as ImportError {
             throw error

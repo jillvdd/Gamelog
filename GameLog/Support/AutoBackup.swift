@@ -397,10 +397,10 @@ final class AutoBackup: ObservableObject {
             afterWriteGate { [weak self] in
                 guard let self else { return }
                 Task.detached(priority: .utility) { [weak self] in
-                    let count = BackupWriter.countGames(at: url)
+                    let contents = BackupWriter.countContents(at: url)
                     await MainActor.run { [weak self] in
-                        guard let self, self.emptyRestoreInfo == nil, count > 0 else { return }
-                        self.emptyRestoreInfo = EmptyRestoreInfo(gameCount: count)
+                        guard let self, self.emptyRestoreInfo == nil, contents.gameCount > 0 else { return }
+                        self.emptyRestoreInfo = EmptyRestoreInfo(contents: contents)
                     }
                 }
             }
@@ -641,7 +641,9 @@ final class AutoBackup: ObservableObject {
         report(0.5)
         let importer = BackupImporter(modelContainer: context.container)
         try await importer.applyStreaming(url: url, requestAccess: requestAccess,
-                                          scan: scan, groups: header.groups) { done, total in
+                                          scan: scan, groups: header.groups,
+                                          accounts: header.accounts,
+                                          records: header.records) { done, total in
             let frac = min(0.92, 0.5 + 0.42 * Double(done) / Double(max(1, total)))
             Task { @MainActor in report(frac) }
         }
@@ -871,6 +873,14 @@ extension EnvironmentValues {
 struct EmptyRestoreInfo: Identifiable {
     let id = UUID()
     let gameCount: Int
+    /// 备份里是否带账号段。false = 该文件由「账号入备份」之前的版本写出，
+    /// 恢复只回游戏不回绑定 —— 必须当场说清，否则用户以为「都恢复了」却又找不到账号。
+    let carriesAccounts: Bool
+
+    init(contents: BackupFileContents) {
+        gameCount = contents.gameCount
+        carriesAccounts = contents.hasAccountsKey
+    }
 }
 
 /// 根视图包装：承载启动检查与「检测到库为空」恢复询问。
@@ -895,6 +905,18 @@ struct AutoBackupContainer<Content: View>: View {
             get: { backup.emptyRestoreInfo != nil },
             set: { if !$0 { backup.dismissEmptyRestore() } }
         )
+    }
+
+    /// 空库恢复询问正文。旧版备份（不含账号段）追加一句「恢复后需重新绑定」——
+    /// 2026-10-02 事故：空库恢复把 591 款游戏救回来了，账号绑定却静默全丢，
+    /// 因为备份格式压根没覆盖那张表，而弹窗只说「恢复」。
+    private var emptyRestoreMessage: String {
+        var text = L10n.tr("backup.emptyRestoreMessage",
+                           [backup.emptyRestoreInfo?.gameCount ?? 0], lang: language)
+        if backup.emptyRestoreInfo?.carriesAccounts == false {
+            text += "\n" + L10n.tr("backup.emptyRestoreNoAccounts", lang: language)
+        }
+        return text
     }
 
     var body: some View {
@@ -931,11 +953,7 @@ struct AutoBackupContainer<Content: View>: View {
             .platformConfirmDialog(
                 L10n.tr("backup.emptyRestoreTitle", lang: language),
                 isPresented: emptyRestoreBinding,
-                message: L10n.tr(
-                    "backup.emptyRestoreMessage",
-                    [backup.emptyRestoreInfo?.gameCount ?? 0],
-                    lang: language
-                ),
+                message: emptyRestoreMessage,
                 cancelTitle: L10n.tr("backup.keepEmpty", lang: language),
                 actions: [
                     ConfirmAction(title: L10n.tr("backup.restoreNow", lang: language)) {

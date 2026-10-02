@@ -7,7 +7,23 @@ struct BackupDTO: Codable {
     var version: Int
     var exportedAt: Date
     var groups: [GroupDTO]
+    /// 绑定的外部账号（**只有元数据，凭证一律不进备份**）。
+    /// 旧版备份缺此字段 → nil，导入时保持现状。
+    ///
+    /// 为什么非要把账号放进备份：`localId` 是凭证在 Keychain 里的挂接键
+    /// （`AccountCredentialStore.owner = "<provider>.<localId>"`）。整库替换把账号行抹掉之后，
+    /// 钥匙串里那条 session token 就成了无主孤儿 —— 用户只能重新登录一次 Nintendo/PSN/Xbox。
+    /// 2026-10-02 事故即此：store 被换成空库 → 自动备份救回 591 款游戏，账号却全没了。
+    var accounts: [LinkedAccountDTO]?
     var games: [GameDTO]
+    /// 来源记录（绑定 + 抓取数据）。旧版备份缺此字段 → nil，导入时保持现状。
+    ///
+    /// 为什么记录要进备份（2026-10-02 事故的第二道缺口，与账号段同源）：整库替换会先把
+    /// 账号行删掉 → `.cascade` 把名下全部记录一起删；而**重新同步恢复不了绑定** ——
+    /// 匹配线索（`conceptId` / 已存在记录的同名字段）本来就取自「已经绑上的记录」，
+    /// 记录没了线索也就没了。用户重新绑定账号后 668 条记录与条目的绑定断掉的根因即此。
+    /// 记录里同时带着抓取到的来源数据（时长/奖杯/成就/游玩时间），恢复后无需等一次同步。
+    var records: [ExternalRecordDTO]?
     /// 三项自定义（旧版备份无此字段 → nil，导入时保持现状）。
     var username: String?
     var avatarBase64: String?
@@ -22,6 +38,72 @@ struct GroupDTO: Codable {
     var name: String
     /// 分组评价。旧版备份缺字段 → nil，导入时保持现状。
     var review: String?
+}
+
+/// 一个绑定账号的可恢复部分。
+///
+/// **刻意不含**：
+/// - 凭证（session token / NPSSO / OpenXBL key）—— 从来只进 Keychain，见 `KeychainStore` 红线。
+/// - `country` / `birthday` —— 任天堂 `users/me` 给的个人信息，下次同步原地取回，
+///   没必要抄进一份能被 AirDrop 出去的明文 JSON。
+/// - `lastSyncAt` / `lastSyncRecordCount` / `credentialStateRaw` / `credentialExpiresAt` ——
+///   都是「上次同步的时刻」类快照值，恢复后必然失真；凭证是否可用改由首次同步时的
+///   `AccountCredentialStore.refreshCredentialState` 实测判定。
+/// - `suppressedTitleIds` —— 已废弃字段（见 `LinkedAccount.suppressedTitleIds`）。
+struct LinkedAccountDTO: Codable {
+    /// 本机稳定 UUID = Keychain 条目挂接键，**必须原样往返**，否则凭证失联。
+    var localId: UUID
+    var providerRaw: String
+    var externalAccountId: String
+    var displayName: String
+    var avatarURLString: String?
+    /// 用户选的标题语言（`ExternalTitleLocale.rawValue`，空串 = 跟随 App）。
+    var titleLocaleRaw: String?
+    /// 上次实际用于取数的 locale（诊断用；下次同步刷新）。
+    var sourceLocale: String?
+    var autoSyncEnabled: Bool?
+    var linkedAt: Date?
+}
+
+/// 一条来源记录（绑定 + 抓取到的来源数据）的可恢复部分。
+///
+/// **绑定键的设计**（2026-10-02 决策①）：`gameLocalId` → `GameDTO.localId`（本机稳定 UUID）。
+/// 不用 `persistentModelID`（整库替换后全部重编）、不用「归一化游戏名」（同名游戏有歧义）、
+/// 不用 titleId（那是来源侧的去重键，本来就不唯一对应一个游戏）。账号侧解析用
+/// `(providerRaw, externalAccountId)` 两个来源侧事实 —— 在库里创建后即不变，
+/// 且账号段允许缺省（保持现状）时仍然解析得到。
+///
+/// **字段白名单 = 记录模型里全部用户可见 + 影响行为的字段**（对齐 `LinkedAccountDTO` 的纪律）：
+/// - 不抄 `matchStateRaw` / `hasBeenLinked` —— 已废弃字段（见模型内注释），不读写。
+/// - `skipReasonRaw` 抄（规则判决是行为判据）；体验版/试玩版那两个派生 case 不抄
+///   （由 `versionTypeRaw` 派生，同一事实不存两处）。
+/// - 时刻类快照抄（`firstSeenAt`/`lastSeenAt`/`presentInLastSync`）：它们是**来源侧事实**
+///   （「这条还在不在来源响应里」），不是本机状态，恢复后仍然为真。
+struct ExternalRecordDTO: Codable {
+    var providerRaw: String
+    var externalAccountId: String
+    var titleId: String
+    var conceptId: String?
+    var titleName: String
+    var platform: String
+    var platformRaw: String?
+    var versionTypeRaw: String
+    /// 规则判决落库值（只有 `xboxPCWithoutPlaytime` 一档；nil = 没被规则跳过）。
+    var skipReasonRaw: String?
+    var firstPlayedAt: Date?
+    var lastPlayedAt: Date?
+    var playedSeconds: Int?
+    var playCount: Int?
+    /// 奖杯/成就进度按值类型整体往返（模型侧唯一读写口，见 `ExternalGameRecord.trophies`）。
+    var trophies: TrophyProgress?
+    var achievements: AchievementProgress?
+    var imageURLString: String?
+    var firstSeenAt: Date?
+    var lastSeenAt: Date?
+    var presentInLastSync: Bool?
+    var isIgnored: Bool?
+    /// 绑定的库条目（`GameDTO.localId`）；nil = 未绑定（保持未绑定）。
+    var gameLocalId: UUID?
 }
 
 struct GameDTO: Codable {
@@ -62,6 +144,16 @@ struct GameDTO: Codable {
     /// 「最近编辑」排序失真（2026-09-05 审计）。
     var createdAt: Date?
     var updatedAt: Date?
+    /// 本机稳定条目 ID：**记录绑定（`ExternalRecordDTO.gameLocalId`）挂接它**
+    /// （旧版备份缺字段 → nil，导入补新 UUID）。理由见 `Game.localId`。
+    var localId: UUID?
+    /// 是否外部账号导入自动建库（旧版备份缺字段 → nil，导入默认 false）。
+    /// 不进备份的话，恢复后「清空该账号的导入数据」再也认不出哪些是同步替用户建的
+    ///（`ExternalAccountBinder.purgeImportedData` 的来路标记，2026-09-05 起就漏了）。
+    var isAutoCreated: Bool?
+    /// 版本类型 raw（`GameVersion`；旧版备份缺字段 → nil，导入无标记）。
+    /// 不进备份的话，恢复后试玩版标记静默消失（体验版白名单的判定依赖它）。
+    var versionTypeRaw: String?
 }
 
 /// 一条持有记录（版本 + 数量 + 最多 6 张照片 base64 + 藏品档案全字段）。
@@ -106,15 +198,20 @@ struct CompletionDTO: Codable {
 /// 把整个库序列化成单个 JSON 文件（封面以 base64 内嵌），可整体导回。
 enum BackupManager {
 
-    /// 导出：所有游戏 + 分组 → JSON。
-    /// 字段映射唯一入口 = GameDTO(from:)（Support/Game+Backup.swift）。
-    static func encode(games: [Game], groups: [GameGroup]) throws -> Data {
+    /// 导出：所有游戏 + 分组 + 绑定账号 + 来源记录 → JSON。
+    /// 字段映射唯一入口 = GameDTO(from:) / LinkedAccountDTO(from:) / ExternalRecordDTO(from:)
+    ///（Support/Game+Backup.swift）。
+    static func encode(games: [Game], groups: [GameGroup],
+                       accounts: [LinkedAccount] = [],
+                       records: [ExternalGameRecord] = []) throws -> Data {
         let customization = UserCustomization.encodedCustomization()
         let dto = BackupDTO(
             version: 1,
             exportedAt: .now,
             groups: groups.map { GroupDTO(name: $0.name, review: $0.review) },
+            accounts: accounts.map { LinkedAccountDTO(from: $0) },
             games: games.map { GameDTO(from: $0) },
+            records: records.map { ExternalRecordDTO(from: $0) },
             username: customization.username,
             avatarBase64: customization.avatarBase64,
             iconBase64: customization.iconBase64,
@@ -168,14 +265,17 @@ enum BackupManager {
     static func apply(_ dto: BackupDTO, into context: ModelContext,
                       onProgress: ((Int, Int) -> Void)? = nil) throws {
         let session = try beginReplace(groups: dto.groups, into: context, batching: false)
+        try session.applyAccounts(dto.accounts)
         let total = dto.games.count
         for (index, gameDTO) in dto.games.enumerated() {
             // 进度上报（后台导入链用；每 50 个游戏一次 + 末尾一次，主线程节流见调用方）。
-            if let onProgress = onProgress, (index % 50 == 0 || index + 1 == total) {
+            if let onProgress, index % 50 == 0 || index + 1 == total {
                 onProgress(index + 1, total)
             }
             try session.applyGame(gameDTO)
         }
+        // 记录段在游戏段之后应用：绑定按 `gameLocalId` 查 `applyGame` 建好的映射。
+        try session.applyRecords(dto.records)
     }
 
     /// 增量替换入口：清空现有 + 分组重建。整库替换（bulk / 流式）两条路径共用，防口径漂移。
@@ -200,6 +300,11 @@ final class BackupApplySession {
     private let batching: Bool
     private var groupMap: [String: GameGroup] = [:]
     private var processed = 0
+    /// 本次导入已用过的条目 localId（重号只留第一个）。绑定键必须唯一，记录才能可靠解析。
+    private var seenGameLocalIds: Set<UUID> = []
+    /// 本次导入的 localId → Game 映射（`applyRecords` 解析 `gameLocalId` 用）。
+    /// 持引用不额外占内存：这些行对象本来就注册在 context 里。
+    private var gameByLocalId: [UUID: Game] = [:]
 
     fileprivate init(context: ModelContext, groups: [GroupDTO], batching: Bool) throws {
         self.context = context
@@ -221,6 +326,42 @@ final class BackupApplySession {
         }
     }
 
+    /// 账号段重建（整库替换专用）。
+    ///
+    /// `nil` = 旧版备份不含账号段 → **一概不动现有账号**（§24「缺字段保持现状」不变量）。
+    /// 非 nil（含空数组）= 以备份为准整段替换。
+    ///
+    /// ⚠️ 删账号行会经 `.cascade` 连带删掉它名下的 `ExternalGameRecord` —— 这正是
+    /// 2026-10-02 事故里 668 条记录消失的路径。记录现在随备份一起恢复
+    ///（`applyRecords` 在游戏段之后重建，账号段替换过的照样按来源侧键解析回来）。
+    /// ⚠️ 这里**绝不**碰 Keychain：`AccountCredentialStore.deleteAll` 只属于用户显式解绑
+    /// （见 `ExternalAccountBinder.unbind`）。整库替换保留 `localId`，凭证原地续用。
+    func applyAccounts(_ dtos: [LinkedAccountDTO]?) throws {
+        guard let dtos else { return }
+        if let existing = try? context.fetch(FetchDescriptor<LinkedAccount>()) {
+            existing.forEach { context.delete($0) }
+        }
+        var seenLocalIds: Set<UUID> = []
+        for accountDTO in dtos {
+            // 认不出的 provider（未来版本新增）→ 跳过，不兜底成 Nintendo 那种假账号。
+            guard let provider = AccountProvider(rawValue: accountDTO.providerRaw) else { continue }
+            // 同 localId 只建第一个：手工编辑过的备份可能重复，否则一个凭证会挂出两个账号行。
+            guard seenLocalIds.insert(accountDTO.localId).inserted else { continue }
+            let account = LinkedAccount(
+                localId: accountDTO.localId,
+                provider: provider,
+                externalAccountId: accountDTO.externalAccountId,
+                displayName: accountDTO.displayName,
+                avatarURLString: accountDTO.avatarURLString,
+                sourceLocale: accountDTO.sourceLocale ?? "",
+                titleLocaleRaw: accountDTO.titleLocaleRaw ?? "",
+                linkedAt: accountDTO.linkedAt ?? .now
+            )
+            account.autoSyncEnabled = accountDTO.autoSyncEnabled ?? false
+            context.insert(account)
+        }
+    }
+
     /// 单款游戏重建（与整库替换共用：通关记录 / 持有记录 / 分组关系）。
     func applyGame(_ gameDTO: GameDTO) throws {
         // base64 解码/枚举解析拆出局部变量：Game init 参数 20+，全内联会超出编译器
@@ -235,6 +376,8 @@ final class BackupApplySession {
         let logoHorizontal = gameDTO.logoHorizontalRaw.flatMap(LogoBannerHorizontal.init(rawValue:)) ?? LogoBannerHorizontal.leading
         let importedStatus = gameDTO.status.flatMap(GameStatus.init(rawValue:)) ?? GameStatus.completed
         let importedCreatedAt = gameDTO.createdAt ?? Date.now
+        let importedVersion = gameDTO.versionTypeRaw.flatMap(GameVersion.init(rawValue:))
+        let importedAutoCreated = gameDTO.isAutoCreated ?? false
         let game = Game(
             name: gameDTO.name,
             nameZh: gameDTO.nameZh,
@@ -258,10 +401,22 @@ final class BackupApplySession {
             // 旧版备份缺 createdAt → .now（模型默认）；缺 status → 默认已通关。
             createdAt: importedCreatedAt,
             status: importedStatus,
-            isFavorite: gameDTO.isFavorite ?? false
+            isFavorite: gameDTO.isFavorite ?? false,
+            isAutoCreated: importedAutoCreated,
+            version: importedVersion
         )
         // updatedAt 单独恢复：init 把 updatedAt 钉成 createdAt，而导入的 updatedAt 可能更早/更晚。
         game.updatedAt = gameDTO.updatedAt ?? game.createdAt
+        // localId：备份带的照用；重号（手工编辑过的备份）只留第一个，后来的换新 UUID ——
+        // 绑定键必须唯一，否则记录会挂到不知道哪一个上（applyRecords 按首个解析）。
+        if let raw = gameDTO.localId, seenGameLocalIds.insert(raw).inserted {
+            game.localId = raw
+        } else {
+            game.localId = UUID()
+        }
+        if let resolved = game.localId {
+            gameByLocalId[resolved] = game
+        }
         game.groups = gameDTO.groupNames.compactMap { groupMap[$0.trimmingCharacters(in: .whitespaces)] }
         context.insert(game)
 
@@ -317,6 +472,67 @@ final class BackupApplySession {
         // 即 save 已经卸载了图字节，多出来的 rollback 只是每批让 groupMap 重新 fault 一次 —— 不加。
         if batching, processed % 25 == 0 {
             try context.save()
+        }
+    }
+
+    /// 记录段重建（整库替换专用）。
+    ///
+    /// `nil` = 旧版备份不含记录段 → **一概不动现有记录**（§24 不变量：游戏刚被整体替换，
+    /// 现有记录与旧游戏的关系已被摘掉，这本来就是旧备份的行为）。非 nil（含空数组）=
+    /// 以备份为准整段替换：先删现存全部记录（游戏段已重建完），再按 DTO 逐条重插。
+    ///
+    /// 解析规则（缺一个就按缺的那个的降级走，不整条失败）：
+    /// - **账号**按 `(providerRaw, externalAccountId)` 在**当前库里**解析 —— 账号段已应用过
+    ///   （替换过或保持现状都行），认不出 provider / 找不着账号的记录跳过：没有宿主账号的记录
+    ///   是孤儿，插进去只会显示成一条谁都不认识的数据。
+    /// - **条目**按 `gameLocalId` 查 `applyGame` 建好的映射；查不到（备份里没这款游戏 /
+    ///   绑的条目被裁掉）→ 保持未绑定。未绑定是正典状态（等待用户或下一次同步），不是错误。
+    /// - **重号**（手工编辑过的备份）按 `provider|accountId|titleId` 只留第一个 —— 那是记录
+    ///   的唯一键（见 `ExternalGameRecord` 头注）。
+    func applyRecords(_ dtos: [ExternalRecordDTO]?) throws {
+        guard let dtos else { return }
+        if let existing = try? context.fetch(FetchDescriptor<ExternalGameRecord>()) {
+            existing.forEach { context.delete($0) }
+        }
+        let accounts = (try? context.fetch(FetchDescriptor<LinkedAccount>())) ?? []
+        var accountMap: [String: LinkedAccount] = [:]
+        for account in accounts {
+            accountMap["\(account.providerRaw)|\(account.externalAccountId)"] = account
+        }
+        var seenKeys: Set<String> = []
+        for dto in dtos {
+            guard let provider = AccountProvider(rawValue: dto.providerRaw) else { continue }
+            guard let account = accountMap["\(dto.providerRaw)|\(dto.externalAccountId)"] else { continue }
+            guard seenKeys.insert("\(dto.providerRaw)|\(dto.externalAccountId)|\(dto.titleId)").inserted
+            else { continue }
+            let record = ExternalGameRecord(
+                provider: provider,
+                externalAccountId: dto.externalAccountId,
+                titleId: dto.titleId,
+                conceptId: dto.conceptId,
+                titleName: dto.titleName,
+                platform: dto.platform,
+                platformRaw: dto.platformRaw,
+                versionType: ExternalVersionType(rawValue: dto.versionTypeRaw) ?? .unknown,
+                skipReason: dto.skipReasonRaw.flatMap(ExternalSkipReason.init(rawValue:)),
+                firstPlayedAt: dto.firstPlayedAt,
+                lastPlayedAt: dto.lastPlayedAt,
+                playedSeconds: dto.playedSeconds,
+                playCount: dto.playCount,
+                trophies: dto.trophies,
+                achievements: dto.achievements,
+                imageURLString: dto.imageURLString,
+                firstSeenAt: dto.firstSeenAt ?? .now
+            )
+            // init 把 lastSeenAt 钉成 firstSeenAt、presentInLastSync 钉 true —— 快照值单独还原。
+            record.lastSeenAt = dto.lastSeenAt ?? record.firstSeenAt
+            record.presentInLastSync = dto.presentInLastSync ?? true
+            record.isIgnored = dto.isIgnored ?? false
+            record.account = account
+            if let gameLocalId = dto.gameLocalId {
+                record.game = gameByLocalId[gameLocalId]
+            }
+            context.insert(record)
         }
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Game↔DTO 单一映射（2026-08-29 深化）
 
-/// Game / Completion / PhysicalCopy 与备份 DTO 之间的**唯一**字段映射。
+/// Game / Completion / PhysicalCopy / LinkedAccount 与备份 DTO 之间的**唯一**字段映射。
 /// 此前同一映射存在三份手抄：BackupManager.encode、BackupWriter.writeStreamingBackup、
 /// decodeAndReplace——加新字段要改 5 处，漏一处自动备份静默丢字段。
 /// 深化后两条导出路径与导入都经这里的构造器；DataSmokeTest 的
@@ -36,7 +36,41 @@ extension GameDTO {
             status: game.status,
             isFavorite: game.isFavorite,
             createdAt: game.createdAt,
-            updatedAt: game.updatedAt
+            updatedAt: game.updatedAt,
+            localId: game.localId,
+            isAutoCreated: game.isAutoCreated,
+            versionTypeRaw: game.versionTypeRaw
+        )
+    }
+}
+
+extension ExternalRecordDTO {
+    /// 从模型构建 DTO（导出路径唯一入口，与 `GameDTO(from:)` 同一条防漂移纪律）。
+    /// `gameLocalId` 经 `liveGame` 取：已删/脱离 context 的条目视为未绑定（与 UI 同一条守卫，
+    /// 直读 `record.game` 在批量删除后会碰到已销毁模型）。
+    init(from record: ExternalGameRecord) {
+        self.init(
+            providerRaw: record.providerRaw,
+            externalAccountId: record.externalAccountId,
+            titleId: record.titleId,
+            conceptId: record.conceptId,
+            titleName: record.titleName,
+            platform: record.platform,
+            platformRaw: record.platformRaw,
+            versionTypeRaw: record.versionTypeRaw,
+            skipReasonRaw: record.skipReasonRaw,
+            firstPlayedAt: record.firstPlayedAt,
+            lastPlayedAt: record.lastPlayedAt,
+            playedSeconds: record.playedSeconds,
+            playCount: record.playCount,
+            trophies: record.trophies,
+            achievements: record.achievements,
+            imageURLString: record.imageURLString,
+            firstSeenAt: record.firstSeenAt,
+            lastSeenAt: record.lastSeenAt,
+            presentInLastSync: record.presentInLastSync,
+            isIgnored: record.isIgnored,
+            gameLocalId: record.liveGame?.localId
         )
     }
 }
@@ -81,6 +115,24 @@ extension CopyDTO {
             estValueEn: copy.estValueEn,
             purchaseDate: copy.purchaseDate,
             notes: copy.notes.isEmpty ? nil : copy.notes
+        )
+    }
+}
+
+extension LinkedAccountDTO {
+    /// 从模型构建 DTO（导出路径唯一入口，与 `GameDTO(from:)` 同一条防漂移纪律）。
+    /// 排除项与理由见 `LinkedAccountDTO` 的字段注释（凭证 / PII / 时刻类快照值一律不抄）。
+    init(from account: LinkedAccount) {
+        self.init(
+            localId: account.localId,
+            providerRaw: account.providerRaw,
+            externalAccountId: account.externalAccountId,
+            displayName: account.displayName,
+            avatarURLString: account.avatarURLString,
+            titleLocaleRaw: account.titleLocaleRaw,
+            sourceLocale: account.sourceLocale,
+            autoSyncEnabled: account.autoSyncEnabled,
+            linkedAt: account.linkedAt
         )
     }
 }

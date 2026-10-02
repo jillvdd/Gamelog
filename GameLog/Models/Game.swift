@@ -152,6 +152,18 @@ final class Game {
     /// 版本类型（GameVersion.rawValue；nil 或空为标准完整版，"demo" 为试玩版，"other" 为其他软件/工具）。
     var versionTypeRaw: String? = nil
 
+    /// 本机稳定条目 ID：**来源记录与库条目的绑定在备份里往返的挂接键**
+    ///（`ExternalRecordDTO.gameLocalId` 指它）。与 `LinkedAccount.localId` 同一条纪律、
+    /// 同一种存在理由：整库替换（备份导入）会把所有行删掉重建，`persistentModelID` 全部改变 ——
+    /// 记录要跨一次备份往返保住绑定，就需要一个**不随行重建而变的键**。
+    ///
+    /// 可选是迁移策略：旧库的行没有这个值（轻量迁移置 nil），启动时 `PlatformMigration`
+    /// 幂等回填；`Game.init` 对新行当场赋值。nil = 「还没回填」，读侧一律容忍。
+    ///
+    /// ⚠️ **不加 `@Attribute(.unique)`**：唯一约束在「先删后插、逐批 save」的导入路径上
+    /// 会变成隐式 upsert 甚至崩溃；重号一律在导入路径用内存集合去重（见 `applyGame`）。
+    var localId: UUID? = nil
+
     var version: GameVersion? {
         get {
             guard let raw = versionTypeRaw, !raw.isEmpty else { return nil }
@@ -218,6 +230,7 @@ final class Game {
         self.isFavorite = isFavorite
         self.isAutoCreated = isAutoCreated
         self.versionTypeRaw = version?.rawValue
+        self.localId = UUID()
         self.completions = []
         self.copies = []
         self.groups = []

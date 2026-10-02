@@ -1,6 +1,10 @@
 // GameLog 数据层回归冒烟测试（可重复运行，编译进产物但不编进 app）。
 // 覆盖：多对多双向、级联删除、删分组不删游戏、评分集成、零记录、别名搜索、
 //       备份全字段往返、重复导入幂等、导入替换语义、日期保真、持有记录往返、
+//       账号段进备份（两条写出路径逐字段一致 / `localId` 保真 / 旧版缺键=保持现状 /
+//       空库弹窗统计含跨 1MB 块边界）、
+//       记录段进备份 + Game.localId（绑定键=条目 localId / 两条写出路径逐字段一致 /
+//       按真实导入顺序回灌后绑定按 localId 重建 / 重号与旧格式降级 / 写出侧与启动迁移回填），
 //       外部账号导入基础层（错误分类 / 表单编码 / 平台归一化 / HTTP 分层与重试）
 //       与 Nintendo 层（登录 URL / 回调解析 / 语言归码 / Play Activity 合并解析 / 重试梯子，
 //       全部用 URLProtocol 桩离线跑，不打真实网络）、PlayStation 层（duration / 时间戳 /
@@ -51,6 +55,7 @@
 //     GameLog/Support/KeychainStore.swift \
 //     GameLog/Support/ScoreMath.swift GameLog/Support/ExportImport.swift GameLog/Support/Game+Backup.swift \
 //     GameLog/Support/BackupWriter.swift GameLog/Support/StreamingBackupReader.swift GameLog/Support/ImageDecodeCache.swift \
+//     GameLog/Support/PlatformMigration.swift \
 //     GameLog/Support/LibraryStats.swift GameLog/Support/LibraryQuery.swift \
 //     GameLog/Support/UserCustomization.swift GameLog/Support/PlatformImage.swift \
 //     GameLog/Support/EnumPickerRow.swift GameLog/Support/L10n.swift GameLog/Support/AppLanguage.swift \
@@ -4443,6 +4448,514 @@ do {
     check("成就卡: Nintendo 记录同理不出这张卡（它走游玩记录卡）",
           !acRecord(provider: .nintendo, last: t0, seconds: 3_600,
                     titleId: "T-CARD-7").showsXboxAchievementCard)
+}
+
+// MARK: - 账号段进备份（2026-10-02 空库事故收口）
+//
+// 事故：`BackupDTO` 的字段白名单从未覆盖 `LinkedAccount`，于是启动时「空库 → 从滚动备份恢复」
+// 把整库游戏捞了回来、绑定却一个都没回来（凭证一直躺在 Keychain 里，等一个再也不会出现的 localId）。
+// 本段钉住四件事：① 账号随备份往返、② 两条写出路径产出一致、③ §24「旧备份缺该键 → 保持现状」、
+// ④ 整段替换的删/跳过语义（含 `.cascade` 连带删来源记录）。
+
+do {
+    let acctSchema = Schema([Game.self, Completion.self, GameGroup.self, PhysicalCopy.self,
+                             LinkedAccount.self, ExternalGameRecord.self])
+    guard let acctContainer = try? ModelContainer(
+        for: acctSchema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) else {
+        print("FAIL: cannot create account-backup ModelContainer")
+        exit(1)
+    }
+    let actx = ModelContext(acctContainer)
+
+    // localId 与 linkedAt 用钉死的值：前者是 Keychain 挂接键（错位即凭证失联），后者验证日期整段往返。
+    let anchorLocalId = UUID()
+    let anchorLinkedAt = Date(timeIntervalSince1970: 1_700_000_000)
+    let nina = LinkedAccount(localId: anchorLocalId, provider: .nintendo,
+                             externalAccountId: "NA-BACKUP", displayName: "备份里的任天户",
+                             avatarURLString: "https://img/face.png",
+                             country: "NZ", birthday: "2005-04-05",
+                             sourceLocale: "en-GB",
+                             titleLocaleRaw: ExternalTitleLocale.zhHans.rawValue,
+                             linkedAt: anchorLinkedAt)
+    nina.autoSyncEnabled = true
+    // 故意置成非默认值：这三个都是**不该进备份**的时刻/快照字段，写出去了下面的排除断言会红。
+    nina.credentialState = .expired
+    nina.credentialExpiresAt = Date(timeIntervalSince1970: 1_800_000_000)
+    nina.lastSyncRecordCount = 4242
+    let xb = LinkedAccount(provider: .xbox, externalAccountId: "XB-BACKUP", displayName: "GamertagX")
+    let aGame = Game(name: "账号段陪跑游戏", reviewTitle: "账号与游戏一起往返")
+    let aRecord = ExternalGameRecord(provider: .nintendo, externalAccountId: "NA-BACKUP",
+                                     titleId: "TP-1", titleName: "Record One",
+                                     platform: "Nintendo Switch")
+    aRecord.account = nina
+    actx.insert(nina); actx.insert(xb); actx.insert(aGame); actx.insert(aRecord)
+    try actx.save()
+
+    // ① 手动导出路径（`BackupManager.encode`）的账号段往返（记录段一并带上，断言在 ② 之后）。
+    let acctJSON = try BackupManager.encode(games: [aGame], groups: [], accounts: [nina, xb],
+                                            records: [aRecord])
+    let acctDTO = try BackupManager.decode(acctJSON)
+    check("账号备份: encode 写出两条账号", acctDTO.accounts?.count == 2)
+    let backNina = acctDTO.accounts?.first { $0.localId == anchorLocalId }
+    check("账号备份: localId 原样往返（Keychain 挂接键，错位就等于凭证失联）",
+          backNina?.localId == anchorLocalId)
+    check("账号备份: 其余七字段往返",
+          backNina?.providerRaw == AccountProvider.nintendo.rawValue
+              && backNina?.externalAccountId == "NA-BACKUP"
+              && backNina?.displayName == "备份里的任天户"
+              && backNina?.avatarURLString == "https://img/face.png"
+              && backNina?.titleLocaleRaw == ExternalTitleLocale.zhHans.rawValue
+              && backNina?.sourceLocale == "en-GB"
+              && backNina?.autoSyncEnabled == true
+              && backNina?.linkedAt == anchorLinkedAt)
+
+    // ② 排除项：凭证根本不在模型里（只在 Keychain），PII 与时刻类快照一律不抄进备份文件。
+    //    钉的是**键名**不出现在文件里 —— 少一条就意味着有人往 DTO 里加了个敏感字段而没想清楚。
+    let acctText = String(decoding: acctJSON, as: UTF8.self)
+    check("账号备份: 凭证 / PII / 时刻快照三类字段一个都不写进备份文件",
+          !acctText.contains("credential") && !acctText.contains("country")
+              && !acctText.contains("birthday") && !acctText.contains("lastSync")
+              && !acctText.contains("suppressedTitleIds"))
+    // ⚠️ 本断言 2026-10-02 §93 起**反转**：来源记录（绑定 + 抓取数据）现在**要**进备份 ——
+    // 事故里 668 条记录正是从「不进备份 + 删账号级联」这条缝里漏掉的（见 `BackupDTO.records` 注释）。
+    check("记录备份: 来源记录随备份写出（绑定 + 抓取数据），不再是同步才回来的临时物",
+          acctText.contains("TP-1") && acctDTO.records?.count == 1)
+
+    // ③ 双路径一致：同一容器分别经手动 encode 与流式写盘，账号段必须逐字段相同。
+    //    （防的就是「字段映射只加在一条路径上」—— 两条路共用 `LinkedAccountDTO(from:)` 的理由。）
+    let acctStreamURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-accounts.json")
+    let acctWriter = BackupWriter(modelContainer: acctContainer)
+    let acctBytes = try await acctWriter.writeStreamingBackup(
+        to: acctStreamURL, username: nil, avatarPNG: nil, iconPNG: nil)
+    check("账号备份: 流式写出非空", acctBytes > 0)
+    let streamAccounts = try BackupManager.decode(try Data(contentsOf: acctStreamURL)).accounts
+    // 按 localId 排序再比：手动 encode 用的是传入序，流式写盘按 localId 排（写出序确定化）。
+    func acctFingerprint(_ list: [LinkedAccountDTO]?) -> [String] {
+        (list ?? []).sorted { $0.localId.uuidString < $1.localId.uuidString }.map {
+            [
+                $0.localId.uuidString, $0.providerRaw, $0.externalAccountId, $0.displayName,
+                $0.avatarURLString ?? "nil", $0.titleLocaleRaw ?? "nil", $0.sourceLocale ?? "nil",
+                $0.autoSyncEnabled.map { "\($0)" } ?? "nil",
+                $0.linkedAt.map { "\($0.timeIntervalSince1970)" } ?? "nil"
+            ].joined(separator: "|")
+        }
+    }
+    check("账号备份: 两条写出路径的账号段逐字段一致",
+          acctFingerprint(acctDTO.accounts) == acctFingerprint(streamAccounts))
+
+    // ④ 流式读盘（自动备份/导入走的这条）：账号段要能从扫描结果里解出来，字节区间也要认到。
+    let acctScan = try StreamingBackupReader.scan(url: acctStreamURL)
+    let acctHead = try StreamingBackupReader.header(of: acctScan, url: acctStreamURL)
+    check("账号备份: 流式读头解出账号段", acctHead.accounts?.count == 2)
+    check("账号备份: 流式读头与 bulk 解码同口径（指纹相同）",
+          acctFingerprint(acctHead.accounts) == acctFingerprint(acctDTO.accounts))
+    check("账号备份: 扫描认出 accounts 顶层键的区间", acctScan.accountsRange != nil)
+
+    // ⑤ 启动恢复询问的统计口径（`countContents` 供空库弹窗用：带不带账号段决定要不要提前说明）。
+    let contents = BackupWriter.countContents(at: acctStreamURL)
+    check("账号备份: countContents 数出账号条数", contents.accountCount == 2)
+    check("账号备份: countContents 数出游戏数", contents.gameCount == 1)
+    check("账号备份: 新写出的备份标记为「含账号段」", contents.hasAccountsKey)
+
+    // 2026-10-02 §93 起 `countContents` 走**结构化扫描**（决策②），不再数 needle：
+    // `games` 元素带上 `localId`、records 元素带上 `gameLocalId` 之后，「数 `"localId"`
+    // 出现次数」会把每条游戏都数成一个账号（735 款 → 735 个账号的假报警）。
+    // 这里摆一份 游戏×2 / 账号×1 / 记录×1 的交错布局（记录里的 `gameLocalId` 是老口径
+    // 最易错数的一段），钉住各段计数互不污染 —— 决策②的回归钉。
+    let interleaveURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-interleave.json")
+    let interleaveJSON = Data("""
+        {"games":[{"localId":"\(UUID().uuidString)","reviewTitle":"甲"},{"localId":"\(UUID().uuidString)","reviewTitle":"乙"}],"accounts":[{"localId":"\(anchorLocalId.uuidString)"}],"records":[{"gameLocalId":"\(UUID().uuidString)","titleId":"TP-REC"}]}
+        """.utf8)
+    try interleaveJSON.write(to: interleaveURL)
+    let interleaved = BackupWriter.countContents(at: interleaveURL)
+    check("账号备份: 游戏/记录的 localId 不污染账号数（结构化口径，决策②回归钉）",
+          interleaved.gameCount == 2 && interleaved.accountCount == 1
+            && interleaved.hasAccountsKey)
+    try? FileManager.default.removeItem(at: interleaveURL)
+
+    // ⑤-b **跨 1MB 块边界**：`StreamingBackupReader.scan` 一次只读 1MB，值与元素完全可能被
+    // 边界切开（真机 1.18GB 备份要过 1123 个这样的边界）。这份文件按字节精确摆放：1MB 边界
+    // 落在 `accounts` 数组正文第 30 字节（第一个 localId 字符串内部 —— 账号段的区间闭合与
+    // 字符串状态都要跨块接住），2MB 边界落在 `games` 元素第 12 字节（`"reviewTitle"` 键内部
+    // —— 元素区间的状态机要跨块接住）。少 carry 会把闭合判成截断（统计归零），状态错位会把
+    // 一个元素数成两个。pad 全是字符串内容（合法 JSON）—— 结构化扫描会真的按 JSON 语法走完整份文件。
+    let boundaryURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-chunk-boundary.json")
+    let accountsBody = "{\"localId\":\"\(UUID().uuidString)\"},{\"localId\":\"\(UUID().uuidString)\"}"
+    let gamesBody = "{\"reviewTitle\":\"甲\",\"localId\":\"\(UUID().uuidString)\"}"
+    let head = Array("{\"pad\":\"".utf8)                    // 8 字节
+    let toAccounts = Array("\",\"accounts\":[".utf8)        // 14 字节
+    let between = Array("],\"pad2\":\"".utf8)               // 10 字节
+    let toGames = Array("\",\"games\":[".utf8)              // 11 字节
+    let accountsStart = (1 << 20) - 30                      // 边界落在账号段正文第 30 字节
+    let gamesStart = (2 << 20) - 12                         // 边界落在游戏元素第 12 字节
+    let pad1 = accountsStart - head.count - toAccounts.count
+    let pad2 = gamesStart - toGames.count
+        - (accountsStart + accountsBody.utf8.count + between.count)
+    var boundaryBytes: [UInt8] = []
+    boundaryBytes += head
+    boundaryBytes += [UInt8](repeating: 0x78, count: pad1)  // 0x78 = 'x'，全是字符串内容
+    boundaryBytes += toAccounts
+    boundaryBytes += Array(accountsBody.utf8)
+    boundaryBytes += between
+    boundaryBytes += [UInt8](repeating: 0x78, count: pad2)
+    boundaryBytes += toGames
+    boundaryBytes += Array(gamesBody.utf8)
+    boundaryBytes += Array("]}".utf8)
+    try Data(boundaryBytes).write(to: boundaryURL)
+    let boundaryContents = BackupWriter.countContents(at: boundaryURL)
+    check("账号备份: 1MB/2MB 边界切开账号正文与游戏元素后仍数得 一游戏/两账号/含账号键",
+          boundaryContents.gameCount == 1 && boundaryContents.accountCount == 2
+            && boundaryContents.hasAccountsKey)
+    try? FileManager.default.removeItem(at: boundaryURL)
+
+    // 旧版备份（无 `accounts` / `records` 键：本功能上线前的文件）：整段剔除后重写一份，
+    // 供 ⑥⑦ 两条口径共用。
+    let legacyObj = try JSONSerialization.jsonObject(with: acctJSON) as! [String: Any]
+    var legacyDict = legacyObj
+    legacyDict.removeValue(forKey: "accounts")
+    legacyDict.removeValue(forKey: "records")
+    let legacyJSON = try JSONSerialization.data(withJSONObject: legacyDict)
+    let legacyURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-legacy-accounts.json")
+    try legacyJSON.write(to: legacyURL)
+    let legacyContents = BackupWriter.countContents(at: legacyURL)
+    check("账号备份: 旧版文件认不出账号段（这就是恢复弹窗要报警的那一态）",
+          !legacyContents.hasAccountsKey && legacyContents.accountCount == 0)
+    check("账号备份: 旧版文件的游戏数统计不受影响（结构化扫描，各段计数互不依赖）",
+          legacyContents.gameCount == 1)
+    let legacyDTO = try BackupManager.decode(legacyJSON)
+    check("账号备份: 旧版 bulk 解码把缺键读成 nil（不是空数组 —— 两者语义不同，见 ⑦）",
+          legacyDTO.accounts == nil && legacyDTO.records == nil)
+
+    // ⑥ §24 不变量：旧版备份缺该键 → 现有账号**一概不动**（不能把「没有这个字段」当成「用户解绑了」）。
+    do {
+        let legacyCtx = ModelContext(acctContainer)
+        try BackupManager.decodeAndReplace(legacyJSON, into: legacyCtx)
+        try legacyCtx.save()
+        let kept = try ModelContext(acctContainer).fetch(FetchDescriptor<LinkedAccount>())
+        check("账号备份: 旧版备份导入后账号数量不变", kept.count == 2)
+        check("账号备份: 旧版备份导入后 localId 保持不变（凭证继续挂得上）",
+              kept.contains { $0.localId == anchorLocalId })
+        check("账号备份: 旧版备份导入仍然会替换游戏段（只有账号段是保持现状）",
+              (try? ModelContext(acctContainer).fetch(FetchDescriptor<Game>()))?.count == 1)
+        check("账号备份: 旧版备份导入后记录保持现状（无 records 键 = 别动现存的，与账号段同一条 §24）",
+              (try? ModelContext(acctContainer)
+                  .fetch(FetchDescriptor<ExternalGameRecord>()))?.count == 1)
+    }
+
+    // ⑦ 整段替换的四种边界，都走 `applyAccounts`（bulk 与流式两条导入路径共用的那一个入口）。
+    func replaced(by dtos: [LinkedAccountDTO]?) -> [LinkedAccount] {
+        let c = ModelContext(acctContainer)
+        do {
+            let session = try BackupManager.beginReplace(groups: [], into: c, batching: false)
+            try session.applyAccounts(dtos)
+            try c.save()
+        } catch {
+            print("FAIL 账号备份: applyAccounts 抛出 \(error)")
+            failures += 1
+        }
+        return fetchedAccounts()
+    }
+
+    func fetchedAccounts() -> [LinkedAccount] {
+        (try? ModelContext(acctContainer).fetch(FetchDescriptor<LinkedAccount>())) ?? []
+    }
+
+    check("账号备份: nil = 缺字段 → 保持现状", {
+        let before = fetchedAccounts().count
+        return replaced(by: nil).count == before && before == 2
+    }())
+    // 空数组与 nil 必须区分开：前者是「用户确实一个账号都没绑」，照备份为准清空。
+    check("账号备份: 空数组 = 以备份为准整段清空", replaced(by: []).isEmpty)
+    check("账号备份: 清账号会级联删掉来源记录（`.cascade`，同步时重建）",
+          (try? ModelContext(acctContainer).fetch(FetchDescriptor<ExternalGameRecord>()))?.isEmpty == true)
+
+    let dupLocalId = UUID()
+    let dupDTO = LinkedAccountDTO(localId: dupLocalId, providerRaw: AccountProvider.playstation.rawValue,
+                                  externalAccountId: "PSN-DUP", displayName: "重复项",
+                                  avatarURLString: nil, titleLocaleRaw: nil, sourceLocale: nil,
+                                  autoSyncEnabled: nil, linkedAt: nil)
+    // 一个凭证挂出两个账号行的话，同步会写两遍、界面出现两只一样的卡。
+    check("账号备份: 同 localId 只建第一个（手工编辑过的备份可能重复）",
+          replaced(by: [dupDTO, dupDTO]).count == 1)
+    // 认不出的 provider（未来版本新增的第四家）必须整条跳过：兜底成 Nintendo 会造出一个
+    // 「显示成任天堂账号、却挂在别人凭证上」的假账号，比少一个账号糟得多。
+    let futureDTO = LinkedAccountDTO(localId: UUID(), providerRaw: "steam",
+                                     externalAccountId: "STEAM-1", displayName: "未来的第四家",
+                                     avatarURLString: nil, titleLocaleRaw: nil, sourceLocale: nil,
+                                     autoSyncEnabled: nil, linkedAt: nil)
+    let afterFuture = replaced(by: [dupDTO, futureDTO])
+    check("账号备份: 认不出的 provider 整条跳过（不兜底成假 Nintendo 账号）",
+          afterFuture.count == 1 && afterFuture.first?.providerRaw == AccountProvider.playstation.rawValue)
+    // 备份里没写的时刻类字段回到模型默认值：徽标显示「可用」而**不是**上次导出那一刻的状态，
+    // 真验证要等用户点同步（`refreshCredentialState` 只在同步路径上跑）。这是既定取舍，钉住防漂移。
+    check("账号备份: 快照类字段不回填（credentialState 回默认 active；缺 linkedAt 用导入那一刻）",
+          afterFuture.first?.credentialState == .active
+              && afterFuture.first?.autoSyncEnabled == false
+              && afterFuture.first.map { $0.linkedAt.timeIntervalSinceNow > -60 } == true)
+    try? FileManager.default.removeItem(at: acctStreamURL)
+    try? FileManager.default.removeItem(at: legacyURL)
+}
+
+// MARK: - 记录段进备份 + Game.localId（2026-10-02 事故第二道缺口收口）
+//
+// 背景：账号重新绑定后 668 条记录与库内条目的绑定断掉了。两条独立的缝：
+// ① 记录从来不进备份（只等下一次同步）；② 账号整段替换 `.cascade` 删记录，而重新同步
+// 恢复不了绑定（匹配线索取自已绑记录本身，删掉即无迹可寻）。本段钉住收口后的全链路：
+// Game.localId 作绑定键 → 记录随两条写出路径逐字段往返 → 按真实导入顺序回灌后绑定
+// 按 localId 重建 → 重号/旧格式/缺键各自的降级 → 写出侧回填与启动迁移回填。
+
+do {
+    let recSchema = Schema([Game.self, Completion.self, GameGroup.self, PhysicalCopy.self,
+                            LinkedAccount.self, ExternalGameRecord.self])
+    guard let recContainer = try? ModelContainer(
+        for: recSchema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) else {
+        print("FAIL: cannot create record-backup ModelContainer")
+        exit(1)
+    }
+    let rctx = ModelContext(recContainer)
+
+    // 时刻用钉死的整秒值：ISO8601 往返为秒级精度，带小数的值会让指纹断言无故飘红。
+    let tBase = Date(timeIntervalSince1970: 1_770_000_000)
+    let boundPSN = LinkedAccount(localId: UUID(), provider: .playstation,
+                                 externalAccountId: "PSN-BOUND", displayName: "绑定账号甲")
+    let xbAcct = LinkedAccount(localId: UUID(), provider: .xbox,
+                               externalAccountId: "XB-BOUND", displayName: "绑定账号乙")
+    let rg1 = Game(name: "记录绑定挨打游戏", createdAt: tBase)
+    let rg2 = Game(name: "体验版游戏", createdAt: tBase.addingTimeInterval(60),
+                   isAutoCreated: true, version: .demo)
+    let rg1LocalId = rg1.localId
+    let rBound = ExternalGameRecord(
+        provider: .playstation, externalAccountId: "PSN-BOUND", titleId: "T-REC-1",
+        conceptId: "C-REC-1", titleName: "绑定记录", platform: "PS5", platformRaw: "PS5",
+        versionType: .full,
+        firstPlayedAt: tBase, lastPlayedAt: tBase.addingTimeInterval(3_600),
+        playedSeconds: 43_200, playCount: 9,
+        trophies: TrophyProgress(platinumEarned: 1, goldEarned: 4, silverEarned: 5,
+                                 bronzeEarned: 6, platinumDefined: 1, goldDefined: 4,
+                                 silverDefined: 5, bronzeDefined: 6, percent: 100),
+        imageURLString: "https://img/rec1.png", firstSeenAt: tBase)
+    rBound.account = boundPSN
+    rBound.game = rg1
+    rBound.lastSeenAt = tBase.addingTimeInterval(7_200)
+    rBound.presentInLastSync = false
+    let rIgnored = ExternalGameRecord(provider: .playstation, externalAccountId: "PSN-BOUND",
+                                      titleId: "T-REC-2", titleName: "被忽略记录",
+                                      platform: "PS4", firstSeenAt: tBase)
+    rIgnored.account = boundPSN
+    rIgnored.isIgnored = true
+    let rXbox = ExternalGameRecord(
+        provider: .xbox, externalAccountId: "XB-BOUND", titleId: "T-REC-3",
+        titleName: "成就记录", platform: "PC", versionType: .unknown,
+        skipReason: .xboxPCWithoutPlaytime,
+        achievements: AchievementProgress(earned: 3, total: 10, gamerscoreEarned: 120,
+                                          gamerscoreTotal: 1000),
+        firstSeenAt: tBase)
+    rXbox.account = xbAcct
+    rctx.insert(boundPSN); rctx.insert(xbAcct); rctx.insert(rg1); rctx.insert(rg2)
+    rctx.insert(rBound); rctx.insert(rIgnored); rctx.insert(rXbox)
+    try rctx.save()
+
+    // ① 手动导出（bulk）路径：绑定键与抓取数据逐字段往返。
+    let recJSON = try BackupManager.encode(games: [rg1, rg2], groups: [], accounts: [boundPSN, xbAcct],
+                                           records: [rBound, rIgnored, rXbox])
+    let recDTO = try BackupManager.decode(recJSON)
+    check("记录备份: 手动导出写出来源记录段", recDTO.records?.count == 3)
+    let boundDTO = recDTO.records?.first { $0.titleId == "T-REC-1" }
+    check("记录备份: 绑定条目以 localId 出行（不是 persistentModelID，不是名字）",
+          boundDTO?.gameLocalId == rg1LocalId && rg1LocalId != nil)
+    check("记录备份: 抓取数据整段往返（时长/次数/奖杯/封面链接）",
+          boundDTO?.playedSeconds == 43_200 && boundDTO?.playCount == 9
+              && boundDTO?.trophies?.percent == 100 && boundDTO?.trophies?.earnedTotal == 16
+              && boundDTO?.trophies?.definedTotal == 16
+              && boundDTO?.imageURLString == "https://img/rec1.png")
+    // 指纹排序键 = 记录唯一键 (provider, accountId, titleId)：手动 encode 用传入序、
+    // 流式写盘按同一三元组排序（写出序确定化），比较前统一排序口径。
+    func recFingerprint(_ list: [ExternalRecordDTO]?) -> [String] {
+        func trophyKey(_ t: TrophyProgress?) -> String {
+            guard let t else { return "nil" }
+            return "\(t.platinumEarned)/\(t.goldEarned)/\(t.silverEarned)/\(t.bronzeEarned)"
+                + "/\(t.platinumDefined)/\(t.goldDefined)/\(t.silverDefined)/\(t.bronzeDefined)"
+                + "/\(t.percent.map { "\($0)" } ?? "-")"
+        }
+        func achievementKey(_ a: AchievementProgress?) -> String {
+            guard let a else { return "nil" }
+            return "\(a.earned)/\(a.total)/\(a.gamerscoreEarned)/\(a.gamerscoreTotal)"
+        }
+        func stamp(_ d: Date?) -> String { d.map { "\($0.timeIntervalSince1970)" } ?? "nil" }
+        return (list ?? []).sorted {
+            ($0.providerRaw, $0.externalAccountId, $0.titleId)
+                < ($1.providerRaw, $1.externalAccountId, $1.titleId)
+        }.map { dto in
+            [
+                dto.providerRaw, dto.externalAccountId, dto.titleId, dto.conceptId ?? "nil",
+                dto.titleName, dto.platform, dto.platformRaw ?? "nil", dto.versionTypeRaw,
+                dto.skipReasonRaw ?? "nil", stamp(dto.firstPlayedAt), stamp(dto.lastPlayedAt),
+                dto.playedSeconds.map { "\($0)" } ?? "nil",
+                dto.playCount.map { "\($0)" } ?? "nil",
+                trophyKey(dto.trophies), achievementKey(dto.achievements),
+                dto.imageURLString ?? "nil", stamp(dto.firstSeenAt), stamp(dto.lastSeenAt),
+                dto.presentInLastSync.map { "\($0)" } ?? "nil",
+                dto.isIgnored.map { "\($0)" } ?? "nil",
+                dto.gameLocalId?.uuidString ?? "nil"
+            ].joined(separator: "|")
+        }
+    }
+
+    // ② 双路径逐字段一致（手动 encode vs 流式写盘）。
+    let recStreamURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-records.json")
+    let recWriter = BackupWriter(modelContainer: recContainer)
+    let recBytes = try await recWriter.writeStreamingBackup(to: recStreamURL, username: nil,
+                                                            avatarPNG: nil, iconPNG: nil)
+    check("记录备份: 流式写出非空", recBytes > 0)
+    let recText = String(decoding: try Data(contentsOf: recStreamURL), as: UTF8.self)
+    check("记录备份: 文件里真的有绑定键与来源数据（不是靠解码兜底掩盖没写）",
+          recText.contains("\"gameLocalId\"") && recText.contains("T-REC-1")
+              && recText.contains("playedSeconds"))
+    let streamRecDTO = try BackupManager.decode(try Data(contentsOf: recStreamURL))
+    check("记录备份: 两条写出路径的记录段逐字段一致",
+          recFingerprint(recDTO.records) == recFingerprint(streamRecDTO.records))
+
+    // ③ 流式读头与扫描区间（自动备份恢复/导入走的这条）。
+    let recScan = try StreamingBackupReader.scan(url: recStreamURL)
+    let recHead = try StreamingBackupReader.header(of: recScan, url: recStreamURL)
+    check("记录备份: 流式读头解出记录段", recHead.records?.count == 3)
+    check("记录备份: 流式读头与 bulk 解码同口径（指纹相同）",
+          recFingerprint(recHead.records) == recFingerprint(recDTO.records))
+    check("记录备份: 扫描认出 records 顶层键的区间", recScan.recordsRange != nil)
+    let recContents = BackupWriter.countContents(at: recStreamURL)
+    check("记录备份: 记录段与条目 localId 都不污染空库弹窗计数（决策②的现场回归）",
+          recContents.gameCount == 2 && recContents.accountCount == 2)
+
+    // ④ 全链路回灌：按**真实的流式导入顺序**把这份备份灌回同一容器（等价于
+    //    `BackupImporter.applyStreaming` 的循环体；本冒烟编译单元不含那个 actor 宿主文件）。
+    //    模拟「事故后的 restore」：整库替换 → 账号按文件重排 → 游戏逐款重建（localId 原样）→
+    //    记录最后落库并按 localId 重新挂回条目。
+    let restoreCtx = ModelContext(recContainer)
+    let restoreSession = try BackupManager.beginReplace(groups: recHead.groups, into: restoreCtx,
+                                                        batching: true)
+    try restoreSession.applyAccounts(recHead.accounts)
+    let recFH = try FileHandle(forReadingFrom: recStreamURL)
+    let recDecoder = StreamingBackupReader.decoder()
+    for range in recScan.gameRanges {
+        let dto = try StreamingBackupReader.game(from: recFH, decoder: recDecoder, range: range)
+        try restoreSession.applyGame(dto)
+    }
+    try? recFH.close()
+    try restoreSession.applyRecords(recHead.records)
+    try restoreSession.finish(save: true)
+
+    let restored = ModelContext(recContainer)
+    let recRecords = (try? restored.fetch(FetchDescriptor<ExternalGameRecord>())) ?? []
+    let recGames = (try? restored.fetch(FetchDescriptor<Game>())) ?? []
+    check("记录备份: 整库替换后记录全数回来", recRecords.count == 3)
+    let backBound = recRecords.first { $0.titleId == "T-REC-1" }
+    check("记录备份: 绑定按 localId 重建（记录 → 条目）",
+          backBound?.game?.name == "记录绑定挨打游戏")
+    check("记录备份: 条目 localId 跨整库替换保持不变（绑定键的意义所在）",
+          recGames.first { $0.name == "记录绑定挨打游戏" }?.localId == rg1LocalId)
+    check("记录备份: 未绑定记录保持未绑定（不猜不兜底）",
+          recRecords.first { $0.titleId == "T-REC-2" }?.game == nil)
+    check("记录备份: 忽略标记 / 规则判决 / 成就随记录往返",
+          recRecords.first { $0.titleId == "T-REC-2" }?.isIgnored == true
+              && recRecords.first { $0.titleId == "T-REC-3" }?.storedSkipReason
+                  == .xboxPCWithoutPlaytime
+              && recRecords.first { $0.titleId == "T-REC-3" }?.achievements
+                  == AchievementProgress(earned: 3, total: 10, gamerscoreEarned: 120,
+                                         gamerscoreTotal: 1000))
+    check("记录备份: presentInLastSync / lastSeenAt / 奖杯与时长按值恢复",
+          backBound?.presentInLastSync == false
+              && backBound?.lastSeenAt == tBase.addingTimeInterval(7_200)
+              && backBound?.trophies?.percent == 100 && backBound?.playedSeconds == 43_200)
+    check("记录备份: 每条记录都挂回了它来源侧的账号",
+          recRecords.allSatisfy { $0.account != nil })
+    let backRg2 = recGames.first { $0.name == "体验版游戏" }
+    check("记录备份: 自动建库标记与体验版标记随条目往返",
+          backRg2?.isAutoCreated == true && backRg2?.versionTypeRaw == "demo")
+
+    // ⑤ 重号与旧格式 localId 的降级，都走 applyGame / applyRecords 的真实入口。
+    do {
+        func mkg(_ name: String, localId: UUID?) -> GameDTO {
+            GameDTO(name: name, aliases: [], reviewTitle: "", reviewBody: "", groupNames: [],
+                    completions: [], localId: localId)
+        }
+        let dupCtx = ModelContext(recContainer)
+        let dupSession = try BackupManager.beginReplace(groups: [], into: dupCtx, batching: false)
+        let dupId = UUID()
+        try dupSession.applyGame(mkg("重号甲", localId: dupId))
+        try dupSession.applyGame(mkg("重号乙", localId: dupId))
+        try dupSession.applyGame(mkg("旧格式条目", localId: nil))
+        try dupSession.applyRecords([ExternalRecordDTO(
+            providerRaw: AccountProvider.playstation.rawValue, externalAccountId: "PSN-BOUND",
+            titleId: "T-REC-DUP", titleName: "重号解析", platform: "PS5",
+            versionTypeRaw: ExternalVersionType.full.rawValue, gameLocalId: dupId)])
+        try dupCtx.save()
+        let dupGames = (try? ModelContext(recContainer).fetch(FetchDescriptor<Game>())) ?? []
+        let dupRecs = (try? ModelContext(recContainer)
+            .fetch(FetchDescriptor<ExternalGameRecord>())) ?? []
+        check("记录备份: 重号 localId 只留第一个（绑定键必须唯一）",
+              dupGames.first { $0.name == "重号甲" }?.localId == dupId
+                  && dupGames.first { $0.name == "重号乙" }?.localId != nil
+                  && dupGames.first { $0.name == "重号乙" }?.localId != dupId)
+        check("记录备份: 旧格式条目（无 localId）导入补新 UUID，不是 nil",
+              dupGames.first { $0.name == "旧格式条目" }?.localId != nil)
+        check("记录备份: 记录按首个重号条目解析（不挂到不知道哪一个上）",
+              dupRecs.first { $0.titleId == "T-REC-DUP" }?.game?.name == "重号甲")
+    }
+
+    // ⑥ 写出侧兜底回填（启动迁移没跑过 / 写函数被绕过启动链调用时，写出的备份必须仍可用）。
+    do {
+        let healCtx = ModelContext(recContainer)
+        let healGame = Game(name: "待回填空键条目", createdAt: tBase.addingTimeInterval(120))
+        healGame.localId = nil
+        healCtx.insert(healGame)
+        try healCtx.save()
+        let healURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("datasmoke-heal.json")
+        let healWriter = BackupWriter(modelContainer: recContainer)
+        _ = try await healWriter.writeStreamingBackup(to: healURL, username: nil,
+                                                      avatarPNG: nil, iconPNG: nil)
+        let healedStore = (try? ModelContext(recContainer).fetch(FetchDescriptor<Game>()))?
+            .first { $0.name == "待回填空键条目" }
+        let healedFile = try BackupManager.decode(try Data(contentsOf: healURL)).games
+            .first { $0.name == "待回填空键条目" }
+        check("记录备份: 写出前回填 nil localId（存回 store）", healedStore?.localId != nil)
+        check("记录备份: 写出的文件里同一条目携带同一个 localId（store 与文件一致）",
+              healedFile?.localId != nil && healedFile?.localId == healedStore?.localId)
+        try? FileManager.default.removeItem(at: healURL)
+    }
+
+    // ⑦ 启动迁移回填（旧库轻量迁移后 localId 全为 nil 的那一态），幂等且不碰已回填的值。
+    do {
+        let migCtx = ModelContext(recContainer)
+        let m1 = Game(name: "迁移条目甲", createdAt: tBase.addingTimeInterval(240))
+        let m2 = Game(name: "迁移条目乙", createdAt: tBase.addingTimeInterval(300))
+        let m3 = Game(name: "迁移条目丙", createdAt: tBase.addingTimeInterval(360))
+        let m3Id = m3.localId
+        m1.localId = nil
+        m2.localId = nil
+        migCtx.insert(m1); migCtx.insert(m2); migCtx.insert(m3)
+        try migCtx.save()
+        try PlatformMigration.migrate(in: migCtx)
+        let afterMig = (try? ModelContext(recContainer).fetch(FetchDescriptor<Game>())) ?? []
+        let m1Id = afterMig.first { $0.name == "迁移条目甲" }?.localId
+        let m2Id = afterMig.first { $0.name == "迁移条目乙" }?.localId
+        check("记录备份: 启动迁移回填 nil localId（旧库的一次性补键）", m1Id != nil && m2Id != nil)
+        check("记录备份: 回填的 localId 两两不同", m1Id != m2Id)
+        check("记录备份: 已有 localId 不被改写",
+              afterMig.first { $0.name == "迁移条目丙" }?.localId == m3Id)
+        try PlatformMigration.migrate(in: migCtx)
+        let afterSecond = (try? ModelContext(recContainer).fetch(FetchDescriptor<Game>())) ?? []
+        check("记录备份: 迁移幂等（第二次跑不改任何 localId）",
+              afterSecond.first { $0.name == "迁移条目甲" }?.localId == m1Id
+                  && afterSecond.first { $0.name == "迁移条目乙" }?.localId == m2Id
+                  && afterSecond.first { $0.name == "迁移条目丙" }?.localId == m3Id)
+    }
+    try? FileManager.default.removeItem(at: recStreamURL)
 }
 
 // 三语文案的齐平**不在这里验**：`L10n` 查的是 `Bundle.main` 的 lproj，而本脚本是一个裸
