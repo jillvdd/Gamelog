@@ -18,8 +18,20 @@ actor BackupImporter {
     ///   - onProgress: 已处理游戏数/总数（约每 50 个游戏一次 + 末尾一次），后台线程回调，
     ///     调用方负责 hop 回主线程（如 `MainActor.run`）再更新 UI。
     func applyDTO(_ dto: BackupDTO, onProgress: @escaping (Int, Int) -> Void) throws {
-        try BackupManager.apply(dto, into: modelContext, onProgress: onProgress)
-        try modelContext.save()
+        // 0 款游戏 = 空文件/结构损坏：绝不当成「清空库」执行（2026-10-21 加固）。
+        guard !dto.games.isEmpty else { throw ImportError.emptyBackup }
+        let session = try BackupManager.beginReplace(
+            groups: dto.groups, into: modelContext, batching: false)
+        try session.applyAccounts(dto.accounts)
+        let total = dto.games.count
+        for (index, gameDTO) in dto.games.enumerated() {
+            if index % 50 == 0 || index + 1 == total { onProgress(index + 1, total) }
+            try session.applyGame(gameDTO)
+        }
+        try session.applyRecords(dto.records)
+        try session.finish(save: true)
+        try verify(expectedGames: total, session: session,
+                   accountsFromFile: dto.accounts, recordsFromFile: dto.records)
     }
 
     /// 流式整库替换：按扫描区间逐游戏读盘 → 解码 → 增量落库（每 25 款 save 一次）。
@@ -34,6 +46,8 @@ actor BackupImporter {
                         onProgress: @escaping @Sendable (Int, Int) -> Void) throws {
         let didStart = requestAccess ? url.startAccessingSecurityScopedResource() : false
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+        // 清库之前就拒绝：0 款的备份（空文件/扫描结构假有效）不能把现有库换没。
+        guard !scan.gameRanges.isEmpty else { throw ImportError.emptyBackup }
         let total = max(1, scan.gameRanges.count)
         do {
             let session = try BackupManager.beginReplace(groups: groups, into: modelContext, batching: true)
@@ -56,10 +70,56 @@ actor BackupImporter {
             // 记录段在游戏段之后：绑定按 gameLocalId 解析（映射由 applyGame 边建边走）。
             try session.applyRecords(records)
             try session.finish(save: true)
+            // 写后对账：库里的行数必须与「文件里应有的」和「本次实际建的」一致。
+            // 任何一项对不上都按半替换处理 → 调用方从恢复前快照整库回滚。
+            try verify(expectedGames: scan.gameRanges.count, session: session,
+                       accountsFromFile: accounts, recordsFromFile: records)
         } catch let error as ImportError {
             throw error
         } catch {
             throw ImportError.replacementFailed(underlying: String(describing: error))
+        }
+    }
+
+    /// 导入收尾对账（save 之后、放行之前）。读失败也按替换失败处理：
+    /// 宁可回滚到快照，也不让一个「数不对但看起来成功」的库进入使用。
+    private func verify(expectedGames: Int, session: BackupApplySession,
+                        accountsFromFile: [LinkedAccountDTO]?,
+                        recordsFromFile: [ExternalRecordDTO]?) throws {
+        do {
+            let games = try modelContext.fetchCount(FetchDescriptor<Game>())
+            let groups = try modelContext.fetchCount(FetchDescriptor<GameGroup>())
+            let accounts = try modelContext.fetchCount(FetchDescriptor<LinkedAccount>())
+            let records = try modelContext.fetchCount(FetchDescriptor<ExternalGameRecord>())
+            var idDescriptor = FetchDescriptor<Game>()
+            idDescriptor.propertiesToFetch = [\.localId]
+            let storedGames = try modelContext.fetch(idDescriptor)
+            let uniqueLocalIds = Set(storedGames.compactMap(\.localId)).count
+
+            var problems: [String] = []
+            if games != expectedGames { problems.append("games \(games)/\(expectedGames)") }
+            if groups != session.createdGroupCount {
+                problems.append("groups \(groups)/\(session.createdGroupCount)")
+            }
+            // nil = 旧版备份没有该段 → 保留导入前数据，不参与数量对账。
+            if accountsFromFile != nil, accounts != session.appliedAccountsCount {
+                problems.append("accounts \(accounts)/\(session.appliedAccountsCount)")
+            }
+            if recordsFromFile != nil, records != session.appliedRecordsCount {
+                problems.append("records \(records)/\(session.appliedRecordsCount)")
+            }
+            if uniqueLocalIds != games {
+                problems.append("duplicate localId \(games - uniqueLocalIds)")
+            }
+            guard problems.isEmpty else {
+                throw ImportError.replacementFailed(
+                    underlying: "post-import verification: " + problems.joined(separator: ", "))
+            }
+        } catch let error as ImportError {
+            throw error
+        } catch {
+            throw ImportError.replacementFailed(
+                underlying: "post-import verification read failed: \(error)")
         }
     }
 }

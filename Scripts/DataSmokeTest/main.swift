@@ -54,7 +54,9 @@
 //     GameLog/Support/ExternalImport/AccountCredentialStore.swift \
 //     GameLog/Support/KeychainStore.swift \
 //     GameLog/Support/ScoreMath.swift GameLog/Support/ExportImport.swift GameLog/Support/Game+Backup.swift \
-//     GameLog/Support/BackupWriter.swift GameLog/Support/StreamingBackupReader.swift GameLog/Support/ImageDecodeCache.swift \
+//     GameLog/Support/BackupWriter.swift GameLog/Support/BackupImporter.swift \
+//     GameLog/Support/StreamingBackupReader.swift GameLog/Support/ImageDecodeCache.swift \
+//     GameLog/Support/LibraryIntegrity.swift GameLog/Support/StoreLocation.swift \
 //     GameLog/Support/PlatformMigration.swift \
 //     GameLog/Support/LibraryStats.swift GameLog/Support/LibraryQuery.swift \
 //     GameLog/Support/UserCustomization.swift GameLog/Support/PlatformImage.swift \
@@ -66,8 +68,13 @@ import Foundation
 import SwiftData
 
 // 测试环境占位：真实 `ImportError` 宿主是 AutoBackup.swift（带 SwiftUI/Combine 依赖，不进本冒烟
-// 编译单元），此处仅补 `StreamingBackupReader` 引用的 `.backupUnreadable`，让被测试代码原样编译。
-enum ImportError: Error { case backupUnreadable }
+// 编译单元），此处只补被测试代码（StreamingBackupReader / BackupImporter）引用到的 case，
+// 让它们原样编译。
+enum ImportError: Error {
+    case backupUnreadable
+    case emptyBackup
+    case replacementFailed(underlying: String)
+}
 
 var failures = 0
 func check(_ name: String, _ cond: Bool) {
@@ -580,7 +587,7 @@ do {
     try? FileManager.default.removeItem(at: dir)
 }
 
-// MARK: - 流式写出的游标分页（>1 批：无重复、无遗漏、createdAt 全同时靠 name 翻页）
+// MARK: - 流式写出的游标分页（>1 批：无重复、无遗漏、大小写混排是 2026-10-21 漏写的复现现场）
 
 do {
     guard let pageContainer = try? ModelContainer(for: schema,
@@ -590,8 +597,15 @@ do {
     }
     let pctx = ModelContext(pageContainer)
     // 探针库专用：绝不动共享 `context`。70 款 > 批大小 32 → 至少 3 批。
-    // 同一秒内建出来的 createdAt 精度不足以彼此区分 —— 正好压测游标的次级排序键 name。
-    for i in 0..<70 { pctx.insert(Game(name: "Paging-\(i)", reviewTitle: "p")) }
+    //
+    // 数据集 = 真库事故的最小复现（2026-10-21：650 款只写出 526 条）：createdAt 全相同，
+    // 32 个 "aaa-*" 后接 38 个 "ZZZ-*"。SQL 的 name 排序**大小写不敏感**（aaa 在前），
+    // 而旧游标的 #Predicate `name >` 是**二进制比较**（ZZZ < aaa）：
+    // 第一页停在 "aaa-31" 后，下一页把 38 个 ZZZ 全部滤掉 —— 实测旧算法只写出 32/70。
+    // 新实现按唯一键 localId 分页，必须 70 款全在。
+    let sameInstant = Date(timeIntervalSince1970: 1_700_000_000)
+    for i in 0..<32 { pctx.insert(Game(name: String(format: "aaa-%02d", i), createdAt: sameInstant)) }
+    for i in 0..<38 { pctx.insert(Game(name: String(format: "ZZZ-%02d", i), createdAt: sameInstant)) }
     try pctx.save()
 
     let pageURL = URL(fileURLWithPath: NSTemporaryDirectory())
@@ -604,10 +618,180 @@ do {
     pageDecoder.dateDecodingStrategy = .iso8601
     let pageDTO = try pageDecoder.decode(BackupDTO.self, from: Data(contentsOf: pageURL))
     check("流式写出分页: 70 款全部写出", pageDTO.games.count == 70)
-    check("流式写出分页: 无重复（游标不回头）", Set(pageDTO.games.map(\.name)).count == 70)
-    check("流式写出分页: 首尾都在（同 createdAt 仍按 name 前进）",
-          pageDTO.games.contains { $0.name == "Paging-0" } && pageDTO.games.contains { $0.name == "Paging-69" })
+    check("流式写出分页: localId 无重复（游标不回头）",
+          Set(pageDTO.games.compactMap(\.localId)).count == 70)
+    check("流式写出分页: 大小写混排一族一款不丢",
+          pageDTO.games.filter { $0.name.hasPrefix("aaa-") }.count == 32
+              && pageDTO.games.filter { $0.name.hasPrefix("ZZZ-") }.count == 38)
     try? FileManager.default.removeItem(at: pageURL)
+}
+
+// MARK: - 流式写出的重复 localId 修复（唯一键分页的前提；重复会让 `id > cursor` 跳过后来者）
+
+do {
+    guard let dupContainer = try? ModelContainer(for: schema,
+          configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) else {
+        check("流式写出重复键: 建探针容器", false)
+        exit(1)
+    }
+    let dctx = ModelContext(dupContainer)
+    for i in 0..<40 { dctx.insert(Game(name: "Dup-\(i)", createdAt: Date(timeIntervalSince1970: 1_700_000_000))) }
+    try dctx.save()
+    let dupGames = try dctx.fetch(FetchDescriptor<Game>())
+    let sharedID = dupGames[0].localId!
+    dupGames[1].localId = sharedID
+    try dctx.save()
+
+    let dupURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-dup-\(UUID().uuidString).json")
+    let dupWriter = BackupWriter(modelContainer: dupContainer)
+    _ = try await dupWriter.writeStreamingBackup(to: dupURL, username: nil, avatarPNG: nil, iconPNG: nil)
+    let dupDTO = try BackupManager.decode(try Data(contentsOf: dupURL))
+    check("流式写出重复键: 40 款全部写出", dupDTO.games.count == 40)
+    check("流式写出重复键: 文件里 localId 唯一（重复者换新）",
+          Set(dupDTO.games.compactMap(\.localId)).count == 40)
+    let repairedStore = try ModelContext(dupContainer).fetch(FetchDescriptor<Game>())
+    check("流式写出重复键: 修复写回库（下次启动/下次备份不再重复）",
+          Set(repairedStore.compactMap(\.localId)).count == 40)
+    check("流式写出重复键: 先到者保留原绑定键",
+          repairedStore.filter { $0.localId == sharedID }.count == 1)
+    try? FileManager.default.removeItem(at: dupURL)
+}
+
+// MARK: - 库可读性三态（「真空库」与「读失败」必须分开；后者不能弹恢复、不能写盘/替换）
+
+do {
+    guard let libContainer = try? ModelContainer(for: schema,
+          configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) else {
+        check("库探测: 建探针容器", false)
+        exit(1)
+    }
+    let lctx = ModelContext(libContainer)
+    check("库探测: 真空库 = .empty", LibraryIntegrity.probe(lctx) == .empty)
+    lctx.insert(Game(name: "Probe"))
+    try lctx.save()
+    check("库探测: 有游戏 = .nonEmpty(1,0)",
+          LibraryIntegrity.probe(lctx) == .nonEmpty(gameCount: 1, groupCount: 0))
+    lctx.insert(GameGroup(name: "G"))
+    try lctx.save()
+    check("库探测: 只有分组也算非空",
+          LibraryIntegrity.probe(lctx) == .nonEmpty(gameCount: 1, groupCount: 1))
+    check("库探测: 与 try? 的空判定不同口径（unreadable 是独立分支）",
+          LibraryReadState.unreadable("x") != .empty)
+}
+
+// MARK: - store 位置迁移（macOS 专属路径；rename 顺序 + 幂等 + 冲突回退）
+
+do {
+    let fm = FileManager.default
+    func makeBase(_ tag: String) -> URL {
+        let base = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("datasmoke-store-\(tag)-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+    func write(_ url: URL, _ text: String) {
+        try? Data(text.utf8).write(to: url)
+    }
+    func read(_ url: URL) -> String? {
+        (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    // 1) 全新安装：没有旧库 → 返回专属路径，且不替容器预先创建任何文件。
+    let fresh = makeBase("fresh")
+    let freshURL = StoreLocation.prepare(in: fresh)
+    check("store 迁移: 全新安装返回专属路径",
+          freshURL.standardizedFileURL
+              == fresh.appendingPathComponent("GameLog/GameLog.store").standardizedFileURL)
+    check("store 迁移: 全新安装不创建旧库",
+          !fm.fileExists(atPath: fresh.appendingPathComponent("default.store").path))
+
+    // 2) 旧库迁移：主库 + wal + shm + 外置图目录整体搬走，旧路径清空。
+    let base = makeBase("migrate")
+    let legacy = base.appendingPathComponent("default.store")
+    write(legacy, "MAIN")
+    write(URL(fileURLWithPath: legacy.path + "-wal"), "WAL")
+    write(URL(fileURLWithPath: legacy.path + "-shm"), "SHM")
+    let legacySupport = base.appendingPathComponent(".default_SUPPORT", isDirectory: true)
+    try? fm.createDirectory(at: legacySupport, withIntermediateDirectories: true)
+    write(legacySupport.appendingPathComponent("cover.bin"), "COVER")
+
+    let migrated = StoreLocation.prepare(in: base)
+    let dedicated = base.appendingPathComponent("GameLog/GameLog.store")
+    check("store 迁移: 返回专属主库", migrated.standardizedFileURL == dedicated.standardizedFileURL)
+    check("store 迁移: 主库内容原样", read(dedicated) == "MAIN")
+    check("store 迁移: wal/shm 同行",
+          read(URL(fileURLWithPath: dedicated.path + "-wal")) == "WAL"
+          && read(URL(fileURLWithPath: dedicated.path + "-shm")) == "SHM")
+    check("store 迁移: 外置图目录改名到 .GameLog_SUPPORT",
+          read(base.appendingPathComponent("GameLog/.GameLog_SUPPORT/cover.bin")) == "COVER")
+    check("store 迁移: 旧路径不再存在",
+          !fm.fileExists(atPath: legacy.path)
+          && !fm.fileExists(atPath: URL(fileURLWithPath: legacy.path + "-wal").path)
+          && !fm.fileExists(atPath: legacySupport.path))
+
+    // 3) 幂等 + 旧库又出现：新库已就位时永远优先新库，不搬、不删旧库。
+    write(legacy, "STALE")
+    let second = StoreLocation.prepare(in: base)
+    check("store 迁移: 二次启动仍用专属库", second.standardizedFileURL == dedicated.standardizedFileURL)
+    check("store 迁移: 旧库复现不被优先/不被删", read(legacy) == "STALE")
+
+    // 4) 外置图目录冲突：放弃整次迁移，继续用旧库（不合并两边图片）。
+    let conflict = makeBase("conflict")
+    let conflictLegacy = conflict.appendingPathComponent("default.store")
+    write(conflictLegacy, "MAIN")
+    try? fm.createDirectory(at: conflict.appendingPathComponent(".default_SUPPORT"),
+                            withIntermediateDirectories: true)
+    try? fm.createDirectory(at: conflict.appendingPathComponent("GameLog/.GameLog_SUPPORT"),
+                            withIntermediateDirectories: true)
+    let conflictResult = StoreLocation.prepare(in: conflict)
+    check("store 迁移: 外置图目录冲突 → 回退旧库",
+          conflictResult.standardizedFileURL == conflictLegacy.standardizedFileURL)
+    check("store 迁移: 冲突时旧库原样未动", read(conflictLegacy) == "MAIN")
+
+    // 5) 只有 wal/shm 没有主库：不迁移（主库到达才是提交点）。
+    let orphan = makeBase("orphan")
+    write(orphan.appendingPathComponent("default.store-wal"), "WAL")
+    _ = StoreLocation.prepare(in: orphan)
+    check("store 迁移: 无主库时不动任何文件",
+          fm.fileExists(atPath: orphan.appendingPathComponent("default.store-wal").path)
+          && !fm.fileExists(atPath: orphan.appendingPathComponent("GameLog/GameLog.store").path))
+
+    for dir in [fresh, base, conflict, orphan] { try? fm.removeItem(at: dir) }
+}
+
+// MARK: - 0 款备份拒绝整库替换（空文件/结构损坏不能当「清空库」用；抛在清库之前）
+
+do {
+    guard let emptyImportContainer = try? ModelContainer(for: schema,
+          configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) else {
+        check("导入 0 款: 建探针容器", false)
+        exit(1)
+    }
+    let ectx = ModelContext(emptyImportContainer)
+    ectx.insert(Game(name: "KeepMe"))
+    try ectx.save()
+
+    let emptyURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("datasmoke-empty-\(UUID().uuidString).json")
+    try BackupManager.encode(games: [], groups: []).write(to: emptyURL)
+    let emptyScan = try StreamingBackupReader.scan(url: emptyURL)
+    let emptyHeader = try StreamingBackupReader.header(of: emptyScan, url: emptyURL)
+    let emptyImporter = BackupImporter(modelContainer: emptyImportContainer)
+    do {
+        try await emptyImporter.applyStreaming(
+            url: emptyURL, requestAccess: false, scan: emptyScan,
+            groups: emptyHeader.groups, accounts: emptyHeader.accounts,
+            records: emptyHeader.records) { _, _ in }
+        check("导入 0 款: 拒绝空备份", false)
+    } catch ImportError.emptyBackup {
+        check("导入 0 款: 拒绝空备份（清库前抛）", true)
+    } catch {
+        check("导入 0 款: 拒绝空备份（错误类型 \(error)）", false)
+    }
+    let remaining = try ModelContext(emptyImportContainer).fetchCount(FetchDescriptor<Game>())
+    check("导入 0 款: 现有库原样保留", remaining == 1)
+    try? FileManager.default.removeItem(at: emptyURL)
 }
 
 // MARK: - 启动迁移的平台改名：谓词必须**真的可执行**（内部 try? 会把不支持的谓词吞成「无改动」）

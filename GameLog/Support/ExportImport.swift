@@ -305,6 +305,14 @@ final class BackupApplySession {
     /// 本次导入的 localId → Game 映射（`applyRecords` 解析 `gameLocalId` 用）。
     /// 持引用不额外占内存：这些行对象本来就注册在 context 里。
     private var gameByLocalId: [UUID: Game] = [:]
+    private var appliedAccountCount = 0
+    private var appliedRecordCount = 0
+
+    /// 本次会话实际建出的行数 —— 导入收尾对账用（DB 里的数必须与这里一致）。
+    var appliedGameCount: Int { processed }
+    var appliedAccountsCount: Int { appliedAccountCount }
+    var appliedRecordsCount: Int { appliedRecordCount }
+    var createdGroupCount: Int { groupMap.count }
 
     fileprivate init(context: ModelContext, groups: [GroupDTO], batching: Bool) throws {
         self.context = context
@@ -359,6 +367,7 @@ final class BackupApplySession {
             )
             account.autoSyncEnabled = accountDTO.autoSyncEnabled ?? false
             context.insert(account)
+            appliedAccountCount += 1
         }
     }
 
@@ -533,6 +542,7 @@ final class BackupApplySession {
                 record.game = gameByLocalId[gameLocalId]
             }
             context.insert(record)
+            appliedRecordCount += 1
         }
     }
 

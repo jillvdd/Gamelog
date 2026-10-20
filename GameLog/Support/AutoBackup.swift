@@ -19,6 +19,7 @@ import UIKit
 ///   GameLog-autobackup.json                   滚动备份（每次覆盖）
 ///   GameLog-autobackup-pre-<版本号>.json      版本升级前快照，保留最近 3 份
 ///   GameLog-autobackup-snapshot-<时间>.json   恢复/导入前快照（不参与滚动覆盖）
+///   GameLog-autobackup-rescue-<时间>.json     导入前的滚动备份（硬链接，零额外空间，保留 1 份）
 ///
 /// backupDir：macOS = `~/Library/Application Support/GameLog/`（私有）；
 ///            iOS = Documents/Backups/（「文件」App 可见——签名证书过期等无法打开 app 时
@@ -291,17 +292,11 @@ final class AutoBackup: ObservableObject {
 
     // MARK: - 写入（后台）
 
-    /// 空库保护判定：主上下文快速数游戏/分组（轻量，无 BLOB 物化风险——
-    /// 仅取行存在性；图片字段在对象物化时才读）。
-    private func libraryIsNonEmpty() -> Bool {
-        guard let container else { return false }
-        var desc = FetchDescriptor<Game>()
-        desc.fetchLimit = 1
-        let hasGames = ((try? container.mainContext.fetch(desc))?.isEmpty == false)
-        var gdesc = FetchDescriptor<GameGroup>()
-        gdesc.fetchLimit = 1
-        let hasGroups = ((try? container.mainContext.fetch(gdesc))?.isEmpty == false)
-        return hasGames || hasGroups
+    /// 空库/读失败保护判定（三态，见 `LibraryIntegrity`）：只有确认「非空」才允许写盘。
+    /// 旧实现用 `try?` 把读失败当空库，跳过写盘、还可能上报「备份成功」。
+    private func backupGateState() -> LibraryReadState {
+        guard let container else { return .unreadable("container not ready") }
+        return LibraryIntegrity.probe(container.mainContext)
     }
 
     /// 后台流式写滚动备份。completion 回主线程；ok = 是否成功写盘。
@@ -317,7 +312,20 @@ final class AutoBackup: ObservableObject {
         guard backupSuppression == 0 else { completion?(false); return }
         guard let writer else { completion?(false); return }
         guard !isWriting else { completion?(false); return }
-        guard libraryIsNonEmpty() else { needsWrite = false; completion?(false); return }
+        switch backupGateState() {
+        case .nonEmpty:
+            break
+        case .empty:
+            // 用户把库清空了：不写一份空备份覆盖旧滚动件（旧件正是找回入口）。
+            needsWrite = false
+            completion?(false)
+            return
+        case .unreadable(let reason):
+            // 读失败 ≠ 空库：保留 needsWrite 等下次触发重试，绝不写空/残缺件覆盖旧备份。
+            NSLog("GameLog backup skipped: library read failed: \(reason)")
+            completion?(false)
+            return
+        }
 
         isWriting = true
         needsWrite = false
@@ -386,13 +394,13 @@ final class AutoBackup: ObservableObject {
         // 2. 空库检测：库为空 + 备份里有数据 → 弹窗询问是否恢复（取消保留空库，不强行恢复）。
         //    库空判定用 fetchLimit=1 的轻量探测；备份游戏数统计要流式扫完整个大文件
         //    （可达 GB 级），同样排到写闸门之后再跑（2026-09-24 防看门狗对撞）。
-        var desc = FetchDescriptor<Game>()
-        desc.fetchLimit = 1
-        let hasGames = ((try? context.fetch(desc))?.isEmpty == false)
-        var gdesc = FetchDescriptor<GameGroup>()
-        gdesc.fetchLimit = 1
-        let hasGroups = ((try? context.fetch(gdesc))?.isEmpty == false)
-        if !hasGames && !hasGroups {
+        switch LibraryIntegrity.probe(context) {
+        case .nonEmpty:
+            break
+        case .unreadable(let reason):
+            // 读失败 ≠ 空库：不弹恢复询问（此时做整库替换可能把还能读回的数据毁掉）。
+            NSLog("GameLog startup: library read failed, skip empty-restore prompt: \(reason)")
+        case .empty:
             let url = Self.backupFileURL
             afterWriteGate { [weak self] in
                 guard let self else { return }
@@ -555,7 +563,12 @@ final class AutoBackup: ObservableObject {
         let (scan, header): (BackupScanResult, BackupHeaderData) =
             try await scanAndHeader(url: url, requestAccess: requestAccess, report: report)
 
-        // 2. 恢复前快照 = 流式替换失败的回滚锚点（空库返回 nil）。
+        // 2. rescue：给当前滚动备份留一份同卷硬链接（零额外空间）。手动导入的是较旧
+        //    文件时，导入成功后补写的滚动件会覆盖它，导入前那份仍可找回。
+        //    从滚动件本身恢复（自动备份恢复）无需另存 —— 源文件在成功前不会被改写。
+        Self.rescueRollingBackupIfNeeded(source: url)
+
+        // 3. 恢复前快照 = 流式替换失败的回滚锚点（空库返回 nil）。
         //    快照失败与「文件损坏」是两件事，分型出去才不会被兜底文案盖成无效或已损坏。
         report(0.5)
         let snapshotURL: URL?
@@ -692,13 +705,17 @@ final class AutoBackup: ObservableObject {
     @discardableResult
     func writeSnapshot(context: ModelContext) async throws -> URL? {
         let container = context.container
-        var desc = FetchDescriptor<Game>()
-        desc.fetchLimit = 1
-        let hasGames = ((try? context.fetch(desc))?.isEmpty == false)
-        var gdesc = FetchDescriptor<GameGroup>()
-        gdesc.fetchLimit = 1
-        let hasGroups = ((try? context.fetch(gdesc))?.isEmpty == false)
-        guard hasGames || hasGroups else { return nil }
+        // 读失败必须抛出，绝不能当成「空库无可快照」返回 nil —— 那样后面的整库替换
+        // 就没有回滚锚点（2026-10-21：旧实现 `try?` 把两种情况一律当空）。
+        let expectedGames: Int
+        switch LibraryIntegrity.probe(context) {
+        case .empty:
+            return nil
+        case .unreadable(let reason):
+            throw SnapshotError.libraryUnreadable(reason)
+        case .nonEmpty(let gameCount, _):
+            expectedGames = gameCount
+        }
 
         let writer = writer ?? BackupWriter(modelContainer: container)
         let url = Self.backupDir.appendingPathComponent("GameLog-autobackup-snapshot-\(Self.snapshotTimestamp()).json")
@@ -714,6 +731,13 @@ final class AutoBackup: ObservableObject {
             bannerTitle: bannerTitle, bannerSubtitle: bannerSubtitle, bannerBackgroundPNG: bannerBG
         )
         guard bytes >= 0 else { throw SnapshotError.writeFailed }
+        // 快照必须能被导入链路完整读回，且游戏数不少于开始时 —— 写一半/截断的文件
+        // 没资格当回滚锚点（比没有更危险：会让用户以为「有快照可回滚」）。
+        let contents = BackupWriter.countContents(at: url)
+        guard contents.gameCount >= expectedGames else {
+            try? FileManager.default.removeItem(at: url)
+            throw SnapshotError.incomplete(expected: expectedGames, actual: contents.gameCount)
+        }
         Self.trimSnapshotFilesStatic(keep: Self.snapshotKeepCount)
         return url
     }
@@ -757,6 +781,35 @@ final class AutoBackup: ObservableObject {
         }
     }
 
+    /// 导入前给当前滚动备份留一份 rescue：同卷硬链接，不占额外空间
+    /// （滚动件是「临时件 + rename」替换，链接指向的旧 inode 因此原样保留）。
+    /// 失败只记日志：rescue 是额外保险，不能挡住导入本身。
+    private static func rescueRollingBackupIfNeeded(source: URL) {
+        let fm = FileManager.default
+        let rolling = backupFileURL
+        guard source.standardizedFileURL != rolling.standardizedFileURL,
+              fm.fileExists(atPath: rolling.path) else { return }
+        let dst = backupDir.appendingPathComponent(
+            "GameLog-autobackup-rescue-\(snapshotTimestamp()).json")
+        try? fm.removeItem(at: dst)
+        do {
+            try fm.linkItem(at: rolling, to: dst)
+        } catch {
+            NSLog("GameLog import: rescue link failed: \(error)")
+            return
+        }
+        // 只留这一份 rescue（旧的都是更早导入前留下的滚动件）。
+        if let files = try? fm.contentsOfDirectory(
+            at: backupDir, includingPropertiesForKeys: nil) {
+            for file in files
+            where file.lastPathComponent.hasPrefix("GameLog-autobackup-rescue-")
+                && file.pathExtension == "json"
+                && file.standardizedFileURL != dst.standardizedFileURL {
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
     /// 只保留最近 keep 份 pre-版本 快照（按修改时间，删除更旧的）。
     private func trimPreVersionFiles(keep: Int) {
         let fm = FileManager.default
@@ -787,6 +840,10 @@ final class AutoBackup: ObservableObject {
 /// 快照失败错误（writeSnapshot 改 async throws 后的失败载体）。
 enum SnapshotError: Error {
     case writeFailed
+    /// 库读不出来（不是空库）：不能把「没有快照」当成「无需快照」继续替换。
+    case libraryUnreadable(String)
+    /// 快照写完后扫回的游戏数少于开始时（截断/漏写）。
+    case incomplete(expected: Int, actual: Int)
 }
 
 /// 统一导入入口错误。
@@ -795,6 +852,8 @@ enum ImportError: Error {
     case alreadyImporting
     /// 自动备份文件读不出（不存在/权限/损坏到连 Data 都读不出）。
     case backupUnreadable
+    /// 备份里一款游戏都没有：拒绝整库替换（空文件/结构损坏不能当「清空库」用）。
+    case emptyBackup
     /// 读盘阶段失败（权限/磁盘/内存分配）。与解码/落库失败分开报，定位「无效或已损坏」误报。
     case readFailed(underlying: String)
     /// 导入前的「恢复前快照」写盘失败（多为存储空间不足 / 目录不可写）。
@@ -823,6 +882,8 @@ func importFailMessageForUser(_ error: Error, lang: String) -> String {
         return diagnose(L10n.tr("backup.importReadFailed", lang: lang), reason)
     case ImportError.backupUnreadable:
         return L10n.tr("backup.importReadFailed", lang: lang)
+    case ImportError.emptyBackup:
+        return L10n.tr("backup.importEmpty", lang: lang)
     case ImportError.snapshotFailed(let reason):
         return diagnose(L10n.tr("backup.importSnapshotFailed", lang: lang), reason)
     case ImportError.replacementFailed(let reason):

@@ -2,40 +2,70 @@
 // 按 SteamGridDB 自动匹配。语义与编辑页 autoMatch 同口径：只补缺、绝不覆盖已有图；每类取端点第一张。
 // 搜索词链：英文名 → 别名 → 中文名 → 日文名（首个命中即用，结果按词缓存含无命中）。
 //
-// 用法：gamelog_bulkfill <SGDB API Key>
+// 用法：gamelog_bulkfill <SGDB API Key> [--store <path>] [--allow-live]
+//   不给 --store：先克隆 live 库到 GameLog-backups/dev-work-<时间>/，只改副本（默认、安全）。
+//   --allow-live：确认直接写 live 库（GameLog 必须已退出，否则脚本拒绝运行）。
 // 编译（beta 工具链，铁律⑦；文件清单 = DataSmokeTest + SteamGridDBClient）：
 //   /Users/abc/Downloads/Xcode-beta.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc \
 //     -sdk /Users/abc/Downloads/Xcode-beta.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk \
 //     -plugin-path /Users/abc/Downloads/Xcode-beta.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins \
 //     -o /tmp/gamelog_bulkfill \
-//     Scripts/BulkArtworkFill/main.swift \
+//     Scripts/BulkArtworkFill/main.swift Scripts/Support/DevStore.swift \
 //     GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
 //     GameLog/Models/PhysicalCopy.swift GameLog/Models/Presets.swift \
-//     GameLog/Support/ScoreMath.swift GameLog/Support/ExportImport.swift \
+//     GameLog/Models/LinkedAccount.swift GameLog/Models/ExternalGameRecord.swift \
+//     GameLog/Support/Achievement.swift GameLog/Support/TrophyStyle.swift \
+//     GameLog/Support/PlayActivity.swift \
+//     GameLog/Support/ExternalImport/ExternalAPIError.swift \
+//     GameLog/Support/ExternalImport/ExternalHTTPClient.swift \
+//     GameLog/Support/ExternalImport/ExternalGameRecordDTO.swift \
+//     GameLog/Support/ExternalImport/ExternalTimestamp.swift \
+//     GameLog/Support/ExternalImport/PlayStation/PSNAPI.swift \
+//     GameLog/Support/ExternalImport/Xbox/XboxAPI.swift \
+//     GameLog/Support/ScoreMath.swift \
 //     GameLog/Support/UserCustomization.swift GameLog/Support/PlatformImage.swift \
 //     GameLog/Support/EnumPickerRow.swift GameLog/Support/L10n.swift GameLog/Support/AppLanguage.swift \
 //     GameLog/Support/SteamGridDBClient.swift \
 //     GameLog/Models/Artwork.swift \
 //     GameLog/Support/ImageDecodeCache.swift
-// 注意：写真实 store 前先退 app 并快照 store（GameLog-backups/<日期>-pre-bulk-artwork）。
+// 写 live 前仍建议快照 store（GameLog-backups/<日期>-pre-bulk-artwork）。
 import Foundation
 import SwiftData
 
 func say(_ s: String) { print(s); fflush(stdout) }
 
-let args = CommandLine.arguments
-guard args.count >= 2 else { say("usage: gamelog_bulkfill <SGDB API Key>"); exit(2) }
-let apiKey = SteamGridDBClient.sanitizedKey(args[1])
+var args = Array(CommandLine.arguments.dropFirst())
+let storeURL: URL
+do {
+    storeURL = try DevStore.resolve(&args)
+} catch {
+    say("\(error)")
+    exit(2)
+}
+guard let rawKey = args.first else {
+    say("usage: gamelog_bulkfill <SGDB API Key> [--store <path>] [--allow-live]")
+    exit(2)
+}
+let apiKey = SteamGridDBClient.sanitizedKey(rawKey)
 guard !apiKey.isEmpty else { say("empty API key"); exit(2) }
 
-let storeURL = URL(fileURLWithPath: "/Users/abc/Library/Application Support/default.store")
-let schema = Schema([Game.self, Completion.self, GameGroup.self])
+// 5 个实体与 app 完全一致：只给 3 个会让 Core Data 面对「store 里多出实体」的模型差异。
+let schema = Schema([
+    Game.self, Completion.self, GameGroup.self,
+    LinkedAccount.self, ExternalGameRecord.self
+])
 let config = ModelConfiguration(url: storeURL)
 guard let container = try? ModelContainer(for: schema, configurations: [config]) else {
     say("FATAL: cannot open store at \(storeURL.path)"); exit(1)
 }
 let context = ModelContext(container)
-let games = (try? context.fetch(FetchDescriptor<Game>())) ?? []
+let games: [Game]
+do {
+    games = try context.fetch(FetchDescriptor<Game>())
+} catch {
+    say("FATAL: cannot read games: \(error)"); exit(1)
+}
+guard !games.isEmpty else { say("store 里没有游戏，拒绝继续：\(storeURL.path)"); exit(1) }
 say("store: \(storeURL.path) — \(games.count) games")
 
 let client = SteamGridDBClient(apiKey: apiKey)

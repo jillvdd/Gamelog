@@ -39,16 +39,38 @@ actor BackupWriter {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
 
-        // localId 兜底回填（2026-10-02 §93）：写入是绑定键唯一能进入备份的通道 ——
-        // 库里若还有没回填的行（启动迁移失败过 / 本函数被绕过启动链调用），先补上再写，
-        // 否则这些游戏写出的备份**永远不会**能与记录建立绑定。save 失败必须抛：
-        // 写一份缺绑定键的备份 = 静默丢用户数据，宁可本次导出失败。
-        let unbackfilled = try modelContext.fetch(
-            FetchDescriptor<Game>(predicate: #Predicate { $0.localId == nil }))
-        if !unbackfilled.isEmpty {
-            for game in unbackfilled { game.localId = UUID() }
-            try modelContext.save()
+        // 分页键前置整理（2026-10-02 §93 回填 + 2026-10-21 分页修复）。
+        //
+        // localId 是记录绑定键，也是本函数的**唯一分页键**（UUID，无 collation）。旧实现按
+        // (createdAt, name) 分页：SortDescriptor 对 name 大小写不敏感，而 #Predicate 的
+        // `name >` 是二进制比较，页边界那一族只有大小写差异的游戏会重复出现、把别的游戏挤
+        // 出结果集 —— 2026-10-21 实测 650 款真实库只写出 526 条（2 条重复、126 款缺失）。
+        //
+        // 换 localId 后仍有一个前提：**唯一**。重复 id 会让 `id > cursor` 直接跳过后来的同 id
+        // 行，所以先全量取一遍 id（propertiesToFetch 只读这一列，不 fault 外置封面）：
+        // 1) nil → 补新 UUID（不补的行永远无法与记录绑定）；
+        // 2) 重复 → 保留先到者、后来者换新 UUID（与导入侧 seenGameLocalIds 同一纪律）；
+        // 3) 记下修复后的全库 id 集合 startIDs，写完逐一对账（见 games 段末尾）。
+        // save 失败必须抛：写一份缺绑定键的备份 = 静默丢用户数据，宁可本次导出失败。
+        var idDescriptor = FetchDescriptor<Game>()
+        idDescriptor.propertiesToFetch = [\.localId]
+        let allGames = try modelContext.fetch(idDescriptor)
+        var startIDs = Set<UUID>(minimumCapacity: allGames.count)
+        var repairedIDs = false
+        for game in allGames {
+            if game.localId == nil {
+                game.localId = UUID()
+                repairedIDs = true
+            }
+            let id = game.localId!
+            if !startIDs.insert(id).inserted {
+                let replacement = UUID()
+                game.localId = replacement
+                startIDs.insert(replacement)
+                repairedIDs = true
+            }
         }
+        if repairedIDs { try modelContext.save() }
 
         // 先写临时文件、成功后原子换名：中途被杀只留孤儿临时件，目标文件（旧备份）完好。
         let tmpURL = atomic
@@ -116,34 +138,41 @@ actor BackupWriter {
         //
         // 为什么用**游标分页**而不是 `fetchOffset`：offset 翻页在写入期间被并发编辑（用户在
         // 备份跑的这几秒里改了库）会整体错位 —— 少一款就是备份里**静默丢一款数据**。
-        // 游标（createdAt, name 严格大于）只受「排序键本身变化」影响，插入/删除都不会让
-        // 未写的游戏被跳过，因此也不需要「写一半发现对不上就中止」（中止会毁掉用户手选的直写目标）。
-        var cursor: (date: Date, name: String)?
+        //
+        // 游标键 = localId（UUID）。排序与谓词落在同一列、同一比较规则上，不会再出现旧实现
+        // 「SortDescriptor 大小写不敏感 vs 谓词二进制比较」的错位；前置整理已保证它非空且唯一，
+        // 因此 `id > cursor` 严格前进，插入/删除都不会让未写的游戏被跳过。
+        var cursorID: UUID?
         var written = 0
+        var writtenIDs = Set<UUID>(minimumCapacity: startIDs.count)
         while true {
             var descriptor: FetchDescriptor<Game>
-            if let cursor {
-                let afterDate = cursor.date
-                let afterName = cursor.name
+            if let cursorID {
+                let afterID = cursorID
                 descriptor = FetchDescriptor<Game>(
-                    predicate: #Predicate {
-                        $0.createdAt > afterDate
-                            || ($0.createdAt == afterDate && $0.name > afterName)
-                    },
-                    sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.name)]
+                    predicate: #Predicate { $0.localId != nil && $0.localId! > afterID },
+                    sortBy: [SortDescriptor(\.localId)]
                 )
             } else {
                 descriptor = FetchDescriptor<Game>(
-                    sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.name)]
+                    sortBy: [SortDescriptor(\.localId)]
                 )
             }
             descriptor.fetchLimit = Self.backupBatchSize
             let batch = try modelContext.fetch(descriptor)
             if batch.isEmpty { break }
             for game in batch {
+                guard let id = game.localId else {
+                    // 前置整理后不该出现；出现说明库在备份期间被别的上下文改坏。
+                    throw BackupWriterError.missingLocalId
+                }
+                // 唯一性兜底：重复会让游标跳行，这里再拦一次；异常时旧备份不换名。
+                guard writtenIDs.insert(id).inserted else {
+                    throw BackupWriterError.duplicateLocalId(id)
+                }
                 if written > 0 { try write(Data(",".utf8)) }
                 written += 1
-                cursor = (game.createdAt, game.name)
+                cursorID = id
                 // 字段映射唯一入口 = GameDTO(from:)（与 BackupManager.encode 同一构造器，永不漂移）。
                 try autoreleasepool {
                     try write(try encoder.encode(GameDTO(from: game)))
@@ -157,6 +186,16 @@ actor BackupWriter {
             // 批末回滚：这一批 fault 出来的外置图 Data 就地交还内存（下一批各自重新 fault）。
             modelContext.rollback()
         }
+
+        // 写后对账：开始时库里的每一款都必须恰好写出一次。漏写/重写一律抛错 ——
+        // 自动备份因此保留旧文件不换名、下次改动重试；直写导出（atomic=false）至少让
+        // 调用方看到失败，而不是拿到一份「看起来成功」的残缺备份。
+        let missingIDs = startIDs.subtracting(writtenIDs)
+        guard missingIDs.isEmpty else {
+            throw BackupWriterError.incompleteBackup(
+                expected: startIDs.count, written: written, missing: missingIDs.count)
+        }
+
         try write(Data("]".utf8))
         // 收尾再回滚一次：最后一批的对象同样不该留到下一次写盘。
         modelContext.rollback()
@@ -290,10 +329,20 @@ struct BackupFileContents: Sendable {
 /// 分开，避免两种完全不同的故障共用一句「文件不存在」。
 enum BackupWriterError: Error, CustomStringConvertible {
     case cannotCreate(path: String)
+    /// 分页途中遇到 nil localId（前置回填后不应发生）。
+    case missingLocalId
+    /// 写出时同一 localId 出现第二次（唯一键分页失效，继续写会漏行）。
+    case duplicateLocalId(UUID)
+    /// 写完对账发现开始时的游戏没有全部写出 —— 宁可保留旧备份，也不换上一份残缺件。
+    case incompleteBackup(expected: Int, written: Int, missing: Int)
 
     var description: String {
         switch self {
         case .cannotCreate(let path): return "BackupWriter.cannotCreate(\(path))"
+        case .missingLocalId: return "BackupWriter.missingLocalId"
+        case .duplicateLocalId(let id): return "BackupWriter.duplicateLocalId(\(id.uuidString))"
+        case .incompleteBackup(let expected, let written, let missing):
+            return "BackupWriter.incompleteBackup(expected: \(expected), written: \(written), missing: \(missing))"
         }
     }
 }

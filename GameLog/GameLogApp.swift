@@ -18,9 +18,22 @@ struct GameLogApp: App {
             LinkedAccount.self, ExternalGameRecord.self
         ])
         do {
+            #if os(macOS)
+            // macOS 非沙盒：SwiftData 默认库落在全用户共享的 Application Support/default.store，
+            // 三次「打开就空库」都发生在这个全局文件上。启动时先确保库在 app 专属目录
+            // （首次启动整体 rename 旧库；失败则继续用旧库，下次重试 —— 绝不新开空库）。
+            // sanitize 必须针对**本次实际要打开的**库、且在容器创建前跑。
+            let storeURL = StoreLocation.prepare()
+            PlatformMigration.sanitizeDatabase(at: storeURL)
+            let container = try ModelContainer(
+                for: schema,
+                configurations: [ModelConfiguration(url: storeURL)]
+            )
+            #else
             PlatformMigration.sanitizeDefaultStore()
             let container = try ModelContainer(for: schema)
             PlatformMigration.sanitizeDatabase(at: container.configurations.first?.url)
+            #endif
             // 平台旧名迁移：改写有副作用（fetch 全量实体 → save），挪到后台异步执行，
             // 避免大库冷启动在主线程同步遍历全部实体造成白屏卡顿（2026-09-18 iOS 真机问题）。
             // 迁移幂等：一次性 UserDefaults 闸门保证只跑一次，多次启动无害。
