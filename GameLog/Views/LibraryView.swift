@@ -7,6 +7,21 @@ import AppKit
 
 /// 主界面：网格/列表切换、搜索、平台筛选、排序、分享、新建入口。
 struct LibraryView: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    private func usesExpandedLayout(width: CGFloat) -> Bool {
+        #if os(iOS)
+        AdaptiveLayout.usesExpandedContent(
+            regularWidth: horizontalSizeClass == .regular,
+            regularHeight: verticalSizeClass == .regular, width: width)
+        #else
+        false
+        #endif
+    }
+
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     /// 整库替换锁定期（根容器经 environment 下传）：true 时只渲染静态占位，
@@ -31,9 +46,7 @@ struct LibraryView: View {
     /// 旧键一次性迁移守卫（`onAppear` 里跑，各平台读各自的历史键）。跨平台，故不在 `#if os(iOS)` 内。
     @State private var didMigrateLibraryViewMode = false
     #if os(iOS)
-    /// 宽卡双列网格的实测内容列宽（背景 GeometryReader 测量，HomeCarousel pageWidth 同款
-    /// 模式）——供 GameWideCardView 做 iPad 横竖屏分档与竖版卡封面边长。首帧 0 时卡片走
-    /// 349 回退边长，onAppear 即校正（与轮播 pageWidth 起步 0 同口径）。
+    /// Live content width, including narrower Split View windows.
     @State private var wideCardGridWidth: CGFloat = 0
     #endif
     /// 分组视图内局部平台过滤（不持久化，切换分组即重置）。
@@ -322,53 +335,28 @@ struct LibraryView: View {
     }
 
     #if os(iOS)
-    /// iOS 单列横向卡视图（间距 12 与网格一致）。
-    /// iPad（需求⑤ + 需求①，2026-09-05）：双列卡（左右一列两个游戏），列间距 14、
-    /// 行间距 12；横屏走横版卡（260pt 卡高升档）、竖屏走竖版卡（上图下文）——
-    /// 分档与几何由 GameWideCardView 依据内容列实测宽自算。
-    ///
-    /// ⚠️ 列宽测量**必须走 background GeometryReader**（2026-09-05 滚动回归根治）：
-    /// 此前用 GeometryReader 直接包 LazyVGrid，而它位于 ScrollView > VStack 内——
-    /// GeometryReader 贪婪吸收 ScrollView 的有限高度提案（= 视口高）上报为自身尺寸，
-    /// VStack 总内容高 = 视口高 → 无可滚余量（主页彻底无法下滚），且 LazyVGrid 被
-    /// 钳死在该高度内无法 lazy 生长。background 版不参与布局提案（Color.clear 承接
-    /// 既有尺寸），只读实测宽存 @State，与 HomeCarousel pageWidth 同一 idiom。
-    @ViewBuilder
+    /// One stable grid preserves navigation and scroll ownership across folds.
+    /// Only its columns change; geometry is measured in the background of the content.
     private func gameWideCards(_ games: [Game]) -> some View {
-        if iPadLayout.isPad {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .top),
-                                GridItem(.flexible(), spacing: 14, alignment: .top)],
-                      spacing: 12) {
-                ForEach(games) { game in
-                    Button {
-                        selectedGame = game
-                    } label: {
-                        GameWideCardView(game: game, viewWidth: wideCardGridWidth)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressFeedbackButtonStyle())
-                    .contextMenu { cardMenu(for: game) }
+        let expanded = usesExpandedLayout(width: wideCardGridWidth)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: AdaptiveLayout.cardSpacing,
+                                               alignment: .top), count: expanded ? 2 : 1)
+        return LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(games) { game in
+                Button { selectedGame = game } label: {
+                    GameWideCardView(game: game, viewWidth: wideCardGridWidth,
+                                     expandedLayout: expanded)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressFeedbackButtonStyle())
+                .contextMenu { cardMenu(for: game) }
             }
-            .background(
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear { wideCardGridWidth = proxy.size.width }
-                        .onChange(of: proxy.size.width) { _, w in wideCardGridWidth = w }
-                }
-            )
-        } else {
-            LazyVStack(spacing: 12) {
-                ForEach(games) { game in
-                    Button {
-                        selectedGame = game
-                    } label: {
-                        GameWideCardView(game: game)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressFeedbackButtonStyle())
-                    .contextMenu { cardMenu(for: game) }
-                }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { wideCardGridWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, width in wideCardGridWidth = width }
             }
         }
     }
@@ -549,6 +537,13 @@ struct LibraryView: View {
         //
         // 旧键迁移后**不删除**：删了也读不到值（新键已写），而留着可让回退旧版本时不丢偏好。
         .onAppear {
+            #if DEBUG && os(iOS)
+            if AdaptivePreviewLibrary.isEnabled,
+               ProcessInfo.processInfo.arguments.contains("--gamelog-preview-detail"),
+               selectedGame == nil {
+                selectedGame = liveGames.first { $0.name.hasPrefix("The Legend of Zelda") }
+            }
+            #endif
             if CommandLine.arguments.contains("-OpenShare") || CommandLine.arguments.contains("-OpenSingleShare") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                     showingShare = true

@@ -166,7 +166,7 @@
 "settings.autoMatchCoverHint" = "Automatically fetch covers and artwork from SteamGridDB when entering title (requires API Key in Link Settings).";
 "settings.spotlightBackdrop" = "Spotlight Backdrop";
 "settings.spotlightBackdropAuto" = "Auto (landscape first)";
-"settings.spotlightBackdropPadLandscape" = "Spotlight Backdrop (Landscape)";
+"settings.spotlightBackdropPadLandscape" = "Wide Layout Spotlight Backdrop";
 "settings.minimalGrid" = "Minimal Grid Mode";
 "settings.minimalGridHint" = "Grid view shows only covers and status badges, hiding titles and dates";
 "settings.hideToolbarGlass" = "Hide Top Toolbar Background";

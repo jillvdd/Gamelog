@@ -166,7 +166,7 @@
 "settings.autoMatchCoverHint" = "ゲーム名入力時に SteamGridDB からカバーや画像を自動取得します（「連携設定」で API Key が必要）。";
 "settings.spotlightBackdrop" = "ランダムゲーム背景";
 "settings.spotlightBackdropAuto" = "自動（横画像優先）";
-"settings.spotlightBackdropPadLandscape" = "ランダムゲーム背景（横画面）";
+"settings.spotlightBackdropPadLandscape" = "ワイド表示のランダムゲーム背景";
 "settings.minimalGrid" = "グリッド最小表示";
 "settings.minimalGridHint" = "グリッド表示でカバーとステータスバッジのみを表示";
 "settings.hideToolbarGlass" = "上部ツールバーの背景を隠す";

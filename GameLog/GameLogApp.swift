@@ -18,6 +18,11 @@ struct GameLogApp: App {
             LinkedAccount.self, ExternalGameRecord.self
         ])
         do {
+            #if DEBUG && os(iOS)
+            if AdaptivePreviewLibrary.isEnabled {
+                return try AdaptivePreviewLibrary.makeContainer(schema: schema)
+            }
+            #endif
             #if os(macOS)
             // macOS 非沙盒：SwiftData 默认库落在全用户共享的 Application Support/default.store，
             // 三次「打开就空库」都发生在这个全局文件上。启动时先确保库在 app 专属目录

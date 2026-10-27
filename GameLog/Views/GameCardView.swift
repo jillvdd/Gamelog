@@ -393,9 +393,13 @@ struct GameRowView: View {
 struct GameWideCardView: View {
     @Environment(\.appLanguageCode) private var language
     let game: Game
-    /// 所在内容列实测宽（LibraryView 背景 GeometryReader 测量传入；0 = 未知，回退横版卡）。
-    /// iPad 竖/横屏分档与竖版卡封面边长都由此驱动（与 header/hero 的宽度阈值同源）。
+    /// Grid content width; the parent explicitly selects one or two columns.
     var viewWidth: CGFloat = 0
+    var expandedLayout = false
+
+    private var horizontalExpandedCard: Bool {
+        AdaptiveLayout.usesHorizontalCards(expanded: expandedLayout, width: viewWidth)
+    }
 
     private var clearDateValue: String? {
         game.latestCompletionDate.map { GameCardView.cardDate($0, language: language) }
@@ -423,22 +427,19 @@ struct GameWideCardView: View {
         // 已销毁模型的守卫 —— 同 `GameCardView.body` 的那段说明，必须在读任何属性之前。
         if !game.isLive {
             DeletedModelPlaceholder(style: .wideCard)
-        } else if iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) {
+        } else if horizontalExpandedCard {
             horizontalCard
-        } else if iPadLayout.isPad {
-            iPadPortraitCard
+        } else if expandedLayout {
+            verticalCard
         } else {
             horizontalCard
         }
     }
 
-    /// iPad 竖屏竖版卡（2026-09-05 需求①）：横版卡 260pt 方形封面吃掉大半列宽，
-    /// 文字区仅剩 ~65pt 五项元数据必然省略。改上图下文：方形封面满列宽在上，
-    /// 标题/平台/元数据满宽在下，文字可用宽 ~349pt。封面与文字间 10pt 间距。
-    /// 元数据仍贴底（与横版同构），标题区顶端。
-    private var iPadPortraitCard: some View {
+    /// Two-column cards stack artwork over text until each column can fit a horizontal row.
+    private var verticalCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            imageArea(edge: iPadPortraitEdge)
+            imageArea(edge: verticalCoverEdge)
                 .overlay(alignment: .topTrailing) {
                     trailingBadge.padding(6)
                 }
@@ -463,33 +464,32 @@ struct GameWideCardView: View {
             .padding(.horizontal, 14)
             .padding(.top, 10)
             .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(minHeight: AdaptiveLayout.portraitTextBlockMinimumHeight, alignment: .topLeading)
         }
-        .frame(height: iPadPortraitEdge + iPadLayout.padPortraitTextBlockHeight)
         .background(.regularMaterial, in: Self.cardShape)
         .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
         .clipShape(Self.cardShape)
         .shadow(color: .black.opacity(0.14), radius: 6, x: 0, y: 2)
     }
 
-    /// iPad 竖屏卡封面边长 = 双列布局列宽：（内容宽 − 列间距 14）÷ 2，钳最小 200。
-    /// viewWidth 未传（0）时回退 349（iPad mini 竖屏实测列宽）。
-    private var iPadPortraitEdge: CGFloat {
+    /// A square cover exactly matches its measured column; never imposes a minimum overflow.
+    private var verticalCoverEdge: CGFloat {
         guard viewWidth > 0 else { return 349 }
-        return max(200, (viewWidth - 14) / 2)
+        return AdaptiveLayout.columnWidth(in: viewWidth)
     }
-    private var titleFontSize: CGFloat { iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) ? 18 : 15 }
-    private var metaFontSize: CGFloat { iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) ? 14 : 12 }
-    private var metaLabelFontSize: CGFloat { iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) ? 10 : 9 }
-    private var metaSpacing: CGFloat { iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) ? 5 : 4 }
+    private var titleFontSize: CGFloat { horizontalExpandedCard ? 18 : 15 }
+    private var metaFontSize: CGFloat { horizontalExpandedCard ? 14 : 12 }
+    private var metaLabelFontSize: CGFloat { horizontalExpandedCard ? 10 : 9 }
+    private var metaSpacing: CGFloat { horizontalExpandedCard ? 5 : 4 }
 
     /// 横版卡（iPhone 全部 + iPad 横屏）：左方形封面满卡高、右文字列（原版结构）。
     private var horizontalCard: some View {
         HStack(alignment: .top, spacing: 0) {
             // 左列：方形封面满卡高（宽 = 卡高），上下左右全贴边，左缘圆角由整卡 clipShape 裁出；
             // 右上角评分/状态胶囊（覆盖在图上，网格卡同款 padding 6）。
-            imageArea
-                .frame(width: cardHeight, height: cardHeight)
+            imageArea(edge: coverEdge)
+                .frame(width: coverEdge, height: cardHeight)
                 .overlay(alignment: .topTrailing) {
                     trailingBadge.padding(6)
                 }
@@ -507,7 +507,7 @@ struct GameWideCardView: View {
                         .font(.system(size: titleFontSize, weight: .semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) ? 15 : 12)
+                    GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: horizontalExpandedCard ? 15 : 12)
                 }
                 Spacer(minLength: 4)
                 metaBlock
@@ -525,12 +525,12 @@ struct GameWideCardView: View {
     }
 
     private static let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    /// 卡高 = 左列方形封面边长。标题块（两行 ~52）进右列后，为保元数据五项完整显示，
-    /// 从 170 加到 215（两行长名 + 五项面板 + 内距的临界预算）。
-    /// iPad 横屏档（2026-09-05）：双列卡列宽 ~350+，卡高升到 260，封面/字号同比例
-    /// 放大（标题 18 / 元数据 14 / 小标题 10）适配大屏；iPhone 保持 215 单列不变。
-    /// iPad 竖屏走 iPadPortraitCard（上图下文），不用此值。
-    private var cardHeight: CGFloat { iPadLayout.isPadLandscapeCard(viewWidth: viewWidth) ? 260 : 215 }
+    /// Compact rows reserve more width for text; large two-column rows use larger type.
+    private var cardHeight: CGFloat { horizontalExpandedCard ? 260 : 215 }
+    private var coverEdge: CGFloat {
+        horizontalExpandedCard || viewWidth <= 0
+            ? cardHeight : AdaptiveLayout.compactCoverEdge(in: viewWidth)
+    }
 
     /// 右列元数据块（2026-08-27 用户追加定稿）：每项 = 小标题（game.releaseDate/developer/
     /// publisher/genre/card.clearedDate，三语现成 key）+ 值；厂商与发行商**分两行**。各缺项整组跳过。
@@ -589,7 +589,7 @@ struct GameWideCardView: View {
     /// 封面区（方形满边长、上下左右全贴边）：1:1 图 `fill` 零裁切正好填满；
     /// 无 1:1 图用竖版封面 `fit` 等高完整展示（左右透卡底材质，不垫灰底）；
     /// 全无图手柄占位。frame 定尺寸在前、clipped 在后，防图铺出图区（§40.1 教训）。
-    /// 边长参数化：横版卡 = cardHeight，iPad 竖版卡 = iPadPortraitEdge（列宽）。
+    /// 边长参数化：横版卡 = cardHeight，iPad 竖版卡 = verticalCoverEdge（列宽）。
     ///
     /// 两条分支的取舍**故意不一样**，别"统一"掉：第一支有图就占满整格（§55 的方形满铺），
     /// 只有「比这个 1:1 格更宽的图」（横图）才改判 `fit` —— 否则它会变成中间一条；
@@ -621,8 +621,6 @@ struct GameWideCardView: View {
             }
         }
     }
-
-    private var imageArea: some View { imageArea(edge: cardHeight) }
 
     /// 右上角徽章：GameBadge(.glass) 统一入口（规则与样式单一归属 Support/StatusStyle.swift）。
     private var trailingBadge: some View {

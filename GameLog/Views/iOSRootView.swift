@@ -3,8 +3,8 @@ import SwiftData
 
 #if os(iOS)
 
-/// iOS 入口：底部 TabBar（库 / 统计 / 关联 / 设置）。
-/// macOS 保持 NavigationSplitView 侧边栏（RootView）；iOS 用 TabBar 四个页签。
+/// Native tabs keep one navigation hierarchy as the window resizes.
+/// With the iOS 27.1 SDK, the system places bars along the Duo display's edge.
 struct iOSRootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language

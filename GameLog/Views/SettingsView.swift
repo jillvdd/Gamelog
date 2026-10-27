@@ -191,8 +191,8 @@ struct SettingsView: View {
                 }
 
                 #if os(iOS)
-                // iPad 横屏专用底图（仅 iPad 显示；iPhone 上第二个 Picker 无意义）。
-                if iPadLayout.isPad {
+                // Available on every iOS device, including Duo and iPhone Mirroring.
+                Group {
                     Picker(L10n.tr("settings.spotlightBackdropPadLandscape", lang: language), selection: $spotlightBackdropPadLandscapeRaw) {
                         Text(verbatim: L10n.tr("settings.spotlightBackdropAuto", lang: language)).tag(UserCustomization.spotlightBackdropAuto)
                         Text(verbatim: L10n.tr("game.hero", lang: language)).tag(UserCustomization.spotlightBackdropHero)

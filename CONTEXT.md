@@ -57,3 +57,10 @@ _Avoid_: Export, screenshot, card
 - Import validates an immutable staged file before replacing anything, writes a recovery journal and snapshot, and checks the result. Startup recovers an interrupted import even when its partial library is nonempty; a failed recovery blocks editing until retry succeeds.
 - Account and artwork-service credentials stay in Keychain and are excluded from JSON backups. The default test runner replaces Security with an in-memory backend and isolates preferences and stores.
 - Run `python3 Scripts/verify.py --build` for the offline suites, localization and both Debug builds. Run `python3 Scripts/package_release.py` only after the matching local version commit and tag. It makes fresh Release builds, verifies both packages and never publishes.
+
+## Adaptive iOS layout
+
+- Content layouts use local size classes and measured available width through `AdaptiveLayout`, including iPhone Duo and narrow iPad windows. Do not use device idiom or orientation as a content-layout switch.
+- Keep the native tab/navigation hierarchy stable through resizing. UIKit action-sheet anchoring retains a documented legacy presentation compatibility check.
+- See `docs/IPHONE-DUO-ADAPTATION.md` for implementation and verification limits. Full Duo bars and pose testing require Xcode 27.1 / a compatible runtime; this environment currently has SDK/runtime 27.0.
+- `python3 Scripts/preview_iphone_duo.py` builds a separate simulator-only preview with in-memory synthetic data; `--device UDID` explicitly selects a baseline device. The default fails clearly if Duo is unavailable.

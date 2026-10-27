@@ -166,7 +166,7 @@
 "settings.autoMatchCoverHint" = "输入游戏名称后自动从 SteamGridDB 匹配封面与图像素材（需在「关联设置」中配置 API Key）。";
 "settings.spotlightBackdrop" = "随机游戏底图";
 "settings.spotlightBackdropAuto" = "自动（横图优先）";
-"settings.spotlightBackdropPadLandscape" = "随机游戏底图（横屏）";
+"settings.spotlightBackdropPadLandscape" = "宽屏随机游戏底图";
 "settings.minimalGrid" = "网格极简模式";
 "settings.minimalGridHint" = "网格视图仅展示封面与角标信息，隐藏标题与日期";
 "settings.hideToolbarGlass" = "隐藏上方毛玻璃";

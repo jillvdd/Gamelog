@@ -13,12 +13,25 @@ import SwiftData
 /// ① 主页横幅——用户可自定义的标题 / 副标题 / 背景图（无背景回退品牌深色渐变）+ 大头像；
 /// ② 随机游戏——**从全库直接随机**一款，封面全幅打底（横图优先）+ 底部信息/评价标题 +
 ///    右上角**突出评分**（琥珀星标胶囊）与 shuffle 再随机；
-/// ③ 我的最爱——**iPhone** 走②同款「横向封面」显示模式、只展示随机选中的一款（2026-09-15 用户
-///    要求：原「置顶 1:1 方卡 + 其余列表 + 分割线」在矮卡上置顶卡与分割线重叠，改版）；
-///    **iPad / macOS 保持原版式**（随机置顶 1:1 方卡 + 其余最爱列表在下）；
+/// ③ 我的最爱——紧凑画布展示一款聚光灯游戏，宽画布展示置顶卡与最爱列表；
 /// ④ 库内速览——游戏数 / 库平均分 / 想玩 / 已通关·长线 + 六状态分布；
 /// ⑤ 收藏家速览——收藏档案 / 总数量 / 总花费 / 总估值（无持有记录时提示）。
 struct HomeCarousel: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    private func usesExpandedLayout(width: CGFloat) -> Bool {
+        #if os(iOS)
+        AdaptiveLayout.usesExpandedContent(
+            regularWidth: horizontalSizeClass == .regular,
+            regularHeight: verticalSizeClass == .regular, width: width)
+        #else
+        false
+        #endif
+    }
+
     @Environment(\.appLanguageCode) private var language
     /// 全库游戏（统计与榜单的唯一依据）。
     let games: [Game]
@@ -35,7 +48,7 @@ struct HomeCarousel: View {
     @State private var featuredFavoriteID: PersistentIdentifier?
     /// 布局缩放因子：卡片宽/720 设计基准（钳制 0.85–2.0）。窗口缩放时经背景 GeometryReader
     /// 逐帧更新——内容字号/尺寸随卡片等比放大收缩，避免宽窗口下内容缩在角落（§45 用户要求）。
-    @State private var layoutUnit: CGFloat = 1
+    private var layoutUnit: CGFloat { clampedUnit(pageWidth) }
     /// 系统「字体大小」(Dynamic Type) 档（§80）。**默认档以下恒为 1.0 → 乘 1.0 逐位不变，
     /// 观感像素级守恒**；只增不减（小字档不缩字），上限 1.25（横向宽度不随字体变，
     /// 封顶过高会把 `lineLimit(1)` 行推成省略号）。macOS 26 之前无系统文字大小设置，恒 1.0。
@@ -56,28 +69,23 @@ struct HomeCarousel: View {
     /// 随机游戏底图偏好（设置页「个性化」）：auto=横图优先（landscape→hero）、
     /// hero=仅背景图、landscape=仅横向封面（2026-09-05 用户拍板：mac 横向封面全幅
     /// 打底在 2.8:1 卡片里上下裁切影响观感，给选择权）。
-    /// iPad 横竖屏分开（用户要求，仅 iPad）：竖屏读 spotlightBackdropPreferenceKey
-    /// （iPhone/macOS 同源），横屏读 spotlightBackdropPadLandscapeKey；按实测
-    /// pageWidth 判定（≥950 = 横屏/超宽），与详情页 hero 版式阈值同源。
+    /// 宽画布沿用历史 iPad 横屏偏好键；紧凑画布使用通用偏好，不迁移或丢弃旧设置。
     @AppStorage(UserCustomization.spotlightBackdropPreferenceKey) private var spotlightBackdropRaw = UserCustomization.spotlightBackdropAuto
     @AppStorage(UserCustomization.spotlightBackdropPadLandscapeKey) private var spotlightBackdropPadLandscapeRaw = UserCustomization.spotlightBackdropAuto
 
-    /// 当前生效的底图偏好：iPad 横屏走专用键，其余（iPad 竖屏/iPhone/macOS）走通用键。
+    /// 当前画布足够宽时启用宽屏偏好。
     private var activeSpotlightBackdropRaw: String {
-        iPadLayout.isPad && pageWidth >= iPadLayout.wideThreshold
+        AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: pageWidth), width: pageWidth)
             ? spotlightBackdropPadLandscapeRaw
             : spotlightBackdropRaw
     }
 
-    /// 固定比例容器：宽度填满，高度 = 宽度 / 比例（数值越大卡片越矮）。
-    /// 2026-08-30 用户要求「高度减少一点」：macOS 2.4 → 2.8、iOS 1.9 → 2.1。
-    /// iPad 横屏（需求①，2026-09-05）：宽 1133pt 时 2.1 比例卡高 540pt 太高——横屏
-    /// 加扁到 3.0（≈macOS 桌面观感）；iPad 竖屏 744pt 走 iPhone 的 2.1 不变。
+    /// 宽画布采用扁横幅，窄画布保留较高卡片；只改变内容版式，不重建分页容器。
     private var aspectRatio: CGFloat {
         #if os(macOS)
         2.8
         #else
-        if iPadLayout.isPad && pageWidth >= iPadLayout.wideThreshold { return 3.0 }
+        if AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: pageWidth), width: pageWidth) { return 3.0 }
         return 2.1
         #endif
     }
@@ -97,11 +105,9 @@ struct HomeCarousel: View {
                 Color.clear
                     .onAppear {
                         pageWidth = proxy.size.width
-                        layoutUnit = Self.clampedUnit(proxy.size.width)
                     }
                     .onChange(of: proxy.size.width) { _, w in
                         pageWidth = w
-                        layoutUnit = Self.clampedUnit(w)
                     }
             }
         )
@@ -184,15 +190,12 @@ struct HomeCarousel: View {
     /// 设计基准宽（layoutUnit = 卡片宽 / 此值）。
     private static let referenceWidth: CGFloat = 720
 
-    /// 内容缩放因子：钳制在 0.85–2.0，窗口再宽也不至于字号失控。
-    /// iPad 横屏（需求①）：宽 1133pt 裸算 unit=1.57 → 字号/头像/间距整体放大 ~57%，
-    /// 横屏「卡片过大」的观感大头在此——钳到 1.15（与竖屏 1.03 观感衔接），卡片变扁后
-    /// 内容量不变、字号只略放大；iPhone 分支不动（宽 < 950 走原钳制）。
-    private static func clampedUnit(_ width: CGFloat) -> CGFloat {
-        if iPadLayout.isPad && width >= iPadLayout.wideThreshold {
-            return min(max(width / referenceWidth, 0.85), 1.15)
+    /// 宽屏限制字号放大；由实时宽度与 size class 派生，避免折叠后残留旧缩放值。
+    private func clampedUnit(_ width: CGFloat) -> CGFloat {
+        if AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: width), width: width) {
+            return min(max(width / Self.referenceWidth, 0.85), 1.15)
         }
-        return min(max(width / referenceWidth, 0.85), 2.0)
+        return min(max(width / Self.referenceWidth, 0.85), 2.0)
     }
 
     /// 分页容器。macOS 无 `PageTabViewStyle`（`@available(macOS, unavailable)`）——
@@ -374,12 +377,11 @@ struct HomeCarousel: View {
 
     // MARK: - ③ 我的最爱
 
-    /// 我的最爱页：**iPhone** 走②随机游戏同款「横向封面」显示模式（只展示随机选中的一款）；
-    /// **iPad / macOS 保持原版式**（随机置顶 1:1 方卡 + 其余列表在下），未改动。
+    /// 同一页签按当前画布选择聚光灯或列表，不改变选中的游戏与页码。
     @ViewBuilder
     private var favoritesPage: some View {
         #if os(iOS)
-        if iPadLayout.isPad {
+        if usesExpandedLayout(width: pageWidth) {
             favoritesListPage
         } else {
             favoritesSpotlightPage
@@ -389,7 +391,7 @@ struct HomeCarousel: View {
         #endif
     }
 
-    /// 原版式（iPad / macOS）：随机置顶一款 1:1 方卡 + 其余最爱列表在下。
+    /// 宽画布版式：随机置顶一款 1:1 方卡 + 其余最爱列表在下。
     private var favoritesListPage: some View {
         carouselCard(icon: "heart.fill", titleKey: "game.favorites") {
             if favorites.isEmpty {
@@ -846,11 +848,10 @@ struct HomeCarousel: View {
 
     /// 竖版回退版（仅 2:3 封面或无图）：左=网格同款 2:3 封面（完整不裁剪），右=文字信息。
     /// iOS 同样走紧凑口径：评分小胶囊在标题上方、平台图标并入标题右侧（与全幅版一致）。
-    /// iPad（2026-09-22 用户要求）：无横图/背景图时封面与标题放大——封面按卡高吃满、
-    /// 文字 ×1.4；iPhone/macOS `spotlightPadLayout` 恒 false，版式逐像素不变。
+    /// 宽画布无横图时放大封面与标题；紧凑画布保持横向聚光灯版式。
     @ViewBuilder
     private func spotlightPortraitFallback(_ game: Game) -> some View {
-        let boost = spotlightPadLayout
+        let boost = spotlightExpandedLayout
         let tScale: CGFloat = boost ? 1.4 : 1
         let innerH = max(pageHeight - 32 * contentUnit, 150)
         let posterBox: CGSize? = boost ? CGSize(width: innerH * Self.posterAspect, height: innerH) : nil
@@ -1018,11 +1019,10 @@ struct HomeCarousel: View {
         .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
     }
 
-    /// 聚光灯回退版式的 iPad 放大开关（见 `spotlightPortraitFallback`）。
-    /// macOS 无此概念、iPhone 版式已按矮卡定稿——两处恒 false。
-    private var spotlightPadLayout: Bool {
+    /// 常规宽高画布启用放大封面；紧凑窗口保留原聚光灯比例。
+    private var spotlightExpandedLayout: Bool {
         #if os(iOS)
-        iPadLayout.isPad
+        usesExpandedLayout(width: pageWidth)
         #else
         false
         #endif

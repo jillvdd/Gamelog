@@ -72,6 +72,11 @@ struct StatsView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
+                #if os(macOS)
+                let contentWidth = max(0, min(1500, geo.size.width) - 56)
+                #else
+                let contentWidth = max(0, min(1500, geo.size.width) - 32)
+                #endif
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         if liveGames.isEmpty {
@@ -83,7 +88,7 @@ struct StatsView: View {
                             }
                         } else {
                             // 1. 核心大盘指标看板（Apple Fitness 风格）
-                            heroMetricGrid(width: geo.size.width)
+                            heroMetricGrid(width: contentWidth)
 
                             // 2. 全库六状态流动胶囊
                             statusFlowPills
@@ -99,22 +104,21 @@ struct StatsView: View {
                             }
 
                             // 5. 平台分布与常玩厂商
-                            platformsAndStudiosSection(width: geo.size.width)
+                            platformsAndStudiosSection(width: contentWidth)
 
                             // 6. 实体收藏金库（仅在收藏家模式且有数据时展示）
                             if collectorMode && totalCopyCount > 0 {
-                                collectorVaultSection(width: geo.size.width)
+                                collectorVaultSection(width: contentWidth)
                             }
 
                             // 7. 排行榜大厅（评分榜 / 时长榜双模式）
-                            rankingsSection(width: geo.size.width)
+                            rankingsSection(width: contentWidth)
                         }
                     }
                     #if os(macOS)
                     .padding(28)
                     #else
                     .padding(16)
-                    .padding(.bottom, 64)
                     #endif
                     .frame(maxWidth: 1500)
                     .frame(maxWidth: .infinity, alignment: .top)

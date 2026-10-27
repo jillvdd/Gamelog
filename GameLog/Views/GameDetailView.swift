@@ -361,6 +361,21 @@ private enum DetailTab: Hashable {
 
 /// 游戏详情页：信息 + 评价 + 通关记录列表（收藏家模式开启时多一个「持有」页签）。
 struct GameDetailView: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    private func usesExpandedLayout(width: CGFloat) -> Bool {
+        #if os(iOS)
+        AdaptiveLayout.usesExpandedContent(
+            regularWidth: horizontalSizeClass == .regular,
+            regularHeight: verticalSizeClass == .regular, width: width)
+        #else
+        false
+        #endif
+    }
+
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dismiss) private var dismiss
@@ -889,21 +904,15 @@ struct GameDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
                 #else
-                // iPad 三分支（2026-09-05 五项适配，需求③横屏 + 需求②竖屏）：
-                // ① 横屏（宽 ≥ 阈值）+ 已设背景图 → **macOS 同款 hero 版式**（heroBanner
-                //    铺满 + Logo/封面前景 + 描边圆角，内容 28 边距同 mac）。
-                // ② 其余情况走 iPhone 版式，但 iPad 把横幅 260pt 上限放宽到 560——
-                //    竖屏 744pt 宽 920×430 横图满宽显示高 ~347pt（需求②：占满屏宽
-                //    不留白边），此前被压到 260 缩小居中左右透白边。
-                // iPhone 分支原样保留（isPad=false 时与旧版逐像素一致）。
-                if iPadLayout.isPad,
-                   game.heroImage != nil,
-                   geo.size.width >= iPadLayout.wideThreshold {
+                // Regular canvases use the richer header; compact windows stay stacked.
+                if game.heroImage != nil,
+                   AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: geo.size.width),
+                                                 width: geo.size.width) {
                     VStack(alignment: .leading, spacing: 0) {
                         heroBanner(width: geo.size.width)
                             .padding(.bottom, 6)
                         VStack(alignment: .leading, spacing: 28) {
-                            header(width: geo.size.width - 56, hideCoverBand: true)
+                            header(width: geo.size.width - 56, hideCoverBand: true, hideCover: true)
                             externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28))
                             if collectorMode {
                                 detailTabPicker
@@ -923,8 +932,8 @@ struct GameDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 } else if game.landscapeImage != nil {
                     VStack(alignment: .leading, spacing: 0) {
-                        if iPadLayout.isPad {
-                            iPadLandscapeBanner(width: geo.size.width)
+                        if usesExpandedLayout(width: geo.size.width) {
+                            expandedLandscapeBanner(width: geo.size.width)
                         } else {
                             landscapeBanner(width: geo.size.width)
                         }
@@ -1212,8 +1221,8 @@ struct GameDetailView: View {
                 }
             }
             #else
-            // iPad 宽版式（基于实测可用宽度 width >= 680，防止分屏/浮窗过窄时强行三栏挤扁）：
-            if iPadLayout.isPad, width >= 680, game.libraryScore != nil, !hideCover {
+            // 常规画布按内容预算排布；紧凑高度或窄分屏始终回落纵向。
+            if usesExpandedLayout(width: width), width >= 680, game.libraryScore != nil, !hideCover {
                 // 无横幅版式（无横向封面/无背景图）：封面 + 信息 + 评分卡三栏。
                 HStack(alignment: .top, spacing: 24) {
                     coverBlock
@@ -1227,7 +1236,7 @@ struct GameDetailView: View {
                     scoreCard
                     Spacer(minLength: 0)
                 }
-            } else if iPadLayout.isPad, width >= 580, game.libraryScore != nil {
+            } else if usesExpandedLayout(width: width), game.libraryScore != nil {
                 // 有横幅（hideCover）或中等宽度：横幅已在 body 层铺满，信息 + 评分卡双栏。
                 HStack(alignment: .top, spacing: 24) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -1275,7 +1284,7 @@ struct GameDetailView: View {
     /// 高度上限——iPad 竖屏宽 744pt，920×430 横图全宽显示高 ~347pt，正合「提升高度、
     /// 占满屏宽不留白边」；上限只在横屏 hero 分支接管后才需要（横屏不再走此函数）。
     /// 横屏无背景图回落此分支时宽 1133 高 530 略高，仍完整显示不裁切，可接受。
-    fileprivate func iPadLandscapeBanner(width: CGFloat) -> some View {
+    fileprivate func expandedLandscapeBanner(width: CGFloat) -> some View {
         let imageAspect = game.landscapeImage.map { $0.size.width / max($0.size.height, 1) } ?? (920.0 / 430.0)
         let imageHeight = min(560, width / max(imageAspect, 0.5))
         return Group {
@@ -1680,7 +1689,7 @@ struct GameDetailView: View {
     /// （见 `externalActivitySection`），所以不会随页签切换消失，也不该在这里再渲染一遍。
     @ViewBuilder
     private func detailsContent(width: CGFloat) -> some View {
-        if width >= 1000 {
+        if width >= 1000 || (usesExpandedLayout(width: width) && width >= 760) {
             if hasReview {
                 wideContent(contentWidth: min(1500, width) - 56)
             } else {

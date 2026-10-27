@@ -18,7 +18,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataSmokeTest",
           "share": "ShareRenderTest", "keychain": "KeychainSelftest",
-          "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression"}
+          "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression",
+          "layout": "AdaptiveLayoutTest"}
 
 
 def main():
@@ -57,6 +58,8 @@ def main():
         entry = ROOT / "Scripts" / suite / "main.swift"
         if key == "score":
             sources = [ROOT / "GameLog/Support/ScoreMath.swift", entry]
+        elif key == "layout":
+            sources = [ROOT / "GameLog/Support/AdaptiveLayout.swift", entry]
         elif key in ("keychain", "keychain-faults"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
         elif key == "safety":

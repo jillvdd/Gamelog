@@ -1,0 +1,81 @@
+{
+  "date": "2026-10-28",
+  "baseline": "c5d2280",
+  "branch": "codex/iphone-duo-adaptation",
+  "toolchain": "Xcode 27 beta 5 / 27A5237l / SDK 27.0",
+  "suites": {
+    "ScoreMathSelftest": {
+      "passed": 16,
+      "failed": 0
+    },
+    "RichReviewTest": {
+      "passed": 15,
+      "failed": 0
+    },
+    "DataSmokeTest": {
+      "passed": 881,
+      "failed": 0
+    },
+    "ShareRenderTest": {
+      "passed": 71,
+      "failed": 0
+    },
+    "KeychainSelftest": {
+      "passed": 17,
+      "failed": 0
+    },
+    "KeychainFaultTest": {
+      "passed": 15,
+      "failed": 0
+    },
+    "SafetyRegression": {
+      "exitCode": 0,
+      "passed": 109,
+      "failed": 0
+    },
+    "AdaptiveLayoutTest": {
+      "exitCode": 0,
+      "passed": 53,
+      "failed": 0
+    }
+  },
+  "totalPassed": 1177,
+  "totalFailed": 0,
+  "localization": {
+    "keysPerLanguage": 647,
+    "missing": 0
+  },
+  "builds": {
+    "macOS Debug": "succeeded",
+    "iOS Simulator Debug": "succeeded; rebuilt after final iOS hero fix"
+  },
+  "gui": {
+    "runtime": "iOS 27.0",
+    "devices": [
+      "GameLog Adaptive Preview iPhone / iPhone 16 Pro",
+      "GameLog Adaptive Preview iPad / iPad mini (A17 Pro)"
+    ],
+    "verified": [
+      "iPhone single-column library and navigation to selected game",
+      "iPad two-column artwork and full badges",
+      "iPad detail portrait-to-landscape retains the selected game",
+      "iPad review editor title draft retained after rotation",
+      "Final iPad hero header does not repeat foreground cover below the banner",
+      "Touch swipe scrolls to side-by-side review and completion cards"
+    ],
+    "notVerified": [
+      "iPhone Duo hardware or simulator",
+      "27.1 full-screen and vertical bars",
+      "folding, hinge avoidance and Duo Split View",
+      "real accounts, real library, physical devices"
+    ]
+  },
+  "evidenceDirectories": [
+    "/tmp/gamelog-duo-verify",
+    "/tmp/gamelog-duo-verified",
+    "/tmp/gamelog-duo-evidence"
+  ],
+  "finalIOSBuildLog": "/tmp/gamelog-duo-final-ios.log",
+  "availabilityCheck": "/tmp/gamelog-duo-availability.log",
+  "note": "Backend suites are from the first run; safety/layout and both builds were rerun after layout iteration. Final iOS-only hero argument change was followed by a successful iOS rebuild and preview. Screenshots use synthetic in-memory data."
+}
