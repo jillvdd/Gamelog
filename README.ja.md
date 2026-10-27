@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Platform-macOS%2014.0%2B%20%7C%20iOS%2018.0%2B-blue?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Swift-5.10%20%2F%206.0-orange?style=flat-square" alt="Swift" />
   <img src="https://img.shields.io/badge/SwiftUI-SwiftData-purple?style=flat-square" alt="SwiftUI + SwiftData" />
-  <img src="https://img.shields.io/badge/Version-beta%203.7-amber?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-beta%203.8-amber?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License" />
 </p>
 
@@ -106,10 +106,10 @@
 ### 1. アプリのインストール
 
 #### macOS
-- Releases より `GameLog-beta-3.7.dmg` をダウンロードし、マウント後に `GameLog.app` を `Applications` フォルダへドラッグ＆ドロップしてください。
+- Releases より `GameLog-beta-3.8.dmg` をダウンロードし、マウント後に `GameLog.app` を `Applications` フォルダへドラッグ＆ドロップしてください。
 
 #### iOS / iPadOS（無署名 IPA）
-- `dist/` フォルダにある `GameLog-beta-3.7.ipa`（実機 arm64 用バイナリ）を取得します。
+- `dist/` フォルダにある `GameLog-beta-3.8.ipa`（実機 arm64 用バイナリ）を取得します。
 - TrollStore、eSign、AltStore、SideStore 等のお好みのツールで再署名してインストールしてください。
 
 ### 2. デモデータのインポート
@@ -130,7 +130,8 @@
 
 | バージョン | 主な内容 |
 |---|---|
-| **beta 3.7**（現在） | バックアップと空ライブラリ問題の全面修正：大規模ライブラリの自動バックアップでゲームが欠落せず、macOS のデータベースをアプリ専用ディレクトリへ移行して周期的な空ライブラリを根治。復元前スナップショットの検証、インポート後の照合、インポート前のローリングバックアップ退避により、バックアップ経路全体を巻き戻し可能に。 |
+| **beta 3.8**（現在） | 監査で見つかった問題を修正：バックアップの原子的保存、中断した取り込みの復旧と再試行、書き込みの調整とスナップショット出力、認証情報の安全な移行、数値検証、体験版と製品版の分離、保存エラー表示と日時保持。7 スイート・1,124 件の隔離テストに合格。 |
+| beta 3.7 | バックアップと空ライブラリ問題の全面修正：大規模ライブラリの自動バックアップでゲームが欠落せず、macOS のデータベースをアプリ専用ディレクトリへ移行して周期的な空ライブラリを根治。復元前スナップショットの検証、インポート後の照合、インポート前のローリングバックアップ退避により、バックアップ経路全体を巻き戻し可能に。 |
 | **beta 3.6** | アカウントと外部ソース記録をバックアップに収録（紐付け・取得データ含む）：空ライブラリへの復元でもアカウントが失われず、記録の紐付けも自動で再構築されます。 |
 | **beta 3.5** | シェアカード書き出し解像度を FHD/UHD 二段階に向上（各キャンバス選択可、レイアウト不変）；iOS 起動画面を小サイズアイコンに変更。 |
 | **beta 3.4** | グループシェアカードのタイトル持ち越しバグ修正；安定したビルドベースライン。 |

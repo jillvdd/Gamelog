@@ -323,7 +323,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = "beta 3.7";
+				MARKETING_VERSION = "beta 3.8";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abcleg.GameLog";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -347,7 +347,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = "beta 3.7";
+				MARKETING_VERSION = "beta 3.8";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abcleg.GameLog";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -374,7 +374,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "beta 3.7";
+				MARKETING_VERSION = "beta 3.8";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abcleg.GameLog";
 				PRODUCT_NAME = "GameLog";
 				SDKROOT = iphoneos;
@@ -404,7 +404,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "beta 3.7";
+				MARKETING_VERSION = "beta 3.8";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abcleg.GameLog";
 				PRODUCT_NAME = "GameLog";
 				SDKROOT = iphoneos;
