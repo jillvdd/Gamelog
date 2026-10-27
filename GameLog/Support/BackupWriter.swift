@@ -23,8 +23,9 @@ actor BackupWriter {
     ///   records / username / avatarBase64 / iconBase64 / bannerTitle / bannerSubtitle / bannerBackgroundBase64
     /// - groups 与 accounts 数组一次编码（体量小）；games **逐个**编码写盘（单游戏峰值 ~几十 MB）
     /// - 头像/图标/横幅背景 PNG 由调用方传入（后台读文件），base64 后写盘
-    /// - `atomic` = 先写同目录临时件再换名。**macOS NSSavePanel 选定的路径只有目标文件
-    ///    本身有沙盒授权，同目录新建临时件会被拒**，该场景必须传 false 直写目标。
+    /// Always stage beside the destination and atomically replace it. `atomic` is
+    /// retained for source compatibility; the non-sandboxed macOS target also uses
+    /// this safe path for NSSavePanel exports.
     func writeStreamingBackup(to url: URL,
                               username: String?,
                               avatarPNG: Data?,
@@ -73,9 +74,9 @@ actor BackupWriter {
         if repairedIDs { try modelContext.save() }
 
         // 先写临时文件、成功后原子换名：中途被杀只留孤儿临时件，目标文件（旧备份）完好。
-        let tmpURL = atomic
-            ? url.deletingLastPathComponent().appendingPathComponent(".autobackup-tmp-\(UUID().uuidString).json")
-            : url
+        let tmpURL = url.deletingLastPathComponent()
+            .appendingPathComponent(".autobackup-tmp-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmpURL) }
         // 目录必须先存在。iOS 的 `Documents/Backups` 此前**没有任何代码创建过它**
         //（macOS 侧靠 `UserCustomization.supportDir` 的懒建目录侥幸覆盖），全新安装的 iPhone
         // 上第一次导入/第一次自动备份必失败：`createFile` 在缺目录时只返回 false 且被忽略，
@@ -111,7 +112,7 @@ actor BackupWriter {
         // groups（小，一次编）
         let groups = try modelContext.fetch(FetchDescriptor<GameGroup>(sortBy: [SortDescriptor(\.name)]))
         let groupDTOs: [GroupDTO] = groups.map { g in
-            GroupDTO(name: g.name, review: g.review)
+            GroupDTO(name: g.name, review: g.review, createdAt: g.createdAt)
         }
         try write(Data("\"groups\":".utf8))
         try write(try encoder.encode(groupDTOs))
@@ -229,13 +230,10 @@ actor BackupWriter {
         try write(try encoder.encode(bannerBackgroundPNG?.base64EncodedString()))
         try write(Data("}".utf8))
 
-        closeFH()
-        guard atomic else { return total }
-        // 同目录 rename：同卷原子。旧目标文件保持完好直到这一刻。
-        if FileManager.default.fileExists(atPath: url.path) {
-            try FileManager.default.removeItem(at: url)
-        }
-        try FileManager.default.moveItem(at: tmpURL, to: url)
+        try fh.synchronize()
+        try fh.close()
+        closed = true
+        try AtomicFile.commit(tmpURL, to: url)
 
         return total
     }
@@ -260,6 +258,7 @@ actor BackupWriter {
         if let range = scan.accountsRange,
            let fh = try? FileHandle(forReadingFrom: url),
            let data = try? StreamingBackupReader.read(fh, range) {
+            defer { try? fh.close() }
             // `accounts` 必须是数组才算「带账号段」（手改过的文件可能写 null/对象）：
             // 认不出来按没有处理 —— 恢复询问会提示「需重新绑定」，比说「带绑定」却恢复不出来好。
             if let first = data.first(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }),
@@ -268,8 +267,16 @@ actor BackupWriter {
                 accounts = countTopLevelElements(in: data)
             }
         }
+        func count(_ range: BackupByteRange?) -> Int {
+            guard let range, let file = try? FileHandle(forReadingFrom: url) else { return 0 }
+            defer { try? file.close() }
+            guard let data = try? StreamingBackupReader.read(file, range),
+                  data.first(where: { ![0x20, 0x09, 0x0A, 0x0D].contains($0) }) == 0x5B else { return 0 }
+            return countTopLevelElements(in: data)
+        }
         return BackupFileContents(gameCount: scan.gameRanges.count, accountCount: accounts,
-                                  hasAccountsKey: hasAccountsKey)
+                                  hasAccountsKey: hasAccountsKey, groupCount: count(scan.groupsRange),
+                                  recordCount: count(scan.recordsRange))
     }
 
     /// 数一个 JSON 数组（`data` 含首尾方括号）里 depth-1 的元素个数。
@@ -323,6 +330,9 @@ struct BackupFileContents: Sendable {
     /// 是否含 `accounts` 键。false = 该备份由账号入备份之前的旧版本写出，
     /// 恢复回去**不会**带绑定，界面必须提前说明。
     let hasAccountsKey: Bool
+    var groupCount: Int = 0
+    var recordCount: Int = 0
+    var hasContent: Bool { gameCount > 0 || accountCount > 0 || groupCount > 0 || recordCount > 0 }
 }
 
 /// 写备份文件本身建不出来（目录缺失/不可写）。与「磁盘写满」（在 `fh.write` 处抛真实 POSIX 错）

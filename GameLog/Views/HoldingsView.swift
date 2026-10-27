@@ -115,7 +115,7 @@ struct HoldingsView: View {
     private static func writeTempImage(_ data: Data) -> URL {
         let ext: String
         if data.starts(with: Data([0x89, 0x50, 0x4E, 0x47])) { ext = "png" } else { ext = "jpg" }
-        let url = FileManager.default.temporaryDirectory
+        let url = AppTemporaryFiles.directory
             .appendingPathComponent("gamelog_preview_\(UUID().uuidString).\(ext)")
         try? data.write(to: url)
         return url
@@ -239,15 +239,20 @@ struct HoldingsView: View {
                     title: L10n.tr("common.delete", lang: language),
                     isDestructive: true
                 ) {
-                    // 用 ID 反查而不是直接删 `pendingDeleteCopy`：确认弹窗可能在整库替换
-                    // 之后才被点掉，那一刻旧对象已经是死模型（见 `pendingDeleteCopyID`）。
-                    if let id = pendingDeleteCopyID,
-                       let copy = sortedCopies.first(where: { $0.persistentModelID == id }) {
-                        context.delete(copy)
-                        try? context.save()
+                let requestedCopyID = pendingDeleteCopyID
+                    Persistence.perform {
+                        // 用 ID 反查而不是直接删 `pendingDeleteCopy`：确认弹窗可能在整库替换
+                        // 之后才被点掉，那一刻旧对象已经是死模型（见 `pendingDeleteCopyID`）。
+                        if let id = requestedCopyID,
+                            let copy = sortedCopies.first(where: { $0.persistentModelID == id })
+                        {
+                            context.delete(copy)
+                            guard Persistence.commit(context) else { return }
+                        }
+                        pendingDeleteCopyID = nil
+
                     }
-                    pendingDeleteCopyID = nil
-                }
+            }
             ]
         )
     }
@@ -496,12 +501,15 @@ private struct CopyGridCellView: View {
     }
 
     private func removeImage(at index: Int) {
-        guard index < copy.images.count else { return }
-        var images = copy.images
-        images.remove(at: index)
-        copy.images = images
-        ImageDecodeCache.bump()
-        try? context.save()
+        Persistence.perform {
+            guard index < copy.images.count else { return }
+            var images = copy.images
+            images.remove(at: index)
+            copy.images = images
+            ImageDecodeCache.bump()
+            guard Persistence.commit(context) else { return }
+
+        }
     }
 
     private func processImages(_ datas: [Data]) {
@@ -717,12 +725,15 @@ private struct CopyCardView: View {
     }
 
     private func removeImage(at index: Int) {
-        guard index < copy.images.count else { return }
-        var images = copy.images
-        images.remove(at: index)
-        copy.images = images
-        ImageDecodeCache.bump()
-        try? context.save()
+        Persistence.perform {
+            guard index < copy.images.count else { return }
+            var images = copy.images
+            images.remove(at: index)
+            copy.images = images
+            ImageDecodeCache.bump()
+            guard Persistence.commit(context) else { return }
+
+        }
     }
 
     private func processImages(_ datas: [Data]) {
@@ -793,6 +804,8 @@ private struct ThumbnailView: View {
 
 /// 编辑藏品档案弹窗（取代原 RenameCopySheet）：完整档案 + 改名。
 struct CopyEditSheet: View {
+    @State private var isSaving = false
+
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dismiss) private var dismiss
@@ -834,17 +847,17 @@ struct CopyEditSheet: View {
 
     /// 价格回填文本：整数不带小数点，小数保留原值（价格来自用户输入解析，无二进制噪声）。
     private static func priceText(_ value: Double) -> String {
-        value == value.rounded() ? String(Int(value)) : String(value)
+        NumericInput.editableText(value)
     }
 
     private var trimmed: String { version.trimmingCharacters(in: .whitespaces) }
     private var parsedPrice: Double? {
         let t = priceText.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty ? nil : Double(t)
+        return t.isEmpty ? nil : NumericInput.parse(t)
     }
     private var parsedEst: Double? {
         let t = estValueText.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty ? nil : Double(t)
+        return t.isEmpty ? nil : NumericInput.parse(t)
     }
 
     var body: some View {
@@ -939,8 +952,10 @@ struct CopyEditSheet: View {
             HStack {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
                 Button(L10n.tr("common.save", lang: language)) { save() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(isSaving)
                     .disabled(trimmed.isEmpty)
             }
         }
@@ -950,27 +965,41 @@ struct CopyEditSheet: View {
         #else
         .frame(maxWidth: .infinity)
         #endif
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     private func save() {
-        let target = copy ?? PhysicalCopy(version: trimmed, count: max(1, count))
-        target.version = trimmed
-        target.count = max(1, count)
-        target.media = media
-        target.regional = regional
-        target.condition = condition
-        target.acquisition = acquisition
-        target.platform = platform
-        target.setPrice(parsedPrice, for: language)
-        target.setEstValue(parsedEst, for: language)
-        target.purchaseDate = hasPurchaseDate ? purchaseDate : nil
-        target.notes = notes
-        if copy == nil {
-            target.game = game
-            context.insert(target)
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            guard game.isLive else { return }
+            if let copy, !copy.isLive { return }
+            guard NumericInput.isValidOptionalText(priceText), NumericInput.isValidOptionalText(estValueText) else {
+                AppErrors.shared.report(BackupValidation.fail("price"), key: "validation.numericInvalid")
+                return
+            }
+            let target = copy ?? PhysicalCopy(version: trimmed, count: max(1, count))
+            target.version = trimmed
+            target.count = max(1, count)
+            target.media = media
+            target.regional = regional
+            target.condition = condition
+            target.acquisition = acquisition
+            target.platform = platform
+            target.setPrice(parsedPrice, for: language)
+            target.setEstValue(parsedEst, for: language)
+            target.purchaseDate = hasPurchaseDate ? purchaseDate : nil
+            target.notes = notes
+            if copy == nil {
+                target.game = game
+                context.insert(target)
+            }
+            guard Persistence.commit(context) else { return }
+            dismiss()
+
         }
-        try? context.save()
-        dismiss()
     }
 }
 

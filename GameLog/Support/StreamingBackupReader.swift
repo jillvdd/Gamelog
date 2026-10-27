@@ -61,9 +61,6 @@ struct BackupHeaderData: Sendable {
     var customization: BackupCustomization
 }
 
-extension GroupDTO: Sendable {}
-extension LinkedAccountDTO: Sendable {}
-extension ExternalRecordDTO: Sendable {}
 
 enum StreamingBackupReader {
 
@@ -114,8 +111,9 @@ enum StreamingBackupReader {
             return try read(fh, range)
         }
         let decoder = decoder()
-        _ = try raw(scan.versionRange, required: true, key: "version")
-        _ = try raw(scan.exportedAtRange, required: true, key: "exportedAt")
+        let version = try decoder.decode(Int.self, from: raw(scan.versionRange, required: true, key: "version")!)
+        guard version == 1 else { throw corrupted("unsupported version") }
+        _ = try decoder.decode(Date.self, from: raw(scan.exportedAtRange, required: true, key: "exportedAt")!)
         guard let groupsData = try raw(scan.groupsRange, required: true, key: "groups") else {
             throw corrupted("groups missing")
         }
@@ -159,7 +157,7 @@ enum StreamingBackupReader {
     }
 
     static func read(_ fh: FileHandle, _ range: BackupByteRange) throws -> Data {
-        try fh.seek(toFileOffset: UInt64(range.start))
+        fh.seek(toFileOffset: UInt64(range.start))
         let data = fh.readData(ofLength: range.count)
         guard data.count == range.count else { throw corrupted("file shrank during read (moved/truncated?)") }
         return data
@@ -246,133 +244,149 @@ private struct ScanCursor {
         advance()
     }
 
-    /// 当前字节为起始 `"`；推进到闭合引号之后（处理 `\` 转义）。
+    /// Validate a JSON string without retaining large image/base64 values.
     private mutating func scanStringBody() throws {
-        try expect(0x22, what: "\"")
-        var escaped = false
+        try expect(0x22, what: "string")
         while let c = try cur() {
             advance()
-            if escaped { escaped = false; continue }
-            if c == 0x5C { escaped = true; continue }
             if c == 0x22 { return }
+            guard c >= 0x20 else { throw StreamingBackupReader.corrupted("control byte in string") }
+            if c == 0x5C {
+                guard let escape = try cur() else { throw StreamingBackupReader.corrupted("unfinished escape") }
+                advance()
+                if escape == 0x75 {
+                    for _ in 0..<4 {
+                        guard let hex = try cur(), (0x30...0x39).contains(hex) || (0x41...0x46).contains(hex) || (0x61...0x66).contains(hex) else {
+                            throw StreamingBackupReader.corrupted("invalid unicode escape")
+                        }
+                        advance()
+                    }
+                } else if ![0x22, 0x5C, 0x2F, 0x62, 0x66, 0x6E, 0x72, 0x74].contains(escape) {
+                    throw StreamingBackupReader.corrupted("invalid escape")
+                }
+            } else if c >= 0x80 {
+                let continuation: Int
+                let secondRange: ClosedRange<UInt8>
+                switch c {
+                case 0xC2...0xDF: continuation = 1; secondRange = 0x80...0xBF
+                case 0xE0: continuation = 2; secondRange = 0xA0...0xBF
+                case 0xE1...0xEC, 0xEE...0xEF: continuation = 2; secondRange = 0x80...0xBF
+                case 0xED: continuation = 2; secondRange = 0x80...0x9F
+                case 0xF0: continuation = 3; secondRange = 0x90...0xBF
+                case 0xF1...0xF3: continuation = 3; secondRange = 0x80...0xBF
+                case 0xF4: continuation = 3; secondRange = 0x80...0x8F
+                default: throw StreamingBackupReader.corrupted("invalid UTF-8")
+                }
+                for offset in 0..<continuation {
+                    guard let byte = try cur(), (offset == 0 ? secondRange : 0x80...0xBF).contains(byte) else {
+                        throw StreamingBackupReader.corrupted("invalid UTF-8 continuation")
+                    }
+                    advance()
+                }
+            }
         }
         throw StreamingBackupReader.corrupted("unterminated string")
     }
 
-    /// 扫过一个任意 JSON 值（当前字节 = 值首字节），返回值结束的绝对偏移（不含，`<` 终止处）。
-    /// 容器按深度配平（字符串内的括号跳过）；标量到 `,` `}` `]` 或 ws 为止。
-    private mutating func scanValue() throws -> Int {
-        guard let c0 = try cur() else { throw StreamingBackupReader.corrupted("value expected at EOF") }
-        switch c0 {
-        case 0x22:
-            try scanStringBody()
-            return idx
-        case 0x7B, 0x5B:
-            var depth = 0
-            while let c = try cur() {
-                switch c {
-                case 0x22:
-                    // scanStringBody 自行消费起始引号 —— 此处绝不可提前 advance，否则它会
-                    // 把正文首字符当引号 `expect` 而抛「expected "」（容器内任何字符串都会踩）。
-                    try scanStringBody()
-                case 0x7B, 0x5B:
-                    advance(); depth += 1
-                case 0x7D, 0x5D:
-                    advance(); depth -= 1
-                    if depth == 0 { return idx }
-                default:
-                    advance()
-                }
-            }
-            throw StreamingBackupReader.corrupted("unbalanced container")
-        default:
-            // 标量（number/true/false/null）：吃到定界符前一字节。
-            let scalarStart = idx
-            while let c = try cur() {
-                if c == 0x2C || c == 0x7D || c == 0x5D || c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { break }
-                advance()
-            }
-            guard idx > scalarStart else { throw StreamingBackupReader.corrupted("empty scalar") }
-            return idx
-        }
-    }
-
-    /// 读取键名（当前在起始 `"`）。仅用于顶层键（本项目字段名都是 ASCII），转义按字面处理。
     private mutating func readKey() throws -> String {
+        // Keys are small. Decode escapes (including \\u0067ames) exactly as JSONDecoder does.
         try expect(0x22, what: "key")
-        var bytes: [UInt8] = []
+        var bytes: [UInt8] = [0x22]
         var escaped = false
         while let c = try cur() {
-            advance()
-            if escaped { bytes.append(c); escaped = false; continue }
+            advance(); bytes.append(c)
+            guard bytes.count <= 4096 else { throw StreamingBackupReader.corrupted("key too long") }
+            if escaped { escaped = false; continue }
             if c == 0x5C { escaped = true; continue }
-            if c == 0x22 { break }
-            bytes.append(c)
+            if c == 0x22 { return try JSONDecoder().decode(String.self, from: Data(bytes)) }
         }
-        return String(decoding: bytes, as: UTF8.self)
+        throw StreamingBackupReader.corrupted("unterminated key")
     }
 
-    // MARK: 顶层扫描主循环
+    /// A strict streaming grammar, including unknown fields. No whole-file allocation.
+    private mutating func scanValue(depth: Int = 0) throws -> Int {
+        guard depth < 128, let first = try cur() else { throw StreamingBackupReader.corrupted("invalid nesting/value") }
+        if first == 0x22 {
+            try scanStringBody()
+        } else if first == 0x7B || first == 0x5B {
+            let object = first == 0x7B
+            let close: UInt8 = object ? 0x7D : 0x5D
+            advance(); try skipWS()
+            if try cur() == close { advance(); return idx }
+            while true {
+                if object { _ = try readKey(); try skipWS(); try expect(0x3A, what: ":"); try skipWS() }
+                _ = try scanValue(depth: depth + 1)
+                try skipWS()
+                if try cur() == close { advance(); break }
+                try expect(0x2C, what: ",")
+                try skipWS()
+            }
+        } else {
+            var bytes: [UInt8] = []
+            while let c = try cur(), ![0x2C, 0x7D, 0x5D, 0x20, 0x09, 0x0A, 0x0D].contains(c) {
+                bytes.append(c); advance()
+                guard bytes.count <= 128 else { throw StreamingBackupReader.corrupted("scalar too long") }
+            }
+            guard !bytes.isEmpty else { throw StreamingBackupReader.corrupted("missing value") }
+            _ = try JSONSerialization.jsonObject(with: Data(bytes), options: [.fragmentsAllowed])
+        }
+        return idx
+    }
 
     fileprivate mutating func scanTopLevel(onBytes: ((Int) -> Void)?) throws -> BackupScanResult {
         var result = BackupScanResult(fileSize: fileSize)
-        try skipWS()
-        try expect(0x7B, what: "{ (backup root must be an object)")
+        try skipWS(); try expect(0x7B, what: "backup object"); try skipWS()
+        var keys = Set<String>()
         var lastReported = 0
-        while true {
-            try skipWS()
-            guard let c = try cur() else { break }
-            if c == 0x7D { advance(); break }   // 顶层对象收尾
-            if c == 0x2C { advance(); continue } // 容忍冗余逗号（bulk 解码会拒绝不了的内容这里也不炸）
-            let key = try readKey()
-            try skipWS()
-            try expect(0x3A, what: ":")
-            try skipWS()
-
-            if key == "games", try cur() == 0x5B {
-                result.hasGamesKey = true
-                advance() // '['
-                while true {
-                    try skipWS()
-                    guard let e = try cur() else { throw StreamingBackupReader.corrupted("games array unterminated") }
-                    if e == 0x5D { advance(); break }
-                    if e == 0x2C { advance(); continue }
-                    guard e == 0x7B else { throw StreamingBackupReader.corrupted("games element must be an object") }
+        if try cur() == 0x7D { advance() }
+        else {
+            while true {
+                let key = try readKey()
+                guard keys.insert(key).inserted else { throw StreamingBackupReader.corrupted("duplicate root key") }
+                try skipWS(); try expect(0x3A, what: ":"); try skipWS()
+                if key == "games" {
+                    result.hasGamesKey = true
+                    try expect(0x5B, what: "games array"); try skipWS()
+                    if try cur() == 0x5D { advance() }
+                    else {
+                        while true {
+                            guard try cur() == 0x7B else { throw StreamingBackupReader.corrupted("game must be object") }
+                            let start = idx
+                            let end = try scanValue()
+                            result.gameRanges.append(BackupByteRange(start: start, end: end - 1))
+                            if idx - lastReported >= (1 << 20) { lastReported = idx; onBytes?(idx) }
+                            try skipWS()
+                            if try cur() == 0x5D { advance(); break }
+                            try expect(0x2C, what: ", between games"); try skipWS()
+                        }
+                    }
+                } else {
                     let start = idx
                     let end = try scanValue()
-                    result.gameRanges.append(BackupByteRange(start: start, end: end - 1))
-                    // games 数组是文件体积主体：逐元素按 ~1MB 粒度上报，否则整段扫描期间进度条
-                    // 完全静止（顶层键循环每键才检查一次，会一路沉默到最后）。
-                    if let onBytes, idx - lastReported >= (1 << 20) {
-                        lastReported = idx
-                        onBytes(idx)
+                    let range = BackupByteRange(start: start, end: end - 1)
+                    switch key {
+                    case "version": result.versionRange = range
+                    case "exportedAt": result.exportedAtRange = range
+                    case "groups": result.groupsRange = range
+                    case "accounts": result.accountsRange = range
+                    case "records": result.recordsRange = range
+                    case "username": result.usernameRange = range
+                    case "avatarBase64": result.avatarRange = range
+                    case "iconBase64": result.iconRange = range
+                    case "bannerTitle": result.bannerTitleRange = range
+                    case "bannerSubtitle": result.bannerSubtitleRange = range
+                    case "bannerBackgroundBase64": result.bannerBackgroundRange = range
+                    default: break
                     }
                 }
-            } else {
-                let start = idx
-                let end = try scanValue()
-                let range = BackupByteRange(start: start, end: end - 1)
-                switch key {
-                case "version": result.versionRange = range
-                case "exportedAt": result.exportedAtRange = range
-                case "groups": result.groupsRange = range
-                case "accounts": result.accountsRange = range
-                case "records": result.recordsRange = range
-                case "username": result.usernameRange = range
-                case "avatarBase64": result.avatarRange = range
-                case "iconBase64": result.iconRange = range
-                case "bannerTitle": result.bannerTitleRange = range
-                case "bannerSubtitle": result.bannerSubtitleRange = range
-                case "bannerBackgroundBase64": result.bannerBackgroundRange = range
-                default: break   // 未知键 = 前瞻兼容字段，与 JSONDecoder 忽略未知键的行为一致
-                }
-            }
-
-            if let onBytes, idx - lastReported >= (1 << 20) {
-                lastReported = idx
-                onBytes(idx)
+                try skipWS()
+                if try cur() == 0x7D { advance(); break }
+                try expect(0x2C, what: ", between fields"); try skipWS()
             }
         }
+        try skipWS()
+        guard try cur() == nil else { throw StreamingBackupReader.corrupted("trailing content") }
+        guard result.hasGamesKey else { throw StreamingBackupReader.corrupted("missing games") }
         onBytes?(fileSize)
         return result
     }

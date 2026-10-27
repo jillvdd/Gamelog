@@ -114,7 +114,7 @@ struct SettingsView: View {
                         Button(L10n.tr("settings.chooseImage", lang: language)) { showingAvatarPicker = true }
                             .appStandardButton()
                         #endif
-                        Button(L10n.tr("settings.removeAvatar", lang: language)) { UserCustomization.removeAvatar() }
+                        Button(L10n.tr("settings.removeAvatar", lang: language)) { do { try UserCustomization.removeAvatar() } catch { AppErrors.shared.report(error) } }
                             .appStandardButton()
                             .disabled(avatarFile.isEmpty)
                     }
@@ -128,7 +128,7 @@ struct SettingsView: View {
                             .appStandardButton()
                         Button(L10n.tr("image.photoLibrary", lang: language)) { showingIconLibrary = true }
                             .appStandardButton()
-                        Button(L10n.tr("settings.restoreIcon", lang: language)) { UserCustomization.removeIcon() }
+                        Button(L10n.tr("settings.restoreIcon", lang: language)) { do { try UserCustomization.removeIcon() } catch { AppErrors.shared.report(error) } }
                             .appStandardButton()
                             .disabled(iconFile.isEmpty)
                     }
@@ -167,7 +167,7 @@ struct SettingsView: View {
                         Button(L10n.tr("cover.titleHero", lang: language)) { showingBannerSearch = true }
                             .appStandardButton()
                             .help(L10n.tr("cover.titleHero", lang: language))
-                        Button(L10n.tr("settings.removeBanner", lang: language)) { UserCustomization.removeBannerBackground() }
+                        Button(L10n.tr("settings.removeBanner", lang: language)) { do { try UserCustomization.removeBannerBackground() } catch { AppErrors.shared.report(error) } }
                             .appStandardButton()
                             .disabled(bannerBackgroundFile.isEmpty)
                     }
@@ -296,7 +296,7 @@ struct SettingsView: View {
         })
         .imageSourcePicker(isPresented: $showingBannerPicker, onImages: { datas in
             if let data = datas.first {
-                try? UserCustomization.saveBannerBackgroundPNG(data)
+                do { try UserCustomization.saveBannerBackgroundPNG(data) } catch { AppErrors.shared.report(error) }
             }
         })
         #endif
@@ -314,7 +314,7 @@ struct SettingsView: View {
         })
         .photoLibraryPicker(isPresented: $showingBannerLibrary, onImages: { datas in
             if let data = datas.first {
-                try? UserCustomization.saveBannerBackgroundPNG(data)
+                do { try UserCustomization.saveBannerBackgroundPNG(data) } catch { AppErrors.shared.report(error) }
             }
         })
         #endif
@@ -413,7 +413,7 @@ struct SettingsView: View {
     /// iOS 走 `.imageSourcePicker`（相册/文件/拍照），不经此路径。
     private func pickBannerBackground() {
         guard let data = ImageImport.pickOneFromPanel(), AppImage(data: data) != nil else { return }
-        try? UserCustomization.saveBannerBackgroundPNG(data)
+        do { try UserCustomization.saveBannerBackgroundPNG(data) } catch { AppErrors.shared.report(error) }
     }
 
     // MARK: - 缓存

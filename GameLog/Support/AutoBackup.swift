@@ -41,7 +41,6 @@ final class AutoBackup: ObservableObject {
     @Published var emptyRestoreInfo: EmptyRestoreInfo?
 
     private var container: ModelContainer?
-    private var writer: BackupWriter?
     private var didSetup = false
     private var didStartupCheck = false
     private var needsWrite = false
@@ -85,13 +84,18 @@ final class AutoBackup: ObservableObject {
     /// 闸门已开（首帧就绪 + 宽限，或兜底超时）。
     private var writeGateOpen = false
     /// 版本升级待拷贝的 pre- 快照旧版本号（闸门开启时消费；nil = 无）。
+    private var checkedVersion: String?
+    private var isPreparingVersionSnapshot = false
     private var pendingSnapshotVersion: String?
     /// 闸门开启时要执行的排队回调。
     private var gateCallbacks: [@MainActor () -> Void] = []
     private var firstFrameObserver: NSObjectProtocol?
     private var gateFallbackTask: Task<Void, Never>?
 
-    private init() {}
+    init() {}
+    @Published var recoveryFailure: String?
+    private var activeImportID: UUID?
+    private var customizationObserver: NSObjectProtocol?
 
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: UserCustomization.autoBackupKey) as? Bool ?? true
@@ -134,7 +138,12 @@ final class AutoBackup: ObservableObject {
         guard !didSetup else { return }
         didSetup = true
         self.container = container
-        writer = BackupWriter(modelContainer: container)
+        container.mainContext.autosaveEnabled = false
+        customizationObserver = NotificationCenter.default.addObserver(
+            forName: UserCustomization.backupDataChangedNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.scheduleWrite() }
+        }
 
         didSaveObserver = NotificationCenter.default.addObserver(
             forName: ModelContext.didSave,
@@ -187,6 +196,7 @@ final class AutoBackup: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.writeGateOpen, self.firstFrameObserver != nil else { return }
+                if let observer = self.firstFrameObserver { NotificationCenter.default.removeObserver(observer) }
                 self.firstFrameObserver = nil
                 // 再留 2 秒：淡出动画 + 卡片封面首轮物化，让主队列彻底缓过劲。
                 Task { @MainActor [weak self] in
@@ -218,21 +228,32 @@ final class AutoBackup: ObservableObject {
     /// 再修剪旧快照、写滚动备份。逻辑与原 performStartupCheck 内联版一致，
     /// 只是整体推迟到首帧之后。
     private func flushLaunchBackupIfNeeded() {
-        guard Self.isEnabled else { return }
-        let snapshotVersion = pendingSnapshotVersion
-        pendingSnapshotVersion = nil
+        guard Self.isEnabled, !isPreparingVersionSnapshot, !isImporting, recoveryFailure == nil else { return }
         guard needsWrite || Self.pendingFlag else { return }
-        let url = Self.backupFileURL
-        let dir = Self.backupDir
-        Task.detached(priority: .utility) { [weak self] in
-            if let snapshotVersion, FileManager.default.fileExists(atPath: url.path) {
-                let dst = dir.appendingPathComponent("GameLog-autobackup-pre-\(snapshotVersion).json")
-                try? FileManager.default.removeItem(at: dst)
-                try? FileManager.default.copyItem(at: url, to: dst)
-            }
-            await MainActor.run { [weak self] in
-                self?.trimPreVersionFilesOnVersionChange(changed: snapshotVersion != nil)
-                self?.performWrite()
+        guard let snapshotVersion = pendingSnapshotVersion else { performWrite(); return }
+        isPreparingVersionSnapshot = true
+        let source = Self.backupFileURL
+        let destination = Self.backupDir.appendingPathComponent("GameLog-autobackup-pre-\(snapshotVersion).json")
+        let version = checkedVersion
+        Task { @MainActor [weak self] in
+            do {
+                try await Task.detached(priority: .utility) {
+                    if FileManager.default.fileExists(atPath: source.path) {
+                        let temporary = source.deletingLastPathComponent().appendingPathComponent(".pre-tmp-\(UUID().uuidString)")
+                        defer { try? FileManager.default.removeItem(at: temporary) }
+                        try DatabaseSnapshot.clone(source, to: temporary)
+                        try AtomicFile.commit(temporary, to: destination)
+                    }
+                }.value
+                guard let self else { return }
+                self.pendingSnapshotVersion = nil
+                self.isPreparingVersionSnapshot = false
+                if let version { UserDefaults.standard.set(version, forKey: Self.lastVersionKey) }
+                self.trimPreVersionFiles(keep: 3)
+                self.performWrite()
+            } catch {
+                self?.isPreparingVersionSnapshot = false
+                Self.setPendingFlag(true)
             }
         }
     }
@@ -248,6 +269,7 @@ final class AutoBackup: ObservableObject {
     func scheduleWrite() {
         guard Self.isEnabled else { return }
         needsWrite = true
+        Self.setPendingFlag(true)
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.debounceNanos)
@@ -259,6 +281,7 @@ final class AutoBackup: ObservableObject {
     /// 「立即备份」（设置页按钮，异步版本；完成后据实回填状态消息）。
     func writeNowAsync(completion: ((Bool) -> Void)? = nil) {
         needsWrite = true
+        Self.setPendingFlag(true)
         debounceTask?.cancel()
         debounceTask = nil
         performWrite { ok in
@@ -301,72 +324,35 @@ final class AutoBackup: ObservableObject {
 
     /// 后台流式写滚动备份。completion 回主线程；ok = 是否成功写盘。
     private func performWrite(completion: ((Bool) -> Void)? = nil) {
-        guard Self.isEnabled else { completion?(false); return }
-        // 启动写闸门未开：只记账，闸门开启时统一冲账（防 scene-create 看门狗，见 writeGateOpen）。
-        guard writeGateOpen else { needsWrite = true; completion?(false); return }
-        // 整库替换期间抑制：didSave 监听（object:nil）会被后台导入 save 触发，
-        // 此时写盘会编码半替换库；解锁后统一入口会补写一次（2026-09-08）。
-        guard !isImporting else { completion?(false); return }
-        // 别的上下文正在批量改封面（外部账号同步）→ 让路。理由见 `backupSuppression` 的注释：
-        // 并发读外置存储的图会抛 Swift 接不住的 NSException，直接把 app 干掉。
-        guard backupSuppression == 0 else { completion?(false); return }
-        guard let writer else { completion?(false); return }
+        guard Self.isEnabled, writeGateOpen, !isImporting, recoveryFailure == nil,
+              backupSuppression == 0, let container else { completion?(false); return }
         guard !isWriting else { completion?(false); return }
+        if pendingSnapshotVersion != nil { needsWrite = true; flushLaunchBackupIfNeeded(); completion?(false); return }
         switch backupGateState() {
-        case .nonEmpty:
-            break
-        case .empty:
-            // 用户把库清空了：不写一份空备份覆盖旧滚动件（旧件正是找回入口）。
-            needsWrite = false
-            completion?(false)
-            return
-        case .unreadable(let reason):
-            // 读失败 ≠ 空库：保留 needsWrite 等下次触发重试，绝不写空/残缺件覆盖旧备份。
-            NSLog("GameLog backup skipped: library read failed: \(reason)")
-            completion?(false)
-            return
+        case .nonEmpty: break
+        case .empty: needsWrite = false; completion?(false); return
+        case .unreadable: completion?(false); return
         }
-
         isWriting = true
         needsWrite = false
-        Self.setPendingFlag(false)
         let url = Self.backupFileURL
-        let username = UserDefaults.standard.string(forKey: UserCustomization.usernameKey)
-        let avatarPNG = UserCustomization.avatarImageData()
-        let iconPNG = UserCustomization.iconImageData()
-        let bannerTitle = UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey)
-        let bannerSubtitle = UserDefaults.standard.string(forKey: UserCustomization.bannerSubtitleKey)
-        let bannerBG = UserCustomization.bannerBackgroundImageData()
-
-        Task.detached(priority: .utility) { [writer] in
-            let result: Int?
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let ok: Bool
             do {
-                result = try await writer.writeStreamingBackup(
-                    to: url, username: username, avatarPNG: avatarPNG, iconPNG: iconPNG,
-                    bannerTitle: bannerTitle, bannerSubtitle: bannerSubtitle, bannerBackgroundPNG: bannerBG
-                )
+                let result = try await BackupService.write(to: url, context: container.mainContext,
+                    canCapture: { !self.isImporting && self.recoveryFailure == nil })
+                UserDefaults.standard.set(Date(), forKey: Self.lastBackupDateKey)
+                UserDefaults.standard.set(result.bytes, forKey: Self.lastBackupSizeKey)
+                BackupDirty.clear(ifRevision: result.revision)
+                ok = true
             } catch {
-                // 写盘失败：保持旧文件不动（流式写在临时名 → 成功才换名，见下）。
-                result = nil
+                Self.setPendingFlag(true)
+                ok = false
             }
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.isWriting = false
-                let ok = result.map { $0 >= 0 } ?? false
-                if ok {
-                    UserDefaults.standard.set(Date(), forKey: Self.lastBackupDateKey)
-                    UserDefaults.standard.set(result!, forKey: Self.lastBackupSizeKey)
-                } else {
-                    // 失败重试标记：下次前台/启动补写。
-                    Self.setPendingFlag(true)
-                }
-                // 写入期间有新改动（didSave 在 isWriting=true 时置位 needsWrite）→ 立刻补写一轮，
-                // 否则这轮改动要等下一次 didSave 才会被备份（2026-09-05 审计：竞态漏备份窗口）。
-                if ok && self.needsWrite {
-                    self.performWrite()
-                }
-                completion?(ok)
-            }
+            self.isWriting = false
+            if ok && (self.needsWrite || BackupDirty.isPending) { self.scheduleWrite() }
+            completion?(ok)
         }
     }
 
@@ -385,9 +371,10 @@ final class AutoBackup: ObservableObject {
         //    保证「先快照旧内容、再覆盖滚动文件」的顺序不变（两者在同一条后台链上）。
         let lastVersion = UserDefaults.standard.string(forKey: Self.lastVersionKey)
         let versionChanged = lastVersion != currentVersion
-        UserDefaults.standard.set(currentVersion, forKey: Self.lastVersionKey)
+        checkedVersion = currentVersion
+        if versionChanged { pendingSnapshotVersion = lastVersion }
+        if lastVersion == nil { UserDefaults.standard.set(currentVersion, forKey: Self.lastVersionKey) }
         if Self.isEnabled, versionChanged || Self.pendingFlag {
-            if versionChanged { pendingSnapshotVersion = lastVersion }
             needsWrite = true
         }
 
@@ -407,18 +394,12 @@ final class AutoBackup: ObservableObject {
                 Task.detached(priority: .utility) { [weak self] in
                     let contents = BackupWriter.countContents(at: url)
                     await MainActor.run { [weak self] in
-                        guard let self, self.emptyRestoreInfo == nil, contents.gameCount > 0 else { return }
+                        guard let self, self.emptyRestoreInfo == nil, contents.hasContent else { return }
                         self.emptyRestoreInfo = EmptyRestoreInfo(contents: contents)
                     }
                 }
             }
         }
-    }
-
-    /// 版本变化时修剪 pre- 快照（仅此时调用，语义与旧实现一致）。
-    private func trimPreVersionFilesOnVersionChange(changed: Bool) {
-        guard changed else { return }
-        trimPreVersionFiles(keep: 3)
     }
 
     func dismissEmptyRestore() {
@@ -440,8 +421,8 @@ final class AutoBackup: ObservableObject {
     ///
     /// 定序（新不变量，2026-09-08）：上锁 → 快照落盘 → 后台 decode+重建+save →
     /// 主线程定制回写 → 主线程清缓存 → 主线程广播整库替换 → 补一次自动备份 → 解锁。
-    /// 任何一步 throw 即中断：后台草稿未 save，主库零触碰（比旧实现"内存已换、
-    /// 持久化失败、无回滚"更安全）；当前数据已被恢复前快照保留，可手动找回。
+    /// 清库前完整预检，替换前持久化恢复日志；替换后的失败从快照回滚。
+    /// 回滚失败保留日志并锁定编辑，下次启动或用户重试时继续恢复。
     ///
     /// - Parameters:
     ///   - data: 已读入内存的备份 JSON（调用方在安全作用域内同步读完后传入，
@@ -451,65 +432,10 @@ final class AutoBackup: ObservableObject {
     ///   - onProgress: 0~1 进度（后台每 ~50 游戏一次 MainActor.run 上报）。
     func importBackup(_ data: Data, into context: ModelContext,
                       onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
-        // 重入保护：导入锁定期二次调用直接抛错（调用方回填 importFailed）。
-        guard !isImporting else { throw ImportError.alreadyImporting }
-        isImporting = true
-        importProgress = 0
-        // 保底清理：任何路径（成功/抛错/取消）都解锁，防旗标永久置位锁死自动备份。
-        defer {
-            isImporting = false
-            importProgress = nil
-        }
-
-        // 1. 恢复前快照（throw 即中断，不再有"快照失败仍继续替换"）。
-        onProgress(0.02)
-        try await writeSnapshot(context: context)
-
-        // 2. 后台 decode + 重建 + save。
-        // ⚠️ decode 必须在后台执行：1GB+ 备份 JSON 在 @MainActor 解码会撑爆主线程内存限额
-        //    导致 JSONDecoder throw（2026-09-18 真机复现）。挪进 Task.detached 后，decode 完
-        //    data 即可被 ARC 释放，不再与 DTO 对象树同时压在内存里。
-        //    step 3 需要的定制字段（username 等）从 task 里作为 tuple 返回。
-        onProgress(0.05)
-        let container = context.container
-        typealias CustomizationFields = (username: String?, avatarBase64: String?, iconBase64: String?,
-                                         bannerTitle: String?, bannerSubtitle: String?, bannerBackgroundBase64: String?)
-        let customization: CustomizationFields = try await Task.detached(priority: .utility) {
-            let dto = try BackupManager.decode(data)
-            let importer = BackupImporter(modelContainer: container)
-            try await importer.applyDTO(dto) { done, total in
-                guard total > 0 else { return }
-                let frac = 0.05 + 0.85 * Double(done) / Double(total)
-                Task { @MainActor in self.importProgress = frac; onProgress(frac) }
-            }
-            return (dto.username, dto.avatarBase64, dto.iconBase64,
-                    dto.bannerTitle, dto.bannerSubtitle, dto.bannerBackgroundBase64)
-        }.value
-
-        // 3. 主线程定制回写（DB 已落盘成功后才写文件/UserDefaults；写序不变量在内）。
-        onProgress(0.93)
-        try UserCustomization.applyCustomization(
-            username: customization.username,
-            avatarBase64: customization.avatarBase64,
-            iconBase64: customization.iconBase64,
-            bannerTitle: customization.bannerTitle,
-            bannerSubtitle: customization.bannerSubtitle,
-            bannerBackgroundBase64: customization.bannerBackgroundBase64
-        )
-
-        // 4. 主线程清解码缓存（key 含 persistentModelID，旧 ID 旧图不再命中）。
-        ImageDecodeCache.bump()
-
-        // 5. 主线程广播整库替换（观察者在主线程重置导航，防后台 post 跑错线程）。
-        onProgress(0.97)
-        NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification, object: nil)
-
-        // 6. 先解锁再补一次自动备份：performWrite 被 isImporting 守卫拦住，
-        // 必须解锁后才调；defer 的二次清零幂等无害。
-        onProgress(1.0)
-        isImporting = false
-        importProgress = nil
-        scheduleWrite()
+        let url = AppTemporaryFiles.directory.appendingPathComponent("import-\(UUID().uuidString).json")
+        try AtomicFile.write(data, to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await importBackup(fromFile: url, into: context, requestAccess: false, onProgress: onProgress)
     }
 
     /// 从自动备份恢复：走流式统一入口 `importBackup(fromFile:)`（自动备份文件在本 App 沙盒内，
@@ -540,83 +466,114 @@ final class AutoBackup: ObservableObject {
     ///   App 沙盒内的自动备份文件传 false。
     func importBackup(fromFile url: URL, into context: ModelContext, requestAccess: Bool,
                       onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
-        // 重入保护：导入锁定期二次调用直接抛错（调用方回填 importFailed）。
         guard !isImporting else { throw ImportError.alreadyImporting }
+        guard recoveryFailure == nil else { throw ImportError.recoveryRequired }
+        if let existing = try ImportTransaction.load(in: Self.backupDir), existing.phase == .applying {
+            throw ImportError.recoveryRequired
+        }
         isImporting = true
+        let id = UUID()
+        activeImportID = id
         importProgress = 0
-        defer {
-            isImporting = false
-            importProgress = nil
+        defer { isImporting = false; activeImportID = nil; importProgress = nil }
+        let report: @MainActor (Double) -> Void = { [weak self] progress in
+            guard let self, self.activeImportID == id else { return }
+            self.importProgress = progress
+            onProgress(progress)
         }
-
-        // 进度上报合流：同刷 @Published importProgress（全屏遮罩读它）与调用方 onProgress。
-        let report: @MainActor (Double) -> Void = { frac in
-            self.importProgress = frac
-            onProgress(frac)
-        }
-
-        // 1. 先扫盘校验（读盘 + header），**不碰 DB、也不写快照**。
-        //    顺序理由（2026-09-30 iOS 真机排查）：快照要把当前整库重编码写盘（大库 = 1.1GB/次），
-        //    旧顺序把它放在最前面，于是「文件读不到 / 不是备份 / 磁盘写不下」这类根本没动过 DB
-        //    的失败也会各留一份 1.1GB 废快照 —— 在手机上重试几次就把空间吃光，而失败又被报成
-        //    「备份文件无效或已损坏」，用户永远看不到真因。现在只有确认要清库了才写回滚锚点。
-        let (scan, header): (BackupScanResult, BackupHeaderData) =
-            try await scanAndHeader(url: url, requestAccess: requestAccess, report: report)
-
-        // 2. rescue：给当前滚动备份留一份同卷硬链接（零额外空间）。手动导入的是较旧
-        //    文件时，导入成功后补写的滚动件会覆盖它，导入前那份仍可找回。
-        //    从滚动件本身恢复（自动备份恢复）无需另存 —— 源文件在成功前不会被改写。
+        // Pin an immutable APFS clone, so scan offsets cannot be invalidated by
+        // an external editor, file provider or an old automatic backup task.
+        let backupDirectory = Self.backupDir
+        let pinned = try await Task.detached(priority: .utility) {
+            try ImportTransaction.stage(source: url, requestAccess: requestAccess, in: backupDirectory)
+        }.value
+        var retainSource = false
+        defer { if !retainSource { try? FileManager.default.removeItem(at: pinned.deletingLastPathComponent()) } }
+        let (scan, header) = try await scanAndHeader(url: pinned, requestAccess: false, report: report)
+        guard BackupValidation.hasContent(games: scan.gameRanges.count, groups: header.groups,
+                                          accounts: header.accounts, records: header.records) else { throw ImportError.emptyBackup }
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        Persistence.invalidateQueuedEdits()
         Self.rescueRollingBackupIfNeeded(source: url)
-
-        // 3. 恢复前快照 = 流式替换失败的回滚锚点（空库返回 nil）。
-        //    快照失败与「文件损坏」是两件事，分型出去才不会被兜底文案盖成无效或已损坏。
         report(0.5)
-        let snapshotURL: URL?
+        let snapshot: URL
         do {
-            snapshotURL = try await writeSnapshot(context: context)
-        } catch {
-            throw ImportError.snapshotFailed(underlying: String(describing: error))
-        }
-
-        // 3. 逐游戏增量落库（DB 已落盘成功后才回写定制）。
-        let customization: BackupCustomization
+            guard let captured = try await writeSnapshot(context: context, alreadyLocked: true) else { throw SnapshotError.writeFailed }
+            snapshot = captured
+        } catch { throw ImportError.snapshotFailed(underlying: String(describing: error)) }
+        let transaction = ImportTransaction(id: id, snapshot: snapshot,
+            sourceDirectory: pinned.deletingLastPathComponent(), phase: .applying)
+        try transaction.save(in: Self.backupDir)
+        retainSource = true
         do {
-            customization = try await applyScan(scan, header: header, url: url,
-                                                 requestAccess: requestAccess,
-                                                 into: context, report: report)
+            let customization = try await applyScan(scan, header: header, url: pinned,
+                requestAccess: false, into: context, report: report, coordinated: false)
+            report(0.93)
+            try applyCustomization(customization)
+            try transaction.commit(in: Self.backupDir)
         } catch {
-            // 仅在确认「已开始清库后失败」（半替换）时回滚；DB 未动过的失败不回滚。
-            // 空库时 snapshotURL = nil，无可回滚（本来也没有数据要保）。
-            if case ImportError.replacementFailed = error, let snapshotURL {
-                await rollbackToSnapshot(snapshotURL, into: context, report: report)
+            let original = error
+            do {
+                try await rollbackToSnapshot(snapshot, into: context, report: report)
+                try transaction.commit(in: Self.backupDir)
+            } catch {
+                recoveryFailure = "backup.recoveryFailed"
+                throw ImportError.recoveryRequired
             }
-            throw error
+            throw ImportError.rolledBack(underlying: String(describing: original))
         }
-
-        // 3. 主线程定制回写（DB 已落盘成功后才写文件/UserDefaults；写序不变量在内）。
-        report(0.93)
-        try UserCustomization.applyCustomization(
-            username: customization.username,
-            avatarBase64: customization.avatarBase64,
-            iconBase64: customization.iconBase64,
-            bannerTitle: customization.bannerTitle,
-            bannerSubtitle: customization.bannerSubtitle,
-            bannerBackgroundBase64: customization.bannerBackgroundBase64
-        )
-
-        // 4. 主线程清解码缓存（key 含 persistentModelID，旧 ID 旧图不再命中）。
-        ImageDecodeCache.bump()
-
-        // 5. 主线程广播整库替换（观察者在主线程重置导航，防后台 post 跑错线程）。
-        report(0.97)
-        NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification, object: nil)
-
-        // 6. 先解锁再补一次自动备份：performWrite 被 isImporting 守卫拦住，
-        // 必须解锁后才调；defer 的二次清零幂等无害。
-        report(1.0)
+        finishReplacement(context: context)
+        report(1)
         isImporting = false
-        importProgress = nil
         scheduleWrite()
+    }
+
+    private func applyCustomization(_ value: BackupCustomization, replacingMissing: Bool = false) throws {
+        try UserCustomization.applyCustomization(username: value.username, avatarBase64: value.avatarBase64,
+            iconBase64: value.iconBase64, bannerTitle: value.bannerTitle, bannerSubtitle: value.bannerSubtitle,
+            bannerBackgroundBase64: value.bannerBackgroundBase64, replacingMissing: replacingMissing)
+    }
+
+    private func finishReplacement(context: ModelContext) {
+        context.rollback()
+        ImageDecodeCache.bump()
+        NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification, object: nil)
+    }
+
+    /// Runs before ordinary startup backup checks. A half-imported nonempty store
+    /// is treated as an interrupted transaction, not as a healthy library.
+    func recoverIfNeeded(context: ModelContext) async -> Bool {
+        guard !isImporting else { return false }
+        let transaction: ImportTransaction
+        do {
+            guard let pending = try ImportTransaction.load(in: Self.backupDir) else { return recoveryFailure == nil }
+            if pending.phase == .committed {
+                try? FileManager.default.removeItem(at: ImportTransaction.location(in: Self.backupDir))
+                try? FileManager.default.removeItem(at: pending.sourceDirectory)
+                recoveryFailure = nil
+                return true
+            }
+            transaction = pending
+        } catch { recoveryFailure = "backup.recoveryFailed"; return false }
+        isImporting = true
+        let id = UUID()
+        activeImportID = id
+        importProgress = 0
+        defer { isImporting = false; activeImportID = nil; importProgress = nil }
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        Persistence.invalidateQueuedEdits()
+        do {
+            try await rollbackToSnapshot(transaction.snapshot, into: context, report: { [weak self] value in
+                guard let self, self.activeImportID == id else { return }
+                self.importProgress = value
+            })
+            try transaction.commit(in: Self.backupDir)
+            recoveryFailure = nil
+            scheduleWrite()
+            return true
+        } catch { recoveryFailure = "backup.recoveryFailed"; return false }
     }
 
     /// 流式替换·阶段 1：后台扫描（1MB 窗口恒定内存）+ 读 header（groups + 定制）。
@@ -640,6 +597,7 @@ final class AutoBackup: ObservableObject {
                       debugDescription: "GameLog backup: missing games"))
             }
             let header = try StreamingBackupReader.header(of: scan, url: url)
+            try BackupValidation.file(at: url, scan: scan, header: header)
             return (scan, header)
         }.value
     }
@@ -649,50 +607,31 @@ final class AutoBackup: ObservableObject {
     /// 这一步会先清库，失败即半替换 → 调用方拿阶段 1 之后写的快照回滚。
     private func applyScan(_ scan: BackupScanResult, header: BackupHeaderData, url: URL,
                            requestAccess: Bool, into context: ModelContext,
-                           report: @escaping @MainActor (Double) -> Void) async throws
+                           report: @escaping @MainActor (Double) -> Void,
+                           coordinated: Bool = true, allowEmpty: Bool = false) async throws
         -> BackupCustomization {
         report(0.5)
         let importer = BackupImporter(modelContainer: context.container)
         try await importer.applyStreaming(url: url, requestAccess: requestAccess,
                                           scan: scan, groups: header.groups,
                                           accounts: header.accounts,
-                                          records: header.records) { done, total in
+                                          records: header.records, onProgress: { done, total in
             let frac = min(0.92, 0.5 + 0.42 * Double(done) / Double(max(1, total)))
             Task { @MainActor in report(frac) }
-        }
+        }, coordinated: coordinated, prevalidated: true, allowEmpty: allowEmpty)
         return header.customization
     }
 
-    /// 扫描 + 落库连着跑（不回滚锚点场景用：`rollbackToSnapshot` 的输入是自家快照，
-    /// 体积与当前库相当，再为它写一份快照纯属套娃）。
-    private func streamingReplace(url: URL, requestAccess: Bool, into context: ModelContext,
-                                  report: @escaping @MainActor (Double) -> Void) async throws -> BackupCustomization {
-        let (scan, header) = try await scanAndHeader(url: url, requestAccess: requestAccess, report: report)
-        return try await applyScan(scan, header: header, url: url,
-                                   requestAccess: requestAccess, into: context, report: report)
-    }
-
     /// 半替换后的尽力回滚：从快照再跑一次流式替换，把库整体恢复回替换前状态。
-    /// 吞掉回滚自身异常（主错误已在抛出的路上，回滚失败只能记日志），结束一律清缓存 + 广播，
-    /// 让界面反映回滚后的库 —— 无论回滚成功与否都不能停留在半替换态。
+    /// 回滚失败必须向上传播，保留恢复日志并阻止继续编辑或覆盖滚动备份。
+    /// 只有回滚成功才清缓存和广播，让界面重新读取完整的原库。
     private func rollbackToSnapshot(_ snapshotURL: URL, into context: ModelContext,
-                                    report: @escaping @MainActor (Double) -> Void) async {
-        do {
-            let customization = try await streamingReplace(url: snapshotURL, requestAccess: false,
-                                                           into: context, report: report)
-            try? UserCustomization.applyCustomization(
-                username: customization.username,
-                avatarBase64: customization.avatarBase64,
-                iconBase64: customization.iconBase64,
-                bannerTitle: customization.bannerTitle,
-                bannerSubtitle: customization.bannerSubtitle,
-                bannerBackgroundBase64: customization.bannerBackgroundBase64
-            )
-        } catch {
-            NSLog("GameLog import rollback failed: \(error)")
-        }
-        ImageDecodeCache.bump()
-        NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification, object: nil)
+                                    report: @escaping @MainActor (Double) -> Void) async throws {
+        let (scan, header) = try await scanAndHeader(url: snapshotURL, requestAccess: false, report: report)
+        let customization = try await applyScan(scan, header: header, url: snapshotURL,
+            requestAccess: false, into: context, report: report, coordinated: false, allowEmpty: true)
+        try applyCustomization(customization, replacingMissing: true)
+        finishReplacement(context: context)
     }
 
     /// 恢复/导入前快照：把当前数据写为带时间戳的文件（不参与滚动覆盖）。
@@ -700,43 +639,29 @@ final class AutoBackup: ObservableObject {
     /// 编码与写盘在 ModelActor 后台执行；`await` 返回 = 原子换名完成 = 快照已落盘，
     /// 调用方在 await 之后才能替换，顺序由编译器保证（2026-09-08 去 semaphore 化，
     /// 旧 DispatchSemaphore 同步等待阻塞主线程）。
-    /// 空库无可快照视为成功（返回 nil）；失败时 throw（调用方统一中断，不再有"快照失败仍继续替换"）。
+    /// 空库也写快照，确保新用户的首次导入失败后能恢复到原来的空库；失败时 throw。
     /// 返回快照 URL 供流式导入的**失败回滚锚点**用（半替换状态可从它整库恢复）。
     @discardableResult
-    func writeSnapshot(context: ModelContext) async throws -> URL? {
-        let container = context.container
-        // 读失败必须抛出，绝不能当成「空库无可快照」返回 nil —— 那样后面的整库替换
-        // 就没有回滚锚点（2026-10-21：旧实现 `try?` 把两种情况一律当空）。
+    func writeSnapshot(context: ModelContext, alreadyLocked: Bool = false) async throws -> URL? {
         let expectedGames: Int
         switch LibraryIntegrity.probe(context) {
-        case .empty:
-            return nil
-        case .unreadable(let reason):
-            throw SnapshotError.libraryUnreadable(reason)
-        case .nonEmpty(let gameCount, _):
-            expectedGames = gameCount
+        case .empty: expectedGames = 0
+        case .unreadable(let reason): throw SnapshotError.libraryUnreadable(reason)
+        case .nonEmpty(let count, _): expectedGames = count
         }
-
-        let writer = writer ?? BackupWriter(modelContainer: container)
-        let url = Self.backupDir.appendingPathComponent("GameLog-autobackup-snapshot-\(Self.snapshotTimestamp()).json")
-        let username = UserDefaults.standard.string(forKey: UserCustomization.usernameKey)
-        let avatarPNG = UserCustomization.avatarImageData()
-        let iconPNG = UserCustomization.iconImageData()
-        let bannerTitle = UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey)
-        let bannerSubtitle = UserDefaults.standard.string(forKey: UserCustomization.bannerSubtitleKey)
-        let bannerBG = UserCustomization.bannerBackgroundImageData()
-
-        let bytes = try await writer.writeStreamingBackup(
-            to: url, username: username, avatarPNG: avatarPNG, iconPNG: iconPNG,
-            bannerTitle: bannerTitle, bannerSubtitle: bannerSubtitle, bannerBackgroundPNG: bannerBG
-        )
-        guard bytes >= 0 else { throw SnapshotError.writeFailed }
-        // 快照必须能被导入链路完整读回，且游戏数不少于开始时 —— 写一半/截断的文件
-        // 没资格当回滚锚点（比没有更危险：会让用户以为「有快照可回滚」）。
-        let contents = BackupWriter.countContents(at: url)
-        guard contents.gameCount >= expectedGames else {
+        let url = Self.backupDir.appendingPathComponent(
+            "GameLog-autobackup-snapshot-\(Self.snapshotTimestamp())-\(UUID().uuidString.prefix(8)).json")
+        let result = try await BackupService.write(to: url, context: context, alreadyLocked: alreadyLocked)
+        guard result.bytes > 0 else { throw SnapshotError.writeFailed }
+        let actual = try await Task.detached(priority: .utility) {
+            let scan = try StreamingBackupReader.scan(url: url)
+            let header = try StreamingBackupReader.header(of: scan, url: url)
+            try BackupValidation.file(at: url, scan: scan, header: header)
+            return scan.gameRanges.count
+        }.value
+        guard actual >= expectedGames else {
             try? FileManager.default.removeItem(at: url)
-            throw SnapshotError.incomplete(expected: expectedGames, actual: contents.gameCount)
+            throw SnapshotError.incomplete(expected: expectedGames, actual: actual)
         }
         Self.trimSnapshotFilesStatic(keep: Self.snapshotKeepCount)
         return url
@@ -850,6 +775,8 @@ enum SnapshotError: Error {
 enum ImportError: Error {
     /// 导入锁定期间重入（导入未完成又点导入/恢复）。
     case alreadyImporting
+    case recoveryRequired
+    case rolledBack(underlying: String)
     /// 自动备份文件读不出（不存在/权限/损坏到连 Data 都读不出）。
     case backupUnreadable
     /// 备份里一款游戏都没有：拒绝整库替换（空文件/结构损坏不能当「清空库」用）。
@@ -878,6 +805,10 @@ func importFailMessageForUser(_ error: Error, lang: String) -> String {
         return L10n.tr("backup.importDiagnosis", [stage, tail], lang: lang)
     }
     switch error {
+    case ImportError.recoveryRequired:
+        return L10n.tr("backup.recoveryFailed", lang: lang)
+    case ImportError.rolledBack:
+        return L10n.tr("backup.importRolledBack", lang: lang)
     case ImportError.readFailed(let reason):
         return diagnose(L10n.tr("backup.importReadFailed", lang: lang), reason)
     case ImportError.backupUnreadable:
@@ -972,8 +903,10 @@ struct AutoBackupContainer<Content: View>: View {
     /// 2026-10-02 事故：空库恢复把 591 款游戏救回来了，账号绑定却静默全丢，
     /// 因为备份格式压根没覆盖那张表，而弹窗只说「恢复」。
     private var emptyRestoreMessage: String {
-        var text = L10n.tr("backup.emptyRestoreMessage",
-                           [backup.emptyRestoreInfo?.gameCount ?? 0], lang: language)
+        let count = backup.emptyRestoreInfo?.gameCount ?? 0
+        var text = count == 0
+            ? L10n.tr("backup.emptyRestoreOtherData", lang: language)
+            : L10n.tr("backup.emptyRestoreMessage", [count], lang: language)
         if backup.emptyRestoreInfo?.carriesAccounts == false {
             text += "\n" + L10n.tr("backup.emptyRestoreNoAccounts", lang: language)
         }
@@ -984,7 +917,25 @@ struct AutoBackupContainer<Content: View>: View {
         ZStack {
             content
                 // 导入锁定时禁用底层一切交互（挡手；挡渲染靠 LibraryView 的分支占位）。
-                .disabled(backup.importProgress != nil)
+                .disabled(backup.importProgress != nil || backup.recoveryFailure != nil)
+            if let failure = backup.recoveryFailure {
+                Color.black.opacity(0.6).ignoresSafeArea()
+                    .overlay {
+                        VStack(spacing: 16) {
+                            Text(verbatim: L10n.tr(failure, lang: language))
+                                .multilineTextAlignment(.center)
+                            Button(L10n.tr("backup.retryRecovery", lang: language)) {
+                                Task { @MainActor in
+                                    if await backup.recoverIfNeeded(context: context) {
+                                        backup.performStartupCheck(context: context, currentVersion: currentVersion)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(28).frame(maxWidth: 400)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    }
+            }
             // 整库替换锁定期全屏进度遮罩：吃掉所有触摸，防止用户在新旧库交替时操作。
             if let frac = backup.importProgress {
                 Color.black.opacity(0.45)
@@ -1010,7 +961,8 @@ struct AutoBackupContainer<Content: View>: View {
                     }
             }
         }
-            .environment(\.libraryReplacing, backup.importProgress != nil)
+            .environment(\.libraryReplacing, backup.importProgress != nil || backup.recoveryFailure != nil)
+            .modifier(AppErrorPresenter())
             .platformConfirmDialog(
                 L10n.tr("backup.emptyRestoreTitle", lang: language),
                 isPresented: emptyRestoreBinding,
@@ -1020,7 +972,8 @@ struct AutoBackupContainer<Content: View>: View {
                     ConfirmAction(title: L10n.tr("backup.restoreNow", lang: language)) {
                         let context = context
                         Task { @MainActor in
-                            try? await AutoBackup.shared.restoreFromAutoBackup(context: context) { _ in }
+                            do { try await AutoBackup.shared.restoreFromAutoBackup(context: context) { _ in } }
+                            catch { AppErrors.shared.report(error, key: "backup.restoreFailed") }
                         }
                     }
                 ]
@@ -1028,7 +981,9 @@ struct AutoBackupContainer<Content: View>: View {
             .task {
                 let context = context
                 AutoBackup.shared.setup(container: context.container)
-                AutoBackup.shared.performStartupCheck(context: context, currentVersion: currentVersion)
+                if await AutoBackup.shared.recoverIfNeeded(context: context) {
+                    AutoBackup.shared.performStartupCheck(context: context, currentVersion: currentVersion)
+                }
             }
     }
 }

@@ -12,7 +12,7 @@ import SwiftUI
 /// - 整个 `TrophyProgress` 为 `nil` = **这条记录没有奖杯数据**（Nintendo 全部、
 ///   PSN 里没匹配上奖杯套的那些）—— 与「0 个奖杯」是两件事，同 `playedSeconds` 的纪律。
 /// - `percent` 单独为 `nil` = 来源这次没给百分比，用计数现算（见 `displayPercent`）。
-struct TrophyProgress: Equatable, Hashable, Codable {
+struct TrophyProgress: Equatable, Hashable, Codable, Sendable {
     var platinumEarned = 0
     var goldEarned = 0
     var silverEarned = 0

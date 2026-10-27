@@ -89,7 +89,8 @@ extension CompletionDTO {
             scoreStory: completion.scoreStory,
             scoreArt: completion.scoreArt,
             scoreMusic: completion.scoreMusic,
-            scorePerformance: completion.scorePerformance
+            scorePerformance: completion.scorePerformance,
+            createdAt: completion.createdAt
         )
     }
 }
@@ -114,7 +115,8 @@ extension CopyDTO {
             estValueJa: copy.estValueJa,
             estValueEn: copy.estValueEn,
             purchaseDate: copy.purchaseDate,
-            notes: copy.notes.isEmpty ? nil : copy.notes
+            notes: copy.notes.isEmpty ? nil : copy.notes,
+            createdAt: copy.createdAt
         )
     }
 }

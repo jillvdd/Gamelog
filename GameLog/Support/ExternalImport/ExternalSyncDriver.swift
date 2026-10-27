@@ -76,7 +76,9 @@ enum ExternalSyncDriver {
     static func sync(_ account: LinkedAccount, container: ModelContainer,
                      language: AppLanguage, autoCreateGames: Bool = true,
                      refreshArtwork: Bool = false) async -> ExternalSyncResult {
+        guard account.isLive else { return ExternalSyncResult() }
         let localId = account.localId
+        let generation = LibraryIOGate.shared.generation
 
         // 同账号串行化：拿不到闸门就直接回「已在同步」，绝不并发跑第二遍导入。
         guard await ImportGate.shared.acquire(localId) else {
@@ -94,8 +96,12 @@ enum ExternalSyncDriver {
         AutoBackup.shared.beginBackupSuppression()
         defer { AutoBackup.shared.endBackupSuppression() }
 
+        guard account.isLive, generation == LibraryIOGate.shared.generation else {
+            await ImportGate.shared.release(localId)
+            return ExternalSyncResult()
+        }
         let result = await performSync(account, container: container, language: language,
-                                       autoCreateGames: autoCreateGames, refreshArtwork: refreshArtwork)
+                                       autoCreateGames: autoCreateGames, refreshArtwork: refreshArtwork, generation: generation)
         // 闸门必须释放。**放在唯一的出口上**（`performSync` 把所有错误都吃进 `result`、
         // 不向外抛），所以这里不会漏 —— 将来若给它加上会抛的路径，必须改成 defer 语义。
         await ImportGate.shared.release(localId)
@@ -105,7 +111,7 @@ enum ExternalSyncDriver {
     /// 真正干活的那一半。**只有 `sync` 会调它**，且只在拿到导入闸门之后。
     private static func performSync(_ account: LinkedAccount, container: ModelContainer,
                                     language: AppLanguage, autoCreateGames: Bool,
-                                    refreshArtwork: Bool) async -> ExternalSyncResult {
+                                    refreshArtwork: Bool, generation: Int) async -> ExternalSyncResult {
         let provider = account.provider
         let localId = account.localId
         // 在**任何 await 之前**抄下来：收尾清理发生在几十秒之后，那时用户完全可能已经解绑了
@@ -114,7 +120,7 @@ enum ExternalSyncDriver {
 
         // 先按 Keychain 实况校正一次状态：换机、抹掉设备、从备份恢复出来的账号，库里还写着
         // `active`，直接同步只会得到一个莫名其妙的失败，而真正的原因是「凭证根本不在了」。
-        AccountCredentialStore.refreshCredentialState(of: account)
+        // Credential errors are reflected by the checked final status write.
 
         var result = ExternalSyncResult()
         // 落库结果先攒在局部变量里，**最后一次性回写** —— 这样「账号中途被解绑」只需要在
@@ -126,7 +132,8 @@ enum ExternalSyncDriver {
 
         do {
             let fetched = try await fetchRecords(provider: provider, localId: localId,
-                                                 account: account, language: language)
+                                                 account: account, language: language, container: container, generation: generation)
+            guard generation == LibraryIOGate.shared.generation else { throw CancellationError() }
             let coordinator = ImportCoordinator(modelContainer: container)
             summary = try await coordinator.importRecords(
                 fetched.records,
@@ -134,8 +141,11 @@ enum ExternalSyncDriver {
                 sourceLocale: fetched.usedLocale,
                 autoCreateGames: autoCreateGames,
                 artworkFetcher: ArtworkFetcher(),
-                forceArtworkRefresh: refreshArtwork)
+                forceArtworkRefresh: refreshArtwork, expectedGeneration: generation)
 
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
+            guard generation == LibraryIOGate.shared.generation else { throw CancellationError() }
             // 后台导入往库里写了图片，主线程的解码缓存必须清掉（否则同 ID 的旧图残留）。
             // 通知与缓存清理都由**主线程**做，不在后台 actor 里 —— 与 `BackupImporter` 同一条纪律。
             ImageDecodeCache.bump()
@@ -149,9 +159,9 @@ enum ExternalSyncDriver {
             //
             // 判据是**服务端事实**（本次按 id 取奖杯时回报的归属），不是名字像不像 —— 所以
             // 取数失败时集合为空、什么也不删，而不是拿一个猜出来的集合去删。
-            let superseded = (try? ExternalAccountBinder.removeSupersededRecords(
+            let superseded = try ExternalAccountBinder.removeSupersededRecords(
                 titleIds: fetched.claimedTrophySets, provider: provider,
-                externalAccountId: externalAccountId, in: container.mainContext)) ?? 0
+                externalAccountId: externalAccountId, in: container.mainContext)
 
             // 收尾二：替导入把地上的碎屑捡掉。
             //
@@ -169,7 +179,7 @@ enum ExternalSyncDriver {
             //
             // 用 `container.mainContext` 而不是新开一个 context：删掉的东西必须**立刻**对界面
             // 可见（视图里的 `@Query` 读的就是 mainContext），否则库页会多渲染一帧已删条目。
-            let pruned = (try? ExternalAccountBinder.pruneOrphanImportGames(in: container.mainContext)) ?? 0
+            let pruned = try ExternalAccountBinder.pruneOrphanImportGames(in: container.mainContext)
             if superseded > 0 || pruned > 0 {
                 // 真删到了东西才收尾 —— 与 `purge()` 同一套（`ImageDecodeCache.bump()` +
                 // 广播整库替换）。用户完全可能正停在那个空壳的详情页上，不广播就是一次
@@ -200,26 +210,44 @@ enum ExternalSyncDriver {
         // **回写同步状态前必须挡一道 `isLive`**（判据见 `Game.isLive`）。
         // 导入本身已经在一个独立 context 的 actor 上落库完了，跳过回写不影响数据正确性 ——
         // 账号都没了，「上次同步时间」也就没有意义了。
-        guard account.isLive else { return result }
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        let statusContext = ModelContext(container)
+        guard generation == LibraryIOGate.shared.generation else { return result }
+        let currentAccount: LinkedAccount
+        do {
+            guard let value = try statusContext.fetch(FetchDescriptor<LinkedAccount>()).first(where: { $0.localId == localId }) else { return result }
+            currentAccount = value
+        } catch {
+            result.error = .internalFailure("account status read failed")
+            AppErrors.shared.report(error)
+            return result
+        }
 
         if let failure {
-            account.lastSyncError = failure.syncErrorKind
+            currentAccount.lastSyncError = failure.syncErrorKind
             // 凭证失效要写进账号状态：界面据此显示「需要重新登录」而不是干巴巴一句「同步失败」。
-            if failure.syncErrorKind == .authExpired { account.credentialState = .expired }
+            if failure.syncErrorKind == .authExpired { currentAccount.credentialState = .expired }
         } else {
-            account.lastSyncAt = .now
-            account.lastSyncRecordCount = summary?.processed ?? 0
-            account.lastSyncError = nil
-            account.credentialState = .active
+            currentAccount.lastSyncAt = .now
+            currentAccount.lastSyncRecordCount = summary?.processed ?? 0
+            currentAccount.lastSyncError = nil
+            currentAccount.credentialState = .active
             // 语言回退要写进账号：用户选了繁體中文却拿回英文标题时，界面必须说清是
             // 「接口不接受这个取值，本次回退到 English」—— 而不是让用户以为功能坏了。
             // 只记「从哪个取值退下来的」，不记任何响应内容。
-            account.sourceLocale = appliedLocale
-            account.localeFallbackFrom = fallbackFrom
+            currentAccount.sourceLocale = appliedLocale
+            currentAccount.localeFallbackFrom = fallbackFrom
         }
         // 上面写回的全是 `account` 上的状态字段，落盘由本层负责（调用方只管展示结果）。
         // 失败也没关系：状态没存下来只是「界面显示的还是上一次的结果」，不影响数据正确性。
-        try? account.modelContext?.save()
+        do {
+            BackupDirty.mark()
+            try statusContext.save()
+        } catch {
+            result.error = .internalFailure("account status save failed")
+            AppErrors.shared.report(error)
+        }
         return result
     }
 
@@ -282,7 +310,9 @@ enum ExternalSyncDriver {
     /// 按 provider 取记录。**两个分支的凭证闭包是这一层唯一碰 Keychain 的地方。**
     private static func fetchRecords(provider: AccountProvider, localId: UUID,
                                      account: LinkedAccount,
-                                     language: AppLanguage) async throws -> FetchedRecords {
+                                     language: AppLanguage, container: ModelContainer, generation: Int) async throws -> FetchedRecords {
+        let externalID = account.externalAccountId
+
         switch provider {
         case .nintendo:
             let auth = NintendoAuthService(sessionTokenProvider: {
@@ -308,8 +338,7 @@ enum ExternalSyncDriver {
                 refreshTokenSink: { token in
                     // refresh_token 实测不轮换，通常写的还是同一个值。仍然写，是因为
                     // 「万一哪天开始轮换而我们没存」的后果是会话在某天毫无征兆地失效。
-                    try AccountCredentialStore.set(token, kind: .psnRefreshToken,
-                                                   provider: .playstation, localId: localId)
+                    try await persistRefreshToken(token, localId: localId, container: container, generation: generation)
                 })
             // PSN 的语言走标准的 `Accept-Language` 头。用户在账号上选的那一档优先
             //（`acceptLanguage` 是一条降级阶梯，形如 `zh-Hant-TW,zh-Hant,zh-TW`）；
@@ -323,7 +352,7 @@ enum ExternalSyncDriver {
             // 不假装能检测（见 `ExternalTitleLocale` 的说明）。
             let locale = requestedAcceptLanguageLocale(account: account, language: language)
             let records = try await PSNGameService(auth: auth,
-                                                   accountId: account.externalAccountId,
+                                                   accountId: externalID,
                                                    acceptLanguage: locale).fetchRecords()
 
             // 奖杯标题端点**同时**是 PS3 / PS Vita 的唯一来源（`gamelist/v2` 是
@@ -337,7 +366,7 @@ enum ExternalSyncDriver {
             var claimedTrophySets: Set<String> = []
             do {
                 let trophies = PSNTrophyService(
-                    auth: auth, accountId: account.externalAccountId,
+                    auth: auth, accountId: externalID,
                     acceptLanguage: locale)
                 let titles = try await trophies.fetchTrophyTitles()
                 // 第一遍（免费）：按名字 + 平台贴，顺带算出「哪些套已经有主」与「谁还没认下」。
@@ -390,7 +419,7 @@ enum ExternalSyncDriver {
             // zh-CN 与 en-US 有 115 条不同，见 §63），但仍然没有办法知道服务端最终采纳了哪个。
             let locale = requestedAcceptLanguageLocale(account: account, language: language)
             let fetched = try await XboxGameService(auth: auth,
-                                                    xuid: account.externalAccountId,
+                                                    xuid: externalID,
                                                     acceptLanguage: locale).fetch()
 
             // 时长那一路的失败已经被 `XboxGameService` 吃进 `playtimeUnavailable`
@@ -399,6 +428,18 @@ enum ExternalSyncDriver {
             return FetchedRecords(records: fetched.records, usedLocale: locale, requestedLocale: locale,
                                   playtimeUnavailable: fetched.playtimeUnavailable)
         }
+    }
+
+    private static func persistRefreshToken(_ token: String, localId: UUID,
+                                             container: ModelContainer, generation: Int) async throws {
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        let context = ModelContext(container)
+        guard generation == LibraryIOGate.shared.generation,
+              try context.fetch(FetchDescriptor<LinkedAccount>()).contains(where: { $0.localId == localId }) else {
+            throw CancellationError()
+        }
+        try AccountCredentialStore.set(token, kind: .psnRefreshToken, provider: .playstation, localId: localId)
     }
 
     // MARK: - 标题语言

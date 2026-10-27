@@ -238,6 +238,8 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
         }
     }
 
+    // TextKit 1 callback retained for the supported editor and CJK italic rendering.
+    @available(macOS, deprecated: 10.15)
     override func showCGGlyphs(
         _ glyphs: UnsafePointer<CGGlyph>,
         positions: UnsafePointer<NSPoint>,

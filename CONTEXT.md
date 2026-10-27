@@ -1,10 +1,10 @@
 # My Gamelog (我的游戏簿)
 
-A personal macOS app for recording video games the user has finished, including cover art, four-dimension scores, and per-playthrough notes.
+A personal macOS 14+ / iOS 18+ app for managing video games, completion records, physical copies, linked accounts and artwork. Built with SwiftUI and SwiftData, with local storage and Chinese, English and Japanese interfaces.
 
 ## Language
 
-**Game 游戏**: A library entry representing one finished video game. Holds the name, aliases, the release date, the cover, and the review.
+**Game 游戏**: A library entry representing a video game at any progress state. Holds the name, aliases, the release date, the cover, and the review.
 _Avoid_: Title, record, entry
 
 **Alias 别名**: An alternate name for a Game, set on its detail page and used by search. A Game can have several (e.g. English and Chinese titles).
@@ -28,13 +28,13 @@ _Avoid_: System, console
 **Playtime 时长**: How long the user spent on one Completion, in hours with one decimal place.
 _Avoid_: Hours, time played
 
-**Dimension Scores 四维评分**: The four scores (1–10, slider with 0.1 steps) on a Completion for Story 剧情, Graphics 画面, Music 音乐, and Gameplay 玩法. Required on a Game's first Completion, optional on later ones.
+**Dimension Scores 维度评分**: Six optional scores (1–10, slider with 0.1 steps) on a Completion: Gameplay 玩法, Design 设计, Story 剧情, Art 美术, Music 音乐 and Performance 性能. At least one dimension is required on the first scored Completion; later Completions may omit all scores.
 _Avoid_: Ratings, stars
 
-**Record Average 平均总分**: The arithmetic mean of the four Dimension Scores of a single Completion, displayed rounded to the nearest 0.5.
+**Record Average 平均总分**: The arithmetic mean of the enabled Dimension Scores of one Completion, displayed to 0.1.
 _Avoid_: Score
 
-**Library Score 库显示分**: The score displayed for a Game in the library. It is the mean of the Record Averages of every scored Completion of that Game, displayed rounded to the nearest 0.5; blank if no Completion is scored.
+**Library Score 库显示分**: The score displayed for a Game in the library. It is the mean of the Record Averages of every scored Completion of that Game, displayed to 0.1; blank if no Completion is scored.
 _Avoid_: Total, grade
 
 **Cover 封面**: The game's cover image. Imported manually or fetched from the SteamGridDB API.
@@ -43,8 +43,17 @@ _Avoid_: Art, image, poster
 **Completion Notes 通关内容**: Free-text notes the user writes about one specific Completion.
 _Avoid_: Memo, journal, diary
 
-**Review 评价**: The user's long-form opinion of the Game itself, not of any single playthrough. Has a short **title** (required when the Game is first created; the one-line verdict shown on the Share Card) and a full **body** (always optional).
+**Review 评价**: The user's long-form opinion of the Game itself, not of any single playthrough. Has a short **title** (required when creating a completed or long-running Game; the one-line verdict shown on the Share Card) and a full **body** (always optional).
 _Avoid_: Comment, feedback, review text
 
 **Share Card 分享图**: An exported image at phone or desktop dimensions for posting to Weibo or Twitter. Selecting a single Game renders one card for that Game; selecting several renders one combined overview image of all of them. The card style follows the macOS system appearance (light/dark); the overview image's top title is user-customizable.
 _Avoid_: Export, screenshot, card
+
+
+## Data protection and development
+
+- macOS uses `~/Library/Application Support/GameLog/GameLog.store` with sibling `.GameLog_SUPPORT`; iOS uses its sandbox store. External image files are part of the database and must travel with it.
+- UI commits use `Persistence`; live writes and snapshot capture share `LibraryIOGate`. Autosave is disabled. Network requests and encoding a frozen copy run outside the write lease.
+- Import validates an immutable staged file before replacing anything, writes a recovery journal and snapshot, and checks the result. Startup recovers an interrupted import even when its partial library is nonempty; a failed recovery blocks editing until retry succeeds.
+- Account and artwork-service credentials stay in Keychain and are excluded from JSON backups. The default test runner replaces Security with an in-memory backend and isolates preferences and stores.
+- Run `python3 Scripts/verify.py --build` for the offline suites, localization and both Debug builds. Run `python3 Scripts/package_release.py` only after the matching local version commit and tag. It makes fresh Release builds, verifies both packages and never publishes.

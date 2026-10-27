@@ -6,7 +6,8 @@ import SwiftUI
 struct BannerSearchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguageCode) private var language
-    @AppStorage("steamGridDBKey") private var apiKey = ""
+    @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
+    private var apiKey: String { artworkCredentials.value }
 
     @State private var searchText = ""
     @State private var results: [SteamGridDBGameHit] = []
@@ -86,7 +87,7 @@ struct BannerSearchSheet: View {
                     onConfirm: { cropped in
                         pendingCrop = nil
                         if let data = cropped.pngData() {
-                            try? UserCustomization.saveBannerBackgroundPNG(data)
+                            do { try UserCustomization.saveBannerBackgroundPNG(data) } catch { AppErrors.shared.report(error) }
                         }
                         generation += 1
                         searchTask?.cancel()

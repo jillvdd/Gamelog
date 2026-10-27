@@ -690,3 +690,21 @@
 "share.stats.topScores" = "高得点ランキング";
 "share.stats.platinum" = "プラチナトロフィー";
 "share.stats.gamerscore" = "ゲーマースコア";
+
+"common.error" = "操作を完了できませんでした";
+
+"common.saveFailed" = "変更を保存できませんでした。空き容量を確認して再試行してください。編集中の内容はこの画面に保持されています。";
+
+"validation.numericInvalid" = "有効な0以上の数値を入力してください。";
+
+"links.keySaveFailed" = "APIキーをキーチェーンに保存できませんでした。再試行してください。既存の認証情報は保持されています。";
+
+"backup.recoveryFailed" = "前回の読み込みが中断され、復元が完了していません。空き容量を確認して再試行してください。読み込み前のバックアップは保持されています。";
+
+"backup.retryRecovery" = "復元を再試行";
+
+"backup.recovering" = "中断された読み込み前のデータを復元中…";
+
+"backup.importRolledBack" = "読み込みを完了できませんでした。読み込み前のデータに復元しました。再試行してください。";
+
+"backup.emptyRestoreOtherData" = "ライブラリは空ですが、ローカル自動バックアップにグループ、アカウント、または連携記録が保存されています。復元しますか？";

@@ -690,3 +690,21 @@
 "share.stats.topScores" = "Top Scores";
 "share.stats.platinum" = "Platinum Trophies";
 "share.stats.gamerscore" = "Gamerscore";
+
+"common.error" = "Couldn’t complete the action";
+
+"common.saveFailed" = "Changes couldn’t be saved. Check available storage and try again. Your draft remains in this editor.";
+
+"validation.numericInvalid" = "Enter a valid non-negative number.";
+
+"links.keySaveFailed" = "The API key couldn’t be saved to Keychain. Try again; existing credentials have been preserved.";
+
+"backup.recoveryFailed" = "The previous import was interrupted and recovery hasn’t completed. Check available storage and try again. The pre-import backup has been kept.";
+
+"backup.retryRecovery" = "Retry recovery";
+
+"backup.recovering" = "Restoring data from before the interrupted import…";
+
+"backup.importRolledBack" = "Import didn’t complete. Your previous data has been restored. Please try again.";
+
+"backup.emptyRestoreOtherData" = "Your library is empty, but the local auto-backup contains saved groups, accounts or source records. Restore from backup?";

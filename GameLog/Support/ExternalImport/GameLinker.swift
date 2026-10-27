@@ -43,6 +43,7 @@ enum GameLinker {
     struct Clue: Equatable {
         let titleId: String
         let conceptId: String?
+        var providerRaw: String? = nil
     }
 
     /// 匹配引擎看到的候选：把 SwiftData 对象压成值类型的快照。
@@ -69,7 +70,7 @@ enum GameLinker {
     ///   - candidates: 库里全部 Game 的快照，**顺序即调用方的 Game 数组顺序**（返回值是它的下标）。
     /// - Returns: `(候选下标, 依据)`；nil = 三条强键都没命中。
     static func match(_ dto: ExternalGameRecordDTO,
-                      among candidates: [LinkCandidate]) -> (index: Int, basis: Basis)? {
+                      among candidates: [LinkCandidate], provider: AccountProvider? = nil) -> (index: Int, basis: Basis)? {
         // ① titleId：同一个来源条目。命中多个也取第一个 —— 同一个 titleId 只可能属于一个 Game
         //    （它是记录的唯一键的一部分，两条同名记录不会存在）。
         //
@@ -78,7 +79,7 @@ enum GameLinker {
         //    不上任何线索（退化成名字启发式），又和库里 trim 过的那条记录撞不成同一个 key。
         if let titleId = normalizedKey(dto.titleId),
            let index = candidates.firstIndex(where: { candidate in
-               candidate.clues.contains { normalizedKey($0.titleId) == titleId }
+               candidate.clues.contains { normalizedKey($0.titleId) == titleId && (provider == nil || $0.providerRaw == nil || $0.providerRaw == provider?.rawValue) }
            }) {
             return (index, .titleId(titleId))
         }
@@ -87,7 +88,7 @@ enum GameLinker {
         //    与 ① 同口径：两边都归一化（trim）过再比，避免线索侧带尾空格时对不上。
         if let conceptId = normalizedKey(dto.conceptId),
            let index = candidates.firstIndex(where: { candidate in
-               candidate.clues.contains { normalizedKey($0.conceptId) == conceptId }
+               candidate.clues.contains { normalizedKey($0.conceptId) == conceptId && (provider == nil || $0.providerRaw == nil || $0.providerRaw == provider?.rawValue) }
            }) {
             return (index, .conceptId(conceptId))
         }

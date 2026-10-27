@@ -6,6 +6,8 @@ import SwiftData
 /// ⚠️ 本页同样**不展示任何凭证**。凭证坏了只用「需要重新登录」表达，
 /// 修法是重新绑定一次（`AddExternalAccountView`），不是让用户去看 token。
 struct ExternalAccountDetailView: View {
+    @State private var isSaving = false
+
     let account: LinkedAccount
 
     @Environment(\.modelContext) private var context
@@ -58,6 +60,8 @@ struct ExternalAccountDetailView: View {
                 content
             }
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     private var content: some View {
@@ -208,10 +212,14 @@ struct ExternalAccountDetailView: View {
         Binding(
             get: { account.titleLocale },
             set: { newValue in
-                account.titleLocale = newValue
-                try? context.save()
-                // 换了语言，上一次的回退提示就过期了（它是针对上一次那个取值的）。
-                account.localeFallbackFrom = nil
+                Persistence.perform {
+                    guard account.isLive else { return }
+                    account.titleLocale = newValue
+                    // 换了语言，上一次的回退提示就过期了（它是针对上一次那个取值的）。
+                    account.localeFallbackFrom = nil
+                    guard Persistence.commit(context) else { return }
+
+                }
             }
         )
     }
@@ -472,38 +480,52 @@ struct ExternalAccountDetailView: View {
     /// **先清空再重新同步**，而不是让程序去猜哪一份是脏的。有用户数据的条目一律保留
     /// （见 `ExternalAccountBinder.purgeImportedData`），回执里会说保留了几条。
     private func purge() {
-        errorKey = nil
-        do {
-            let report = try ExternalAccountBinder.purgeImportedData(account, in: context)
-            // 收尾三件事，一件都不能少（见 `purgeImportedData` 的说明）：
-            // 清解码缓存；广播整库替换，让导航栈/弹窗里那些指向已删条目的引用立刻作废
-            // （不广播的话，关掉设置回到库页就是一次 SwiftData fatal）；
-            // 库页的卡片自带 `isLive` 守卫，兜住 SwiftUI 已排队的那一帧旧数组渲染
-            //（判据是 `isLive` 不是 `isDeleted` —— 后者在 `save()` 之后会翻回 false）。
-            ImageDecodeCache.bump()
-            NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification,
-                                            object: nil)
-            purgeReceipt = L10n.tr("account.purge.done",
-                                   [report.deletedRecords, report.deletedGames, report.keptGames],
-                                   lang: language)
-            summary = nil
-        } catch {
-            errorKey = "account.syncError.unknown"
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            errorKey = nil
+            do {
+                let report = try ExternalAccountBinder.purgeImportedData(account, in: context)
+                // 收尾三件事，一件都不能少（见 `purgeImportedData` 的说明）：
+                // 清解码缓存；广播整库替换，让导航栈/弹窗里那些指向已删条目的引用立刻作废
+                // （不广播的话，关掉设置回到库页就是一次 SwiftData fatal）；
+                // 库页的卡片自带 `isLive` 守卫，兜住 SwiftUI 已排队的那一帧旧数组渲染
+                //（判据是 `isLive` 不是 `isDeleted` —— 后者在 `save()` 之后会翻回 false）。
+                ImageDecodeCache.bump()
+                NotificationCenter.default.post(
+                    name: UserCustomization.libraryReplacedNotification,
+                    object: nil)
+                purgeReceipt = L10n.tr(
+                    "account.purge.done",
+                    [report.deletedRecords, report.deletedGames, report.keptGames],
+                    lang: language)
+                summary = nil
+            } catch {
+                errorKey = "account.syncError.unknown"
+            }
+
         }
     }
 
     /// 解绑。**顺序与状态两条都不能省**（见 `ExternalAccountBinder.unbind`）：
     /// 先把本页切到「不再碰 account」的空态，再删（凭证 → 账号行），最后弹回列表。
     private func unbind() {
-        isUnbinding = true
-        do {
-            try ExternalAccountBinder.unbind(account, in: context)
-        } catch {
-            errorKey = "account.syncError.unknown"
-            isUnbinding = false
-            return
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            isUnbinding = true
+            do {
+                try ExternalAccountBinder.unbind(account, in: context)
+            } catch {
+                errorKey = "account.syncError.unknown"
+                isUnbinding = false
+                return
+            }
+            ImageDecodeCache.bump()
+            dismiss()
+
         }
-        ImageDecodeCache.bump()
-        dismiss()
     }
 }

@@ -15,7 +15,14 @@ import AppKit
 enum StoreLocation {
 
     static var appSupportDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--gamelog-test-root"), index + 1 < arguments.count {
+            return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        }
+        #endif
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
 
     /// 旧版全局默认库（macOS 迁移来源）。
@@ -52,7 +59,10 @@ enum StoreLocation {
             }
             return dedicated
         }
-        guard fm.fileExists(atPath: legacy.path) else { return dedicated }
+        guard fm.fileExists(atPath: legacy.path) else {
+            try? fm.createDirectory(at: dedicated.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return dedicated
+        }
 
         // 另一个实例还开着旧库：这一轮不搬（两个进程各写一份状态比空库更糟），
         // 用旧库启动，等旧实例退出后下次再迁。

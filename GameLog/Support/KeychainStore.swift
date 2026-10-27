@@ -70,7 +70,14 @@ enum KeychainError: LocalizedError {
 ///   （注：macOS 没有 iOS 意义上的整机 iCloud 备份，此项风险限于 iCloud 钥匙串同步。）
 enum KeychainStore {
     /// 统一 service（同一 app 内按用途隔离条目）。
-    static let service = "com.abcleg.GameLog.externalAccounts"
+    static var service: String {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--gamelog-test-root") {
+            return "com.abcleg.GameLog.externalAccounts.ui-verification"
+        }
+        #endif
+        return "com.abcleg.GameLog.externalAccounts"
+    }
 
     /// 基础 query。
     ///
@@ -148,38 +155,46 @@ enum KeychainStore {
         }
     }
 
-    /// 旧 (owner, kind) 散条目 → bundle，并逐条删除。返回 nil = 无任何旧条目。
-    /// 按 `ExternalCredentialKind` 全量逐个探测（该枚举本就定义于本文件）：macOS 传统文件
-    /// 钥匙串不支持 `kSecMatchLimitAll` 连数据枚举（实测返回不了条目），逐 kind 精确查询才可靠。
-    private static func migrateLegacy(owner: String) -> [String: String]? {
-        var bundle: [String: String] = [:]
+    /// A migration never destroys its source before its replacement is durable.
+    private static func loadBundle(owner: String) throws -> [String: String] {
+        if let bundle = try readBundle(owner: owner) { return bundle }
+        var legacy: [String: String] = [:]
         for kind in ExternalCredentialKind.allCases.map(\.rawValue) {
             var q = query(owner: owner, kind: kind)
             q[kSecReturnData as String] = true
             q[kSecMatchLimit as String] = kSecMatchLimitOne
             var item: CFTypeRef?
-            guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
-                  let data = item as? Data,
-                  let value = String(data: data, encoding: .utf8) else { continue }
-            bundle[kind] = value
-            // 直删旧散条目（不经 delete()——它走 bundle 路径，会递归回本函数）。
-            SecItemDelete(query(owner: owner, kind: kind) as CFDictionary)
+            let status = SecItemCopyMatching(q as CFDictionary, &item)
+            if status == errSecItemNotFound { continue }
+            guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
+            guard let data = item as? Data, let value = String(data: data, encoding: .utf8) else {
+                throw KeychainError.invalidPayload
+            }
+            legacy[kind] = value
         }
-        return bundle.isEmpty ? nil : bundle
+        guard !legacy.isEmpty else { return [:] }
+        try writeBundle(legacy, owner: owner)
+        guard try readBundle(owner: owner) == legacy else { throw KeychainError.invalidPayload }
+        for kind in legacy.keys { try checkedDelete(query(owner: owner, kind: kind)) }
+        return legacy
     }
 
-    /// bundle 读-改-写临界区（`change` 返回是否有实际变更；无变更不落盘）。
-    /// 清空全部 kind 时连条目一起删，不留空 JSON。
+    @discardableResult
+    private static func checkedDelete(_ query: [String: Any]) throws -> Bool {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw KeychainError.unexpectedStatus(status)
+        }
+        return status == errSecSuccess
+    }
+
     private static func mutateBundle(owner: String, _ change: (inout [String: String]) -> Bool) throws -> Bool {
         bundleLock.lock()
         defer { bundleLock.unlock() }
-        var bundle = try readBundle(owner: owner) ?? [:]
-        if bundle.isEmpty, let legacy = migrateLegacy(owner: owner) {
-            bundle = legacy
-        }
+        var bundle = try loadBundle(owner: owner)
         guard change(&bundle) else { return false }
         if bundle.isEmpty {
-            SecItemDelete(bundleQuery(owner: owner) as CFDictionary)
+            try checkedDelete(bundleQuery(owner: owner))
         } else {
             try writeBundle(bundle, owner: owner)
         }
@@ -199,12 +214,7 @@ enum KeychainStore {
     static func get(owner: String, kind: String) throws -> String? {
         bundleLock.lock()
         defer { bundleLock.unlock() }
-        if let bundle = try readBundle(owner: owner) { return bundle[kind] }
-        if let legacy = migrateLegacy(owner: owner) {
-            try writeBundle(legacy, owner: owner)
-            return legacy[kind]
-        }
-        return nil
+        return try loadBundle(owner: owner)[kind]
     }
 
     /// 是否存在（不解码内容，用于「凭证是否还在」的状态判定）。
@@ -233,23 +243,19 @@ enum KeychainStore {
             return true
         }
         if touched { return true }
-        let status = SecItemDelete(query(owner: owner, kind: kind) as CFDictionary)
-        return status == errSecSuccess
+        return try checkedDelete(query(owner: owner, kind: kind))
     }
 
     /// 删除某 owner 下的全部凭证 —— **解绑时必须调用**。
     /// bundle 化后是单条目整体删除；旧散条目一并探测清理，防迁移前解绑留孤儿。
     static func deleteAll(owner: String, kinds: [String]) throws {
-        _ = try mutateBundle(owner: owner) { bundle in
-            let had = !bundle.isEmpty
-            bundle.removeAll()
-            return had
-        }
-        for kind in kinds {
-            let status = SecItemDelete(query(owner: owner, kind: kind) as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw KeychainError.unexpectedStatus(status)
-            }
+        bundleLock.lock()
+        defer { bundleLock.unlock() }
+        // Do not migrate credentials merely to erase them. Every failure propagates
+        // so the caller keeps the account visible and can retry the erase.
+        try checkedDelete(bundleQuery(owner: owner))
+        for kind in Set(kinds).union(ExternalCredentialKind.allCases.map(\.rawValue)) {
+            try checkedDelete(query(owner: owner, kind: kind))
         }
     }
 }

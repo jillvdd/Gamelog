@@ -268,16 +268,21 @@ struct RootView: View {
             titleVisibility: .visible
         ) {
             Button(L10n.tr("common.delete", lang: language), role: .destructive) {
-                if let group = deleteGroup, group.isLive {
-                    if case .group(let selected) = selection, selected.persistentModelID == group.persistentModelID {
-                        selection = .all
+                let requestedGroup = deleteGroup
+                Persistence.perform {
+                    if let group = requestedGroup, group.isLive {
+                        if case .group(let selected) = selection, selected.persistentModelID == group.persistentModelID {
+                            selection = .all
+                        }
+                        if pickingGamesGroup?.persistentModelID == group.persistentModelID {
+                            pickingGamesGroup = nil
+                        }
+                        context.delete(group)
+                        guard Persistence.commit(context) else { return }
                     }
-                    if pickingGamesGroup?.persistentModelID == group.persistentModelID {
-                        pickingGamesGroup = nil
-                    }
-                    context.delete(group)
+                    deleteGroup = nil
+
                 }
-                deleteGroup = nil
             }
             Button(L10n.tr("common.cancel", lang: language), role: .cancel) {
                 deleteGroup = nil
@@ -343,9 +348,13 @@ struct RenameGroupSheet: View {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(L10n.tr("common.save", lang: language)) {
-                    group.name = trimmed
-                    dismiss()
-                }
+                    Persistence.perform {
+                        group.name = trimmed
+                        guard Persistence.commit(context) else { return }
+                        dismiss()
+
+                    }
+            }
                 .keyboardShortcut(.defaultAction)
                 .disabled(trimmed.isEmpty || isDuplicate)
             }

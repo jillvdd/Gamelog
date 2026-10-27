@@ -169,13 +169,20 @@ xcodebuild -project GameLog.xcodeproj -scheme GameLog-iOS -configuration Debug \
 
 ### Offline Regression Test Suites
 
-The project includes five offline self-tests under `Scripts/`:
+Recompile the current sources, use isolated stores/preferences and an in-memory credential backend, and build both Debug targets with:
 
-- `Scripts/ScoreMathSelftest/`: Scoring calculations, rounding, and library averages (16 tests).
-- `Scripts/DataSmokeTest/`: SwiftData models, cascades, account import, and backup serialization (753 tests).
-- `Scripts/KeychainSelftest/`: Keychain isolation and secure credential erasure (17 tests).
-- `Scripts/ShareRenderTest/`: ImageRenderer layout pipeline and card sizing (28 tests).
-- `Scripts/RichReviewTest/`: Bidirectional Markdown-to-RichText editor fidelity verification (15 tests).
+```bash
+python3 Scripts/verify.py --build
+```
+
+- `ScoreMathSelftest`: scoring calculations (16 assertions).
+- `DataSmokeTest`: SwiftData, cascades, account import and backup round trips (881).
+- `ShareRenderTest`: actual image rendering and share layouts (71).
+- `RichReviewTest`: Markdown and rich-text conversion (15).
+- `KeychainSelftest` / `KeychainFaultTest`: credential behavior and migration/deletion failure injection (17 / 15).
+- `SafetyRegression`: production backup/recovery orchestration, including process interruption, recovery retries, atomic commits, invalid inputs, concurrency and customization backups.
+
+Offline checks do not replace live-account or iPhone/iPad device testing. `python3 Scripts/package_release.py` creates fresh Release builds and verifies the DMG and IPA without publishing them.
 
 ---
 

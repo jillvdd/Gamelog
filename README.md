@@ -169,13 +169,20 @@ xcodebuild -project GameLog.xcodeproj -scheme GameLog-iOS -configuration Debug \
 
 ### 独立回归测试集
 
-本项目内置了 5 套完备的离线自动化测试套件（位于 `Scripts/`，无需网络直连）：
+统一入口会重新编译当前源码，隔离测试资料库和偏好，并使用内存凭证替身，不触碰真实钥匙串：
 
-- `Scripts/ScoreMathSelftest/`：评分算法、四舍五入与库均分运算自检（16 项）；
-- `Scripts/DataSmokeTest/`：数据持久层、模型级联关系、外部账号导入匹配与备份解析冒烟（753 项全自动化断言）；
-- `Scripts/KeychainSelftest/`：系统钥匙串安全隔离与解绑擦除自检（17 项）；
-- `Scripts/ShareRenderTest/`：图片渲染器 ImageRenderer 真实出图尺寸与要素池编排校验（28 项）；
-- `Scripts/RichReviewTest/`：Markdown 与富文本写字台双向互转保真度检验（15 项）。
+```bash
+python3 Scripts/verify.py --build
+```
+
+- `ScoreMathSelftest`：评分运算（16 项）。
+- `DataSmokeTest`：SwiftData、级联、账号导入与备份往返（881 项）。
+- `ShareRenderTest`：真实图片渲染与分享版式（71 项）。
+- `RichReviewTest`：Markdown 与富文本互转（15 项）。
+- `KeychainSelftest` / `KeychainFaultTest`：凭证行为与迁移、删除失败注入（17 / 15 项）。
+- `SafetyRegression`：实际应用备份/恢复编排，覆盖进程中断、恢复重试、原子提交、非法输入、并发隔离和个性化备份。
+
+这组离线验证不替代真实账号联网与 iPhone/iPad 真机性能验证。发布打包入口为 `python3 Scripts/package_release.py`，会重新构建双端 Release 并验证 DMG/IPA。
 
 ---
 

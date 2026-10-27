@@ -34,10 +34,11 @@ struct BackupDTO: Codable {
     var bannerBackgroundBase64: String?
 }
 
-struct GroupDTO: Codable {
+struct GroupDTO: Codable, Sendable {
     var name: String
     /// 分组评价。旧版备份缺字段 → nil，导入时保持现状。
     var review: String?
+    var createdAt: Date? = nil
 }
 
 /// 一个绑定账号的可恢复部分。
@@ -50,7 +51,7 @@ struct GroupDTO: Codable {
 ///   都是「上次同步的时刻」类快照值，恢复后必然失真；凭证是否可用改由首次同步时的
 ///   `AccountCredentialStore.refreshCredentialState` 实测判定。
 /// - `suppressedTitleIds` —— 已废弃字段（见 `LinkedAccount.suppressedTitleIds`）。
-struct LinkedAccountDTO: Codable {
+struct LinkedAccountDTO: Codable, Sendable {
     /// 本机稳定 UUID = Keychain 条目挂接键，**必须原样往返**，否则凭证失联。
     var localId: UUID
     var providerRaw: String
@@ -79,7 +80,7 @@ struct LinkedAccountDTO: Codable {
 ///   （由 `versionTypeRaw` 派生，同一事实不存两处）。
 /// - 时刻类快照抄（`firstSeenAt`/`lastSeenAt`/`presentInLastSync`）：它们是**来源侧事实**
 ///   （「这条还在不在来源响应里」），不是本机状态，恢复后仍然为真。
-struct ExternalRecordDTO: Codable {
+struct ExternalRecordDTO: Codable, Sendable {
     var providerRaw: String
     var externalAccountId: String
     var titleId: String
@@ -176,6 +177,7 @@ struct CopyDTO: Codable {
     var estValueEn: Double?
     var purchaseDate: Date?
     var notes: String?
+    var createdAt: Date? = nil
 }
 
 struct CompletionDTO: Codable {
@@ -191,6 +193,7 @@ struct CompletionDTO: Codable {
     var scoreArt: Double?
     var scoreMusic: Double?
     var scorePerformance: Double?
+    var createdAt: Date? = nil
 }
 
 // MARK: - 导出 / 导入
@@ -208,7 +211,7 @@ enum BackupManager {
         let dto = BackupDTO(
             version: 1,
             exportedAt: .now,
-            groups: groups.map { GroupDTO(name: $0.name, review: $0.review) },
+            groups: groups.map { GroupDTO(name: $0.name, review: $0.review, createdAt: $0.createdAt) },
             accounts: accounts.map { LinkedAccountDTO(from: $0) },
             games: games.map { GameDTO(from: $0) },
             records: records.map { ExternalRecordDTO(from: $0) },
@@ -254,7 +257,10 @@ enum BackupManager {
     static func decode(_ data: Data) throws -> BackupDTO {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(BackupDTO.self, from: data)
+        let dto = try decoder.decode(BackupDTO.self, from: data)
+        guard dto.version == 1 else { throw BackupValidation.fail("version") }
+        for game in dto.games { try BackupValidation.game(game) }
+        return dto
     }
 
     /// 按 DTO 重建全库：清空现有 + 逐游戏重建（不含定制回写/清缓存/广播——
@@ -283,11 +289,14 @@ enum BackupManager {
     /// （externalStorage 的图字节被上下文持有，不清会随库体积线性膨胀）。
     static func beginReplace(groups: [GroupDTO], into context: ModelContext,
                              batching: Bool) throws -> BackupApplySession {
+        BackupDirty.mark()
         // 再清空现有（删除游戏会级联删除通关记录与持有记录；以下重建均不抛错，不会中途失败）
-        if let existingGames = try? context.fetch(FetchDescriptor<Game>()) {
+        do {
+            let existingGames = try context.fetch(FetchDescriptor<Game>())
             existingGames.forEach { context.delete($0) }
         }
-        if let existingGroups = try? context.fetch(FetchDescriptor<GameGroup>()) {
+        do {
+            let existingGroups = try context.fetch(FetchDescriptor<GameGroup>())
             existingGroups.forEach { context.delete($0) }
         }
         return try BackupApplySession(context: context, groups: groups, batching: batching)
@@ -324,7 +333,7 @@ final class BackupApplySession {
             guard !groupName.isEmpty else { continue }
             // 重名只建第一个（手工编辑过的备份可能出现重复名，否则会产生重复的孤儿分组）。
             guard groupMap[groupName] == nil else { continue }
-            let group = GameGroup(name: groupName)
+            let group = GameGroup(name: groupName, createdAt: groupDTO.createdAt ?? .now)
             // 旧版备份缺 review → 保持现状（默认空串）
             if let review = groupDTO.review {
                 group.review = review
@@ -346,7 +355,8 @@ final class BackupApplySession {
     /// （见 `ExternalAccountBinder.unbind`）。整库替换保留 `localId`，凭证原地续用。
     func applyAccounts(_ dtos: [LinkedAccountDTO]?) throws {
         guard let dtos else { return }
-        if let existing = try? context.fetch(FetchDescriptor<LinkedAccount>()) {
+        do {
+            let existing = try context.fetch(FetchDescriptor<LinkedAccount>())
             existing.forEach { context.delete($0) }
         }
         var seenLocalIds: Set<UUID> = []
@@ -441,7 +451,8 @@ final class BackupApplySession {
                 scoreStory: completionDTO.scoreStory,
                 scoreArt: completionDTO.scoreArt,
                 scoreMusic: completionDTO.scoreMusic,
-                scorePerformance: completionDTO.scorePerformance
+                scorePerformance: completionDTO.scorePerformance,
+                createdAt: completionDTO.createdAt ?? .now
             )
             completion.game = game
             context.insert(completion)
@@ -453,7 +464,8 @@ final class BackupApplySession {
                 let copy = PhysicalCopy(
                     version: copyDTO.version,
                     count: max(1, copyDTO.count),
-                    images: copyDTO.images.prefix(6).compactMap { Data(base64Encoded: $0) }
+                    images: copyDTO.images.prefix(6).compactMap { Data(base64Encoded: $0) },
+                    createdAt: copyDTO.createdAt ?? .now
                 )
                 copy.media = CopyMedia.migrate(copyDTO.mediaRaw ?? "")
                 copy.regional = CopyRegional.migrate(copyDTO.regionalRaw ?? "")
@@ -500,10 +512,11 @@ final class BackupApplySession {
     ///   的唯一键（见 `ExternalGameRecord` 头注）。
     func applyRecords(_ dtos: [ExternalRecordDTO]?) throws {
         guard let dtos else { return }
-        if let existing = try? context.fetch(FetchDescriptor<ExternalGameRecord>()) {
+        do {
+            let existing = try context.fetch(FetchDescriptor<ExternalGameRecord>())
             existing.forEach { context.delete($0) }
         }
-        let accounts = (try? context.fetch(FetchDescriptor<LinkedAccount>())) ?? []
+        let accounts = try context.fetch(FetchDescriptor<LinkedAccount>())
         var accountMap: [String: LinkedAccount] = [:]
         for account in accounts {
             accountMap["\(account.providerRaw)|\(account.externalAccountId)"] = account

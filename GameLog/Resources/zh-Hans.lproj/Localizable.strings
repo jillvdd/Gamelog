@@ -691,3 +691,21 @@
 "share.stats.topScores" = "高分榜";
 "share.stats.platinum" = "白金奖杯";
 "share.stats.gamerscore" = "微软点数";
+
+"common.error" = "操作未完成";
+
+"common.saveFailed" = "未能保存更改。请检查可用存储空间后重试，编辑内容仍保留在当前页面。";
+
+"validation.numericInvalid" = "请输入有效的非负数值。";
+
+"links.keySaveFailed" = "未能将 API Key 保存到钥匙串。请重试；原有凭证已保留。";
+
+"backup.recoveryFailed" = "上次导入未能完成，恢复尚未成功。请检查可用存储空间，然后重试。恢复前备份已保留。";
+
+"backup.retryRecovery" = "重试恢复";
+
+"backup.recovering" = "正在恢复上次导入前的数据…";
+
+"backup.importRolledBack" = "导入未完成。已恢复导入前的数据，请重试。";
+
+"backup.emptyRestoreOtherData" = "资料库为空，但本地自动备份中仍有分组、账号或来源记录。是否从备份恢复？";

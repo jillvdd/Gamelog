@@ -26,7 +26,8 @@ import UniformTypeIdentifiers
 struct LinkSettingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
-    @AppStorage("steamGridDBKey") private var steamGridDBKey = ""
+    @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
+    private var steamGridDBKey: String { artworkCredentials.value }
     @AppStorage(UserCustomization.autoBackupKey) private var autoBackup = true
     /// iOS 的页标题按「隐藏上方毛玻璃」惯例可置空（同 `StatsView`）；macOS 不用它，
     /// 标题由 `Window` 场景给（见下）。
@@ -108,6 +109,7 @@ struct LinkSettingsView: View {
         // 留在设置页就会静默失效（那一页已经不认识这个 key 了）。
         .onAppear { validateKey() }
         .onChange(of: steamGridDBKey) { _, _ in validateKey() }
+        .onChange(of: autoBackup) { _, enabled in if enabled { AutoBackup.shared.scheduleWrite() } }
         .onDisappear { keyValidationTask?.cancel() }
         .confirmationDialog(
             L10n.tr("common.confirm", lang: language),
@@ -137,9 +139,9 @@ struct LinkSettingsView: View {
             HStack(spacing: 8) {
                 Group {
                     if showKey {
-                        TextField(L10n.tr("links.steamGridDBKey", lang: language), text: $steamGridDBKey)
+                        TextField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
                     } else {
-                        SecureField(L10n.tr("links.steamGridDBKey", lang: language), text: $steamGridDBKey)
+                        SecureField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
                     }
                 }
                 .textFieldStyle(.roundedBorder)
@@ -391,17 +393,7 @@ struct LinkSettingsView: View {
     /// 旧 BackupManager.encode 在主线程序列化整库，GB 级库必卡死（2026-09-23 替换）。
     /// `atomic`=false 供 NSSavePanel 目标直写：powerbox 只授权选定文件本身，同目录临时件会被拒。
     private func streamExportBackup(to url: URL, atomic: Bool = true) async throws {
-        let writer = BackupWriter(modelContainer: context.container)
-        try await writer.writeStreamingBackup(
-            to: url,
-            username: UserDefaults.standard.string(forKey: UserCustomization.usernameKey),
-            avatarPNG: UserCustomization.avatarImageData(),
-            iconPNG: UserCustomization.iconImageData(),
-            bannerTitle: UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey),
-            bannerSubtitle: UserDefaults.standard.string(forKey: UserCustomization.bannerSubtitleKey),
-            bannerBackgroundPNG: UserCustomization.bannerBackgroundImageData(),
-            atomic: atomic
-        )
+        _ = try await BackupService.write(to: url, context: context)
     }
 
     /// 起后台导出任务：期间按钮禁用 + 「正在导出」状态，完成/失败回填文案。
@@ -439,7 +431,7 @@ struct LinkSettingsView: View {
     /// macOS 分享备份：后台流式导出临时文件 → 完成后从按钮位置弹系统分享面板（含 AirDrop）。
     private func shareBackup() {
         guard !isExporting else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(backupFileName())
+        let url = AppTemporaryFiles.directory.appendingPathComponent(backupFileName())
         startStreamingExport(to: url) {
             self.statusMessage = nil
             self.backupShareURL = url
@@ -453,7 +445,7 @@ struct LinkSettingsView: View {
     /// 不走 SwiftUI sheet：挂 Form 行按钮上的 sheet 首次弹窗会呈现为空白、静默失败（先弹别的窗可「预热」）。
     private func prepareBackupShare() {
         guard !isExporting else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(backupFileName())
+        let url = AppTemporaryFiles.directory.appendingPathComponent(backupFileName())
         let language = language
         startStreamingExport(to: url) {
             if !presentShareSheet(url: url) {

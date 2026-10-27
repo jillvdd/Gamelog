@@ -16,6 +16,8 @@ import SwiftData
 /// 绑定结果也不会被下一次同步改写。所以候选列表**可以用弱键**（模糊匹配）——
 /// 它只产出一个列表，挑错也不改任何数据。
 struct ExternalRecordLinkSheet: View {
+    @State private var isSaving = false
+
     let record: ExternalGameRecord
 
     @Environment(\.modelContext) private var context
@@ -35,11 +37,15 @@ struct ExternalRecordLinkSheet: View {
         // 纵深守卫：这条记录可能已被同步清理 / 「清空该账号导入数据」删掉，
         // 而本 sheet 的持有者在反查失败时才会换成空视图 —— 这里再挡一道，
         // 免得 header 段一读 `record.titleName` 就是 SwiftData fatal。
-        if record.isLive {
-            content
-        } else {
-            Color.clear.onAppear { dismiss() }
+        Group {
+            if record.isLive {
+                content
+            } else {
+                Color.clear.onAppear { dismiss() }
+            }
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     private var content: some View {
@@ -68,6 +74,7 @@ struct ExternalRecordLinkSheet: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
             }
         }
         .sheet(isPresented: $showingMerge) {
@@ -279,25 +286,37 @@ struct ExternalRecordLinkSheet: View {
     /// 旧条目若是导入自动建的就永远留成一个空壳（用户报的「合并了但库里还是两条」）。
     /// 清掉了就按整库替换那一套收尾 —— 用户可能正停在那个空壳的详情页上。
     private func bind(to game: Game) {
-        let previous = record.liveGame
-        GameMerger.bind(record, to: game)
-        try? context.save()
-        pruneIfOrphaned(previous)
-        ImageDecodeCache.bump()
-        dismiss()
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            let previous = record.liveGame
+            GameMerger.bind(record, to: game)
+            guard Persistence.commit(context) else { return }
+            pruneIfOrphaned(previous)
+            ImageDecodeCache.bump()
+            dismiss()
+
+        }
     }
 
     private func unbind() {
-        let previous = record.liveGame
-        GameMerger.unbind(record)
-        try? context.save()
-        // 解绑同样会让旧条目失去最后一个指向它的记录。**不置 `isIgnored`**（那是另一个动作），
-        // 所以下次同步若又匹配上，会被重新自动关联 —— 但那时自动匹配会**复用它**吗？
-        // 不会：条目已经删了，同步会重新建一个。删掉一个「自动建、0 记录、0 用户数据」的
-        // 空壳不损失任何东西，这正是本动作的边界。**用户自己建的条目一律不删**（硬门）。
-        pruneIfOrphaned(previous)
-        ImageDecodeCache.bump()
-        dismiss()
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            let previous = record.liveGame
+            GameMerger.unbind(record)
+            guard Persistence.commit(context) else { return }
+            // 解绑同样会让旧条目失去最后一个指向它的记录。**不置 `isIgnored`**（那是另一个动作），
+            // 所以下次同步若又匹配上，会被重新自动关联 —— 但那时自动匹配会**复用它**吗？
+            // 不会：条目已经删了，同步会重新建一个。删掉一个「自动建、0 记录、0 用户数据」的
+            // 空壳不损失任何东西，这正是本动作的边界。**用户自己建的条目一律不删**（硬门）。
+            pruneIfOrphaned(previous)
+            ImageDecodeCache.bump()
+            dismiss()
+
+        }
     }
 
     /// 旧条目若已成空壳就删掉，并在真删到时广播整库替换。
@@ -307,14 +326,22 @@ struct ExternalRecordLinkSheet: View {
     /// SwiftData fatal（§54.14）。
     private func pruneIfOrphaned(_ previous: Game?) {
         guard let previous else { return }
-        guard (try? ExternalAccountBinder.pruneIfOrphaned(previous, in: context)) == true else { return }
+        do {
+            guard try ExternalAccountBinder.pruneIfOrphaned(previous, in: context) else { return }
+        } catch { AppErrors.shared.report(error); return }
         NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification,
                                         object: nil)
     }
 
     /// 忽略 / 恢复。**不 dismiss**：面板留着，用户能立刻看到按钮翻转并再次点击撤回。
     private func setIgnored(_ ignored: Bool) {
-        GameMerger.setIgnored(ignored, on: record)
-        try? context.save()
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            GameMerger.setIgnored(ignored, on: record)
+            guard Persistence.commit(context) else { return }
+
+        }
     }
 }

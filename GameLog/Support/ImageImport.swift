@@ -11,6 +11,7 @@ import AppKit
 /// 深化前：ImageSourcePicker/MacPhotoLibraryPicker 只管「弹出选择器」，调用点各自
 /// 手接 panel 配置（allowedContentTypes 已实际漂移：编辑页 [.image] vs 设置页四类型）、
 /// 处理、缓存失效。深化后：类型配置、平台分派在此一处，调用点给 sink 不给管线。
+@MainActor
 enum ImageImport {
 
     /// 统一导入类型：全部系统可解码图像。设置页头像/图标历史上是 [.png,.jpeg,.tiff,.heic]，
@@ -83,18 +84,19 @@ enum ImageImport {
     /// 追加管线尾段：截上限 → 写模型 → 清解码缓存 → save。
     private static func appendProcessed(_ datas: [Data], keepOriginal: Bool, into copy: PhysicalCopy,
                                         context: ModelContext) -> Bool {
-        var images = copy.images
-        for data in datas {
-            guard images.count < 6 else { break }
-            // 逐字节相同的照片不重复入库：持有页 `ForEach(copy.images, id: \.self)` 见到重复
-            // ID 会直接崩（不变式在 `PhysicalCopy.deduplicated`，两条写入路径都要守）。
-            if images.contains(data) { continue }
-            images.append(data)
+        guard !datas.isEmpty else { return false }
+        Persistence.perform {
+            guard copy.isLive else { return }
+            var images = copy.images
+            for data in datas {
+                guard images.count < 6 else { break }
+                if !images.contains(data) { images.append(data) }
+            }
+            guard images.count != copy.images.count else { return }
+            copy.images = images
+            ImageDecodeCache.bump()
+            _ = Persistence.commit(context)
         }
-        guard images.count != copy.images.count else { return false }
-        copy.images = images
-        ImageDecodeCache.bump()
-        try? context.save()
         return true
     }
 }

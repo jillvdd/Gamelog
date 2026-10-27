@@ -58,9 +58,9 @@ enum GameMerger {
     ///
     /// - Returns: 被标记的记录数（给调用方做回执/断言用）。
     @discardableResult
-    static func ignoreRecords(linkedTo game: Game, in context: ModelContext) -> Int {
+    static func ignoreRecords(linkedTo game: Game, in context: ModelContext) throws -> Int {
         let targetID = game.persistentModelID
-        guard let records = try? context.fetch(FetchDescriptor<ExternalGameRecord>()) else { return 0 }
+        let records = try context.fetch(FetchDescriptor<ExternalGameRecord>())
         var marked = 0
         for record in records
         where record.game?.persistentModelID == targetID && !record.isIgnored {

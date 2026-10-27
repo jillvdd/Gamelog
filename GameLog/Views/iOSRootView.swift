@@ -311,12 +311,16 @@ struct iOSGroupManagerSheet: View {
                     title: L10n.tr("common.delete", lang: language),
                     isDestructive: true
                 ) {
-                    if let group = deleting, group.isLive {
-                        context.delete(group)
-                        try? context.save()
-                    }
-                    deleting = nil
-                }
+                let requestedGroup = deleting
+                        Persistence.perform {
+                            if let group = requestedGroup, group.isLive {
+                                context.delete(group)
+                                guard Persistence.commit(context) else { return }
+                            }
+                            deleting = nil
+
+                        }
+            }
             ]
         )
     }

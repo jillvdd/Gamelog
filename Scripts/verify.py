@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Compile current sources, run isolated regressions, optionally build both apps.
+
+Usage: python3 Scripts/verify.py --build
+       python3 Scripts/verify.py --suite safety --output /tmp/gamelog-check
+Keychain tests use an in-memory Security replacement, never the login keychain.
+"""
+import argparse
+import collections
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataSmokeTest",
+          "share": "ShareRenderTest", "keychain": "KeychainSelftest",
+          "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", action="append", choices=SUITES)
+    parser.add_argument("--build", action="store_true")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    out = (args.output or Path(tempfile.mkdtemp(prefix="GameLog-verify-"))).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    home = out / "isolated-home"
+    home.mkdir(exist_ok=True)
+    developer = os.environ.get("DEVELOPER_DIR")
+    if not developer:
+        beta = Path.home() / "Downloads/Xcode-beta.app/Contents/Developer"
+        developer = str(beta) if beta.exists() else subprocess.check_output(["xcode-select", "-p"], text=True).strip()
+    developer = Path(developer)
+    swift = developer / "Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+    sdk = developer / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+    plugins = developer / "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins"
+    env = dict(os.environ, DEVELOPER_DIR=str(developer), CFFIXED_USER_HOME=str(home), GAMELOG_TEST_MODE="1")
+    results = {}
+
+    def run(label, command, timeout=600):
+        log = out / (label + ".log")
+        with log.open("wb") as stream:
+            process = subprocess.run(command, cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=timeout)
+        text = log.read_text(errors="replace")
+        if process.returncode:
+            print(text[-6000:], flush=True)
+            raise RuntimeError(f"{label}: exit {process.returncode}; {log}")
+        return text
+
+    for key in args.suite or SUITES:
+        suite = SUITES[key]
+        entry = ROOT / "Scripts" / suite / "main.swift"
+        if key == "score":
+            sources = [ROOT / "GameLog/Support/ScoreMath.swift", entry]
+        elif key in ("keychain", "keychain-faults"):
+            sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
+        elif key == "safety":
+            sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift"] + sorted(p for p in (ROOT / "GameLog").rglob("*.swift") if p.name != "GameLogApp.swift")
+        else:
+            content = entry.read_text()
+            header = content[:re.search(r"^import ", content, re.M).start()]
+            sources = [ROOT / path for path in dict.fromkeys(re.findall(r"(?:Scripts|GameLog)/[\w/+.-]+\.swift", header))]
+            extra = ["BackupDirty", "StoreLocation"]
+            if key == "data":
+                extra += ["AtomicFile", "NumericInput", "BackupValidation", "LibraryIOGate"]
+            sources += [ROOT / f"GameLog/Support/{name}.swift" for name in extra]
+        binary = out / suite
+        command = [str(swift), "-sdk", str(sdk), "-plugin-path", str(plugins),
+                   "-module-cache-path", str(out / "module-cache"), "-o", str(binary)]
+        run(suite + "-compile", command + list(map(str, dict.fromkeys(sources))))
+        suite_home = Path(tempfile.mkdtemp(prefix=suite + "-", dir=home))
+        env["CFFIXED_USER_HOME"] = str(suite_home)
+        text = run(suite + "-run", [str(binary)], timeout=600)
+        passed = len(re.findall(r"^PASS", text, re.M))
+        failed = len(re.findall(r"^FAIL", text, re.M))
+        if failed:
+            raise RuntimeError(f"{suite}: {failed} failed assertions")
+        results[suite] = {"exitCode": 0, "passed": passed, "failed": failed}
+        print(f"{suite}: {passed} PASS / {failed} FAIL", flush=True)
+
+    resources = {}
+    for language in ("zh-Hans", "en", "ja"):
+        path = ROOT / f"GameLog/Resources/{language}.lproj/Localizable.strings"
+        pairs = re.findall(r'^\s*"([^"\n]+)"\s*=\s*"((?:[^"\\]|\\.)*)";', path.read_text(), re.M)
+        if len(pairs) != len(dict(pairs)):
+            raise RuntimeError(f"duplicate localization keys: {language}")
+        resources[language] = dict(pairs)
+        run("strings-" + language, ["plutil", "-lint", str(path)])
+    keys = set(resources["en"])
+    for language, values in resources.items():
+        if set(values) != keys:
+            raise RuntimeError(f"localization key mismatch: {language}")
+    for path in (ROOT / "GameLog").rglob("*.swift"):
+        for key in re.findall(r'(?:L10n\.tr|LText)\(\s*"([^"\n]+)"', path.read_text()):
+            if "\\(" not in key and key not in keys:
+                raise RuntimeError(f"missing localization key {key}: {path}")
+    fmt = re.compile(r"%(?!%)(?:\d+\$)?[-+0# ]*\d*(?:\.\d+)?(?:ll|l|hh|h|z|t|j)?[@diuoxXfFeEgGcCsSpaA]")
+    for key in keys:
+        placeholders = [collections.Counter(re.sub(r"%\d+\$", "%", value) for value in fmt.findall(resources[l][key]))
+                        for l in resources]
+        if any(value != placeholders[0] for value in placeholders):
+            raise RuntimeError(f"format placeholder mismatch: {key}")
+    results["localization"] = {"keysPerLanguage": len(keys), "missing": 0}
+    if args.build:
+        for name, scheme, destination in [("mac", "GameLog", "platform=macOS"),
+                                          ("ios", "GameLog-iOS", "generic/platform=iOS Simulator")]:
+            run("build-" + name, ["xcodebuild", "-project", "GameLog.xcodeproj", "-scheme", scheme,
+                "-configuration", "Debug", "-destination", destination,
+                "-derivedDataPath", str(out / ("build-" + name)), "CODE_SIGNING_ALLOWED=NO", "build"])
+            results["build-" + name] = "succeeded"
+            print(f"{name}: BUILD SUCCEEDED", flush=True)
+    (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n")
+    print(f"Verified results: {out / 'results.json'}", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)

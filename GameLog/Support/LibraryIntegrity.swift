@@ -20,7 +20,9 @@ enum LibraryIntegrity {
         do {
             let games = try context.fetchCount(FetchDescriptor<Game>())
             let groups = try context.fetchCount(FetchDescriptor<GameGroup>())
-            return games == 0 && groups == 0
+            let accounts = try context.fetchCount(FetchDescriptor<LinkedAccount>())
+            let records = try context.fetchCount(FetchDescriptor<ExternalGameRecord>())
+            return games == 0 && groups == 0 && accounts == 0 && records == 0
                 ? .empty
                 : .nonEmpty(gameCount: games, groupCount: groups)
         } catch {

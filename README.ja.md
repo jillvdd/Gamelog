@@ -169,13 +169,20 @@ xcodebuild -project GameLog.xcodeproj -scheme GameLog-iOS -configuration Debug \
 
 ### オフライン回帰テスト
 
-`Scripts/` 配下にオフラインで実行可能な独立テストスイートが用意されています：
+現在のソースを再コンパイルし、テスト用のデータと設定を隔離して、両ターゲットの Debug ビルドを確認します。認証情報にはメモリ上の代替実装を使い、実際の Keychain にはアクセスしません。
 
-- `Scripts/ScoreMathSelftest/`：スコア算出、端数処理、ライブラリ平均の検証（16 テスト）。
-- `Scripts/DataSmokeTest/`：SwiftData モデル、リレーション、外部連携取り込み、バックアップ整合性の検証（753 テスト）。
-- `Scripts/KeychainSelftest/`：Keychain の安全性と連携解除時の完全消去の検証（17 テスト）。
-- `Scripts/ShareRenderTest/`：ImageRenderer による画像生成サイズとレイアウト検証（28 テスト）。
-- `Scripts/RichReviewTest/`：Markdown とリッチテキストエディタ間の双方向変換検証（15 テスト）。
+```bash
+python3 Scripts/verify.py --build
+```
+
+- `ScoreMathSelftest`：スコア計算（16 件）。
+- `DataSmokeTest`：SwiftData、カスケード、アカウント取り込みとバックアップ往復（881 件）。
+- `ShareRenderTest`：実際の画像生成と共有レイアウト（71 件）。
+- `RichReviewTest`：Markdown とリッチテキストの相互変換（15 件）。
+- `KeychainSelftest` / `KeychainFaultTest`：認証情報の動作と、移行・削除失敗の注入（17 / 15 件）。
+- `SafetyRegression`：実装本体のバックアップ・復元処理。プロセス中断、復元の再試行、原子的保存、不正入力、並行処理、カスタマイズのバックアップを確認します。
+
+オフライン検証は実アカウントの通信や iPhone/iPad 実機検証の代わりにはなりません。`python3 Scripts/package_release.py` は両端の Release を新規ビルドし、DMG/IPA を検証します。公開処理は行いません。
 
 ---
 

@@ -814,10 +814,14 @@ struct GameDetailView: View {
     /// ⚠️ 判据是 `isLive`（`modelContext != nil`），**不是 `isDeleted`** —— 后者在
     /// `save()` 之后会翻回 false，恰好守不住「删除已落盘」这一刻（见 `Game.isLive`）。
     private func persistStatusIfChanged() {
-        guard game.isLive else { return }
-        guard detailStatus != game.statusValue else { return }
-        game.statusValue = detailStatus
-        try? context.save()
+        let requestedStatus = detailStatus
+        Persistence.perform {
+            guard game.isLive else { return }
+            guard requestedStatus != game.statusValue else { return }
+            game.statusValue = requestedStatus
+            guard Persistence.commit(context) else { return }
+
+        }
     }
 
     /// 构造时即把状态滑块初始值设为游戏当前状态，避免首帧先用默认值画「已通关」再弹簧滑过去。
@@ -1080,12 +1084,16 @@ struct GameDetailView: View {
                     title: L10n.tr("common.delete", lang: language),
                     isDestructive: true
                 ) {
-                    // 纵深守卫：这条记录可能在确认框弹出后被别处删掉（见 `Completion.isLive`）。
-                    if let completion = pendingDeleteCompletion, completion.isLive {
-                        context.delete(completion)
-                        try? context.save()
-                    }
-                }
+                let requestedCompletion = pendingDeleteCompletion
+                        Persistence.perform {
+                            // 纵深守卫：这条记录可能在确认框弹出后被别处删掉（见 `Completion.isLive`）。
+                            if let completion = requestedCompletion, completion.isLive {
+                                context.delete(completion)
+                                guard Persistence.commit(context) else { return }
+                            }
+
+                        }
+            }
             ]
         )
         .platformConfirmDialog(
@@ -1098,17 +1106,22 @@ struct GameDetailView: View {
                     title: L10n.tr("common.delete", lang: language),
                     isDestructive: true
                 ) {
-                    // 先给这条游戏名下的外部记录打上「别再导入」的标记**再删** ——
-                    // 否则下次同步会把它原样建回来，而用户完全不知道发生了什么
-                    // （见 `GameMerger.ignoreRecords`）。
-                    GameMerger.ignoreRecords(linkedTo: game, in: context)
-                    context.delete(game)
-                    try? context.save()
-                    // 缓存 key = persistentModelID+字段，pk 删除后可能被新插入行重用——
-                    // 不清缓存旧图会贴到新游戏上（2026-09-05 审计）。
-                    ImageDecodeCache.bump()
-                    dismiss()
-                }
+                        Persistence.perform {
+                            // 先给这条游戏名下的外部记录打上「别再导入」的标记**再删** ——
+                            // 否则下次同步会把它原样建回来，而用户完全不知道发生了什么
+                            // （见 `GameMerger.ignoreRecords`）。
+                            do { try GameMerger.ignoreRecords(linkedTo: game, in: context) } catch {
+                                AppErrors.shared.report(error); return
+                            }
+                            context.delete(game)
+                            guard Persistence.commit(context) else { return }
+                            // 缓存 key = persistentModelID+字段，pk 删除后可能被新插入行重用——
+                            // 不清缓存旧图会贴到新游戏上（2026-09-05 审计）。
+                            ImageDecodeCache.bump()
+                            dismiss()
+
+                        }
+            }
             ]
         )
         } // else（isLive 纵深守卫）：替换后残留渲染走空分支
@@ -1162,8 +1175,11 @@ struct GameDetailView: View {
     /// 「我的最爱」爱心开关：标记/取消收藏（库卡片角标、轮播第 2 页、虚拟分组同步）。
     private var toolFavoriteButton: some View {
         Button {
-            game.isFavorite.toggle()
-            try? context.save()
+            Persistence.perform {
+                guard game.isLive else { return }
+                game.isFavorite.toggle()
+                _ = Persistence.commit(context)
+            }
         } label: {
             Label(L10n.tr("game.favorites", lang: language),
                   systemImage: game.isFavorite ? "heart.fill" : "heart")

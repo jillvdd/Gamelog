@@ -85,7 +85,13 @@ actor ImportCoordinator {
                        autoCreateGames: Bool = true,
                        artworkFetcher: ArtworkFetcher? = nil,
                        forceArtworkRefresh: Bool = false,
-                       now: Date = .now) async throws -> ImportSummary {
+                       now: Date = .now, expectedGeneration: Int? = nil) async throws -> ImportSummary {
+        let generation = expectedGeneration ?? LibraryIOGate.shared.generation
+        await LibraryIOGate.shared.acquire()
+        var holdsGate = true
+        defer { if holdsGate { LibraryIOGate.shared.release() } }
+        try Task.checkCancellation()
+        guard generation == LibraryIOGate.shared.generation else { throw CancellationError() }
         let account = try linkedAccount(localId: localId)
         var summary = ImportSummary()
 
@@ -124,7 +130,7 @@ actor ImportCoordinator {
         for record in allRecords {
             guard let game = record.game else { continue }
             cluesByGame[game.persistentModelID, default: []].append(
-                GameLinker.Clue(titleId: record.titleId, conceptId: record.conceptId))
+                GameLinker.Clue(titleId: record.titleId, conceptId: record.conceptId, providerRaw: record.providerRaw))
         }
 
         // 「这个 Game 现在还挂着哪几个平台」—— 只服务下面那个**解绑后的平台校正**（见 `detach`）。
@@ -224,7 +230,7 @@ actor ImportCoordinator {
                 summary.ignored += 1
             } else if dto.versionType == .demo || dto.versionType == .trial {
                 // ③ 体验版/试玩版：独立建库并标记为 .demo（不自动合并入未标记的正规完整游戏）。
-                if let (index, _) = GameLinker.match(dto, among: candidates),
+                if let (index, _) = Self.compatibleMatch(dto, candidates: candidates, games: candidateGames, provider: provider),
                    candidateGames[index].version == .demo {
                     let game = candidateGames[index]
                     Self.link(record, to: game, titleId: titleId, conceptId: dto.conceptId,
@@ -236,13 +242,13 @@ actor ImportCoordinator {
                     modelContext.insert(game)
                     candidateGames.append(game)
                     candidates.append(GameLinker.LinkCandidate(names: Self.matchNames(of: game),
-                                                               clues: [GameLinker.Clue(titleId: titleId, conceptId: dto.conceptId)]))
+                                                               clues: [GameLinker.Clue(titleId: titleId, conceptId: dto.conceptId, providerRaw: provider.rawValue)]))
                     Self.link(record, to: game, titleId: titleId, conceptId: dto.conceptId,
                               candidates: &candidates, index: candidates.count - 1)
                     summary.createdGames += 1
                     artworkTargets.append((game, dto.imageURLString, sourceTitleChanged))
                 }
-            } else if let (index, _) = GameLinker.match(dto, among: candidates) {
+            } else if let (index, _) = Self.compatibleMatch(dto, candidates: candidates, games: candidateGames, provider: provider) {
                 // ④ 强键命中现有 Game。
                 let game = candidateGames[index]
                 Self.link(record, to: game, titleId: titleId, conceptId: dto.conceptId,
@@ -287,14 +293,29 @@ actor ImportCoordinator {
         //
         // 现在去重键在第一段落盘，任何后来的导入都能看见它；封面下载是纯附加的打磨，
         // 失败也不影响数据的正确性（第二次 save 只是把图写下去）。
+        BackupDirty.mark()
         try modelContext.save()
 
         if let artworkFetcher {
-            await fetchArtwork(into: artworkTargets, using: artworkFetcher,
-                               forceRefresh: forceArtworkRefresh, summary: &summary)
-            try modelContext.save()
+            let stableTargets = artworkTargets.compactMap { target -> ArtworkTarget? in
+                guard let id = target.game.localId else { return nil }
+                return ArtworkTarget(id: id, urlString: target.urlString, sourceChanged: target.sourceChanged)
+            }
+            LibraryIOGate.shared.release()
+            holdsGate = false
+            await fetchArtwork(into: stableTargets, using: artworkFetcher,
+                               forceRefresh: forceArtworkRefresh, generation: generation, summary: &summary)
         }
         return summary
+    }
+
+    private static func compatibleMatch(_ dto: ExternalGameRecordDTO,
+                                        candidates: [GameLinker.LinkCandidate], games: [Game],
+                                        provider: AccountProvider) -> (index: Int, basis: GameLinker.Basis)? {
+        let demo = dto.versionType == .demo || dto.versionType == .trial
+        let indices = games.indices.filter { (games[$0].version == .demo) == demo }
+        guard let match = GameLinker.match(dto, among: indices.map { candidates[$0] }, provider: provider) else { return nil }
+        return (indices[match.index], match.basis)
     }
 
     // MARK: - 封面
@@ -333,72 +354,61 @@ actor ImportCoordinator {
     ///   判据是 `isAutoCreated` 且**另外三类图**（横向 / 背景 / Logo）全空。用户一旦用过
     ///   SteamGridDB、自己导入过横向图 / 背景图 / Logo，这个游戏就不再是「同步替我建的」，
     ///   他的选择必须留着。宁可少换几张（用户重新同步完还能自己再换），也不能把用户挑的图冲掉。
-    private func fetchArtwork(into targets: [(game: Game, urlString: String?, sourceChanged: Bool)],
-                              using fetcher: ArtworkFetcher,
-                              forceRefresh: Bool,
-                              summary: inout ImportSummary) async {
-        // 同一个 Game 可能被多条记录指向（Nintendo + PSN 是同一个游戏）：取第一条有 URL 的。
-        // 记录顺序已经是「最近游玩优先」（各 Service 的 `records(from:)` 都做了这个排序），
-        // 所以「第一条」= 最近在玩的那些来源里的第一条。
-        // 「这一轮要不要覆盖」按同一条 Game **取或**：只要有**任意一条**记录说来源侧换了名字，
-        // 这张图就旧了。
-        var indexByGame: [PersistentIdentifier: Int] = [:]
-        var queue: [(game: Game, urlString: String, sourceChanged: Bool)] = []
+    private struct ArtworkTarget {
+        let id: UUID
+        let urlString: String?
+        var sourceChanged: Bool
+    }
+
+    private func artworkGame(_ id: UUID, in context: ModelContext) throws -> Game? {
+        let requested = id
+        var fetch = FetchDescriptor<Game>(predicate: #Predicate { $0.localId == requested })
+        fetch.fetchLimit = 1
+        return try context.fetch(fetch).first
+    }
+
+    private func fetchArtwork(into targets: [ArtworkTarget], using fetcher: ArtworkFetcher,
+                              forceRefresh: Bool, generation: Int, summary: inout ImportSummary) async {
+        var indices: [UUID: Int] = [:]
+        var queue: [ArtworkTarget] = []
         for target in targets {
-            guard let urlString = target.urlString, !urlString.isEmpty else { continue }
-            let id = target.game.persistentModelID
-            if let index = indexByGame[id] {
+            guard target.urlString?.isEmpty == false else { continue }
+            if let index = indices[target.id] {
                 queue[index].sourceChanged = queue[index].sourceChanged || target.sourceChanged
-                continue
-            }
-            indexByGame[id] = queue.count
-            queue.append((target.game, urlString, target.sourceChanged))
+            } else { indices[target.id] = queue.count; queue.append(target) }
         }
-
         for item in queue {
-            // 允许覆盖的两种情形：用户主动要求（`forceRefresh`），或者**来源侧这一轮换了名字**
-            // —— 任天堂的图标跟着名字的语言走，名字变了图就旧了（用户 2026-09-16 的反馈：
-            // 「标题已经是繁體中文了，封面还是英文的」）。两种都要再满足
-            // `isUntouchedAutoArtwork`：用户碰过的图一律不动。
-            let overwritable = (forceRefresh || item.sourceChanged)
-                && Self.isUntouchedAutoArtwork(item.game)
-
-            // ① 本地校正：旧版把官方方形图标写进了竖版槽。**不解码就认不出来**，但解码在
-            //    本地、不花流量 —— 于是 127 个已导入条目原地归位，不用等用户清空重同步。
-            //    判据是图自己 1:1，用户挑的真竖版封面（≥3:4）不会被搬走。
-            if item.game.artwork(.square) == nil,
-               let poster = item.game.artwork(.poster),
-               Self.looksSquare(poster) {
-                item.game.setArtwork(.square, poster)
-                item.game.setArtwork(.poster, nil)
-            }
-
-            // ② 「已经有图」= **任意一个槽**非空。按①之后的状态判没问题：①只会把竖版槽清空、
-            //    同时填上方形槽，所以「搬动前有图」与「搬动后有图」等价。
-            let hasArtwork = item.game.artwork(.poster) != nil || item.game.artwork(.square) != nil
-            // 已经有图就不下载 —— 封面是装饰，重复下载是纯浪费。唯一例外见 `overwritable`。
-            if hasArtwork, !overwritable { continue }
-
-            guard let data = await fetcher.artworkData(from: item.urlString) else {
-                summary.artworkFailed += 1
-                continue
-            }
-            let slot: ArtworkKind = Self.looksSquare(data) ? .square : .poster
-            // 目标槽已经有内容（用户挑的、或上一轮填的）就不动它 —— 上面那个判据只说明
-            // 「两个槽都是空的」，落到具体槽上还要再确认一次（方图撞上已填的方形槽）。
-            let replacing = item.game.artwork(.poster) != nil || item.game.artwork(.square) != nil
-            guard !replacing || overwritable else { continue }
-
-            // 覆盖 = **换掉**这张来源图，而不是「在另一个槽里再堆一张」：旧语言那张留着的话，
-            // 同一个游戏会同时有中英两版图（网格卡读竖版槽、宽卡读方形槽，看起来像两个人拼的）。
-            // 只有 `overwritable`（用户点了刷新，或来源侧换了名字）才会走到这里，而那两个前提
-            // 都保证这个条目的图是同步自己抓的、用户没经手过。
-            if overwritable {
-                item.game.setArtwork(.poster, nil)
-                item.game.setArtwork(.square, nil)
-            }
-            item.game.setArtwork(slot, data)
-            if replacing { summary.artworkRefreshed += 1 } else { summary.artworkFetched += 1 }
+            await LibraryIOGate.shared.acquire()
+            guard generation == LibraryIOGate.shared.generation else { LibraryIOGate.shared.release(); break }
+            var holdsGate = true
+            defer { if holdsGate { LibraryIOGate.shared.release() } }
+            do {
+                // Never keep a model across a network await: an import/merge may
+                // replace it while the download is running. Re-fetch by stable ID.
+                let before = ModelContext(modelContainer)
+                guard let game = try artworkGame(item.id, in: before) else { continue }
+                if game.artwork(.square) == nil, let poster = game.artwork(.poster), Self.looksSquare(poster) {
+                    game.setArtwork(.square, poster); game.setArtwork(.poster, nil)
+                    BackupDirty.mark(); try before.save()
+                }
+                let overwrite = (forceRefresh || item.sourceChanged) && Self.isUntouchedAutoArtwork(game)
+                if (game.artwork(.poster) != nil || game.artwork(.square) != nil), !overwrite { continue }
+                LibraryIOGate.shared.release(); holdsGate = false
+                let downloaded = await fetcher.artworkData(from: item.urlString)
+                await LibraryIOGate.shared.acquire()
+                guard generation == LibraryIOGate.shared.generation else { LibraryIOGate.shared.release(); break }
+                holdsGate = true
+                guard let data = downloaded else { summary.artworkFailed += 1; continue }
+                let after = ModelContext(modelContainer)
+                guard let current = try artworkGame(item.id, in: after) else { continue }
+                let overwritable = (forceRefresh || item.sourceChanged) && Self.isUntouchedAutoArtwork(current)
+                let replacing = current.artwork(.poster) != nil || current.artwork(.square) != nil
+                guard !replacing || overwritable else { continue }
+                if overwritable { current.setArtwork(.poster, nil); current.setArtwork(.square, nil) }
+                current.setArtwork(Self.looksSquare(data) ? .square : .poster, data)
+                BackupDirty.mark(); try after.save()
+                if replacing { summary.artworkRefreshed += 1 } else { summary.artworkFetched += 1 }
+            } catch { summary.artworkFailed += 1 }
         }
     }
 
@@ -420,6 +430,7 @@ actor ImportCoordinator {
     /// 就说明他进过图库界面，这个条目不再是"同步替我建的"。
     private static func isUntouchedAutoArtwork(_ game: Game) -> Bool {
         game.isAutoCreated
+            && (game.updatedAt ?? game.createdAt) <= game.createdAt
             && game.artwork(.landscape) == nil
             && game.artwork(.hero) == nil
             && game.artwork(.logo) == nil
@@ -449,7 +460,7 @@ actor ImportCoordinator {
         record.link(to: game)
         // 把新绑上的这条也变成线索：同一批里的下一条记录（比如 PSN 的 PS5 版跟着 PS4 版）
         // 就能靠 titleId/conceptId 直接命中，而不必再走名字启发式。
-        candidates[index].clues.append(GameLinker.Clue(titleId: titleId, conceptId: conceptId))
+        candidates[index].clues.append(GameLinker.Clue(titleId: titleId, conceptId: conceptId, providerRaw: record.providerRaw))
     }
 
     /// 把一条**本轮判定该跳过**的记录从它挂着的自动建条目上摘下来（阶梯 ①-a），

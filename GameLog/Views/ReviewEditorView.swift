@@ -21,9 +21,12 @@ final class ReviewEditorSession: ObservableObject {
 /// 取消 / 直接关窗不写回。写作时看到的是富文本（加粗/标题/列表就在原地显示），
 /// 详情页展示时 `MarkdownReviewView` 再把同一份 Markdown 渲染成文章（编辑 / 展示分离）。
 struct ReviewEditorView: View {
+    @State private var isSaving = false
+
     @Environment(\.modelContext) private var context
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.libraryReplacing) private var libraryReplacing
     @ObservedObject private var session = ReviewEditorSession.shared
     @StateObject private var controller = ReviewRichTextController()
 
@@ -33,9 +36,12 @@ struct ReviewEditorView: View {
 
     var body: some View {
         Group {
-            if let game {
+            if libraryReplacing {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let game, game.isLive {
                 editorContent(game)
-            } else if let group {
+            } else if let group, group.isLive {
                 editorContent(group)
             } else {
                 ProgressView()
@@ -44,7 +50,17 @@ struct ReviewEditorView: View {
         }
         .id(session.targetID) // 切换编辑目标时重建内部状态
         .task(id: session.targetID) { load() }
+        .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
+            guard libraryReplacing || game?.isLive == false || group?.isLive == false else { return }
+            game = nil
+            group = nil
+            session.gameID = nil
+            session.groupID = nil
+            dismissWindow()
+        }
         .background(WindowSizer()) // 打开即放大到可用屏幕，营造备忘录式沉浸写作
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     private func load() {
@@ -97,6 +113,7 @@ struct ReviewEditorView: View {
                     dismissWindow()
                 }
                 .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
                 Button(L10n.tr("review.save", lang: language)) {
                     saveCurrent()
                 }
@@ -140,6 +157,7 @@ struct ReviewEditorView: View {
                     dismissWindow()
                 }
                 .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
                 Button(L10n.tr("review.save", lang: language)) {
                     saveCurrent()
                 }
@@ -227,14 +245,25 @@ struct ReviewEditorView: View {
     /// 保存当前编辑目标：游戏写回 reviewTitle/reviewBody，分组写回单字段 review。
     /// 编辑期间目标被删除（主窗口级联删除）则放弃写回，只关窗。
     private func saveCurrent() {
-        if let game, game.isLive {
-            game.reviewTitle = reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            game.reviewBody = controller.markdown
-        } else if let group, group.isLive {
-            group.review = controller.markdown
-        }
-        try? context.save()
-        dismissWindow()
+        guard !isSaving else { return }
+        isSaving = true
+        let editedGame = game
+        let editedGroup = group
+        let title = reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = controller.markdown
+        let targetID = session.targetID
+            Persistence.perform {
+                defer { isSaving = false }
+                if let game = editedGame, game.isLive {
+                    game.reviewTitle = title
+                    game.reviewBody = body
+                } else if let group = editedGroup, group.isLive {
+                    group.review = body
+                }
+                guard Persistence.commit(context) else { return }
+                if session.targetID == targetID { dismissWindow() }
+
+            }
     }
 }
 

@@ -37,7 +37,10 @@ struct GameLogApp: App {
             // 平台旧名迁移：改写有副作用（fetch 全量实体 → save），挪到后台异步执行，
             // 避免大库冷启动在主线程同步遍历全部实体造成白屏卡顿（2026-09-18 iOS 真机问题）。
             // 迁移幂等：一次性 UserDefaults 闸门保证只跑一次，多次启动无害。
+            container.mainContext.autosaveEnabled = false
             Task.detached(priority: .utility) {
+                await LibraryIOGate.shared.acquire()
+                defer { LibraryIOGate.shared.release() }
                 do {
                     try PlatformMigration.migrate(in: ModelContext(container))
                 } catch {
@@ -105,7 +108,7 @@ struct GameLogApp: App {
 
         #if os(macOS)
         Settings {
-            SettingsView()
+            AutoBackupContainer { SettingsView() }
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
         }
@@ -124,7 +127,7 @@ struct GameLogApp: App {
         // ⚠️ 窗口标题由这里给，页面自己也**不**设 `navigationTitle` —— 否则「隐藏上方毛玻璃」
         // 会把标题置空，独立窗口就变成无名窗口。
         Window(L10n.tr("links.title", lang: languageCode), id: "linkSettings") {
-            LinkSettingsView()
+            AutoBackupContainer { LinkSettingsView() }
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
         }
@@ -134,7 +137,7 @@ struct GameLogApp: App {
         // 评价编辑独立窗口（macOS 专属「写字台」）：详情页点「编辑评价」打开，
         // 保存才写回 reviewTitle/reviewBody。当前编辑目标经 ReviewEditorSession 共享。
         Window(L10n.tr("review.editor", lang: languageCode), id: "reviewEditor") {
-            ReviewEditorView()
+            AutoBackupContainer { ReviewEditorView() }
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
         }

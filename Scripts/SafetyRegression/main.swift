@@ -1,0 +1,394 @@
+import Foundation
+import AppKit
+import SwiftData
+
+// Runs against the real app sources, including AutoBackup; Security is replaced
+// by MemorySecurity at link time. No production store, preferences or keys.
+guard let fixedHome = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"],
+      fixedHome.contains("isolated-home"),
+      URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath() == URL(fileURLWithPath: fixedHome).resolvingSymlinksInPath() else {
+    print("Refusing to run without the isolated home created by Scripts/verify.py")
+    exit(2)
+}
+let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Fixtures", isDirectory: true)
+try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+let schema = Schema([Game.self, Completion.self, GameGroup.self, PhysicalCopy.self, LinkedAccount.self, ExternalGameRecord.self])
+func memory() throws -> ModelContainer {
+    try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+}
+func disk(_ name: String) throws -> ModelContainer {
+    let dir = root.appendingPathComponent(name, isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return try ModelContainer(for: schema, configurations: [ModelConfiguration(url: dir.appendingPathComponent("GameLog.store"))])
+}
+var failures = 0
+func check(_ name: String, _ value: Bool) {
+    print("\(value ? "PASS" : "FAIL") \(name)")
+    if !value { failures += 1 }
+}
+func games(_ container: ModelContainer) throws -> [Game] { try ModelContext(container).fetch(FetchDescriptor<Game>()) }
+
+// A real process exit after a committed batch leaves the app's durable journal.
+if let mode = CommandLine.arguments.dropFirst().first, mode.hasPrefix("crash-") {
+    let db = try disk("interrupted")
+    let context = ModelContext(db)
+    if mode == "crash-setup" {
+        for i in 0..<3 { context.insert(Game(name: "ORIGINAL-\(i)")) }
+        try context.save()
+        let backup = AutoBackup()
+        let snapshot = try await backup.writeSnapshot(context: context)!
+        let input = root.appendingPathComponent("incoming.json")
+        try BackupManager.encode(games: (0..<60).map { Game(name: "NEW-\($0)") }, groups: []).write(to: input)
+        let pinned = try ImportTransaction.stage(source: input, requestAccess: false, in: AutoBackup.backupDir)
+        try ImportTransaction(id: UUID(), snapshot: snapshot, sourceDirectory: pinned.deletingLastPathComponent(), phase: .applying)
+            .save(in: AutoBackup.backupDir)
+    } else if mode == "crash-stop" {
+        let transaction = try ImportTransaction.load(in: AutoBackup.backupDir)!
+        let source = transaction.sourceDirectory.appendingPathComponent("source.json")
+        let scan = try StreamingBackupReader.scan(url: source)
+        let header = try StreamingBackupReader.header(of: scan, url: source)
+        try await BackupImporter(modelContainer: db).applyStreaming(url: source, requestAccess: false,
+            scan: scan, groups: header.groups, accounts: header.accounts, records: header.records,
+            onProgress: { done, _ in if done == 25 { _exit(73) } })
+    } else {
+        check("interrupted fixture contains committed partial library", try games(db).count == 25)
+        let recovered = await AutoBackup().recoverIfNeeded(context: context)
+        check("startup recovery succeeds for a nonempty partial library", recovered)
+        check("startup restores all original games", try games(db).count == 3 && games(db).allSatisfy { $0.name.hasPrefix("ORIGINAL-") })
+        check("recovered transaction is no longer pending", try ImportTransaction.load(in: AutoBackup.backupDir) == nil)
+    }
+    exit(failures == 0 ? 0 : 1)
+}
+
+// Only app-owned abandoned sessions may be removed; active and foreign files survive.
+do {
+    let parent = root.appendingPathComponent("cache-fixture", isDirectory: true)
+    let owned = parent.appendingPathComponent("com.abcleg.GameLog", isDirectory: true)
+    let active = owned.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let abandoned = owned.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let otherProcess = owned.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    for dir in [active, abandoned, otherProcess] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+    let foreign = parent.appendingPathComponent("OtherApp-unsaved.tmp")
+    try Data("foreign".utf8).write(to: foreign)
+    try String(ProcessInfo.processInfo.processIdentifier).write(to: otherProcess.appendingPathComponent(".owner"), atomically: true, encoding: .utf8)
+    AppTemporaryFiles.clearAbandonedSessions(in: owned, keeping: active)
+    check("cache preserves foreign sibling files", FileManager.default.fileExists(atPath: foreign.path))
+    check("cache preserves current exports", FileManager.default.fileExists(atPath: active.path))
+    check("cache preserves another live process's exports", FileManager.default.fileExists(atPath: otherProcess.path))
+    check("cache removes only abandoned owned sessions", !FileManager.default.fileExists(atPath: abandoned.path))
+}
+
+do {
+    let target = root.appendingPathComponent("atomic.json")
+    try AtomicFile.write(Data("old".utf8), to: target)
+    do { try AtomicFile.commit(root.appendingPathComponent("missing"), to: target); check("commit failure reported", false) }
+    catch { check("commit failure reported", true) }
+    check("failed commit leaves old file intact", try Data(contentsOf: target) == Data("old".utf8))
+    try AtomicFile.write(Data("new".utf8), to: target)
+    check("atomic commit replaces complete file", try Data(contentsOf: target) == Data("new".utf8))
+}
+
+for text in ["inf", "Infinity", "nan", "-1", "1e100"] {
+    check("reject unsafe numeric input \(text)", NumericInput.parse(text) == nil)
+}
+check("normal decimal input unchanged", NumericInput.parse(" 12.5 ") == 12.5)
+check("large finite price formatting does not trap", !NumericInput.editableText(1e100).isEmpty)
+check("legacy infinite price can be opened and corrected", NumericInput.editableText(.infinity) == "inf")
+
+let validGame = #"{"name":"Imported","aliases":[],"reviewTitle":"","reviewBody":"","groupNames":[],"completions":[]}"#
+let valid = #"{"version":1,"exportedAt":"2026-01-01T00:00:00Z","groups":[],"games":["# + validGame + "]}"
+let invalids: [(String, String)] = [
+    ("missing root close", String(valid.dropLast())),
+    ("trailing garbage", valid + "garbage"),
+    ("wrong version type", valid.replacingOccurrences(of: "\"version\":1", with: "\"version\":false")),
+    ("unsupported version", valid.replacingOccurrences(of: "\"version\":1", with: "\"version\":99")),
+    ("wrong date type", valid.replacingOccurrences(of: "\"2026-01-01T00:00:00Z\"", with: "123")),
+    ("missing separator", valid.replacingOccurrences(of: ",\"groups\"", with: "\"groups\"")),
+    ("double comma", valid.replacingOccurrences(of: ",\"groups\"", with: ",,\"groups\"")),
+    ("trailing array comma", valid.replacingOccurrences(of: "]}", with: ",]}")),
+    ("duplicate root key", valid.replacingOccurrences(of: "\"version\":1", with: "\"version\":1,\"version\":1")),
+    ("games null", valid.replacingOccurrences(of: "[" + validGame + "]", with: "null")),
+    ("invalid base64", valid.replacingOccurrences(of: "\"name\":\"Imported\"", with: "\"name\":\"Imported\",\"coverBase64\":\"@@bad@@\""))
+]
+for (label, text) in invalids {
+    let input = root.appendingPathComponent("bad.json")
+    try Data(text.utf8).write(to: input)
+    let db = try memory()
+    let context = ModelContext(db)
+    context.insert(Game(name: "KEEP")); try context.save()
+    var rejected = false
+    do { try await AutoBackup().importBackup(fromFile: input, into: context, requestAccess: false) }
+    catch { rejected = true }
+    check("preflight rejects \(label)", rejected)
+    check("bad input never changes original library: \(label)", try games(db).map(\.name) == ["KEEP"])
+    check("bad input never creates a destructive transaction: \(label)", try ImportTransaction.load(in: AutoBackup.backupDir) == nil)
+}
+
+// A malformed element after the first batch is also rejected before any clear/save.
+do {
+    let input = root.appendingPathComponent("late-bad.json")
+    let elements = Array(repeating: validGame, count: 26) + ["{\"name\":123}"]
+    try Data((#"{"version":1,"exportedAt":"2026-01-01T00:00:00Z","groups":[],"games":["# + elements.joined(separator: ",") + "]}").utf8).write(to: input)
+    let db = try memory(); let context = ModelContext(db)
+    context.insert(Game(name: "KEEP")); try context.save()
+    do { try await AutoBackup().importBackup(fromFile: input, into: context, requestAccess: false); check("late invalid DTO rejected", false) }
+    catch { check("late invalid DTO rejected", true) }
+    check("late invalid DTO leaves original persisted library intact", try games(db).map(\.name) == ["KEEP"])
+}
+
+do {
+    let db = try memory(); let context = ModelContext(db)
+    let account = LinkedAccount(provider: .playstation, externalAccountId: "only-account", displayName: "Only")
+    let id = account.localId
+    let record = ExternalGameRecord(provider: .playstation, externalAccountId: "only-account", titleId: "ONE", titleName: "Unlinked", platform: "PS5")
+    context.insert(account); record.account = account; context.insert(record); try context.save()
+    check("account-only library is protected", LibraryIntegrity.probe(context) == .nonEmpty(gameCount: 0, groupCount: 0))
+    let input = root.appendingPathComponent("account-only.json")
+    _ = try await BackupService.write(to: input, context: context)
+    try await AutoBackup().importBackup(fromFile: input, into: context, requestAccess: false)
+    let reader = ModelContext(db)
+    check("own account-only backup imports successfully", try reader.fetchCount(FetchDescriptor<LinkedAccount>()) == 1)
+    check("account-only restore preserves credential owner UUID", try reader.fetch(FetchDescriptor<LinkedAccount>()).first?.localId == id)
+    check("account-only restore preserves unlinked source records", try reader.fetchCount(FetchDescriptor<ExternalGameRecord>()) == 1)
+}
+
+do {
+    let db = try memory(); let context = ModelContext(db)
+    let old = Date(timeIntervalSince1970: 1_000_000_000)
+    let game = Game(name: "Dates", createdAt: old)
+    let completion = Completion(platform: "PC", date: nil, degree: "test", createdAt: old)
+    let copy = PhysicalCopy(version: "v1", createdAt: old)
+    let group = GameGroup(name: "Group", createdAt: old)
+    context.insert(game); context.insert(group); game.groups = [group]
+    completion.game = game; copy.game = game; context.insert(completion); context.insert(copy); try context.save()
+    completion.notes = "edited"
+    check("completion edit commits", Persistence.commit(context))
+    check("completion edit updates recent-edit timestamp", game.lastEditedAt > old)
+    game.updatedAt = old; try context.save(); copy.notes = "edited"
+    check("holding edit commits", Persistence.commit(context))
+    check("holding edit updates recent-edit timestamp", game.lastEditedAt > old)
+    let input = root.appendingPathComponent("dates.json")
+    _ = try await BackupService.write(to: input, context: context)
+    try await AutoBackup().importBackup(fromFile: input, into: context, requestAccess: false)
+    let restored = try games(db)[0]
+    check("completion creation date survives restore", restored.completions[0].createdAt == old)
+    check("holding creation date survives restore", restored.copies[0].createdAt == old)
+    check("group creation date survives restore", restored.groups[0].createdAt == old)
+}
+
+for demoFirst in [true, false] {
+    let db = try memory(); let context = ModelContext(db)
+    let account = LinkedAccount(provider: .playstation, externalAccountId: "versions", displayName: "Versions")
+    context.insert(account); try context.save()
+    let demo = ExternalGameRecordDTO(titleId: "DEMO", conceptId: "SHARED", titleName: "Game Demo", platform: "PS5", versionType: .demo)
+    let full = ExternalGameRecordDTO(titleId: "FULL", conceptId: "SHARED", titleName: "Game", platform: "PS5", versionType: .full)
+    let importer = ImportCoordinator(modelContainer: db)
+    _ = try await importer.importRecords([demoFirst ? demo : full], intoAccount: account.localId)
+    _ = try await importer.importRecords([demoFirst ? full : demo], intoAccount: account.localId)
+    check("demo/full remain separate in order \(demoFirst)", try games(db).count == 2)
+    let records = try ModelContext(db).fetch(FetchDescriptor<ExternalGameRecord>())
+    check("full record never inherits demo marker", records.first(where: { $0.titleId == "FULL" })?.game?.version == nil)
+}
+
+do {
+    let db = try disk("snapshot")
+    let context = ModelContext(db)
+    let original = Data(repeating: 0x41, count: 2_000_000)
+    let game = Game(name: "Blob", coverData: original)
+    context.insert(game); try context.save()
+    let store = db.configurations.first!.url
+    let snapshot = try DatabaseSnapshot.capture(store: store, in: root)
+    defer { try? FileManager.default.removeItem(at: snapshot.directory) }
+    check("snapshot discovers actual external-data directory", FileManager.default.fileExists(atPath: DatabaseSnapshot.supportDirectory(for: snapshot.store).path))
+    game.coverData = Data(repeating: 0x42, count: 2_000_000); try context.save()
+    let clone = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: snapshot.store)])
+    check("frozen backup reads original image after live image replacement", try games(clone).first?.coverData == original)
+    check("live edit remains intact after snapshot", try games(db).first?.coverData != original)
+}
+
+do {
+    let db = try memory(); let context = ModelContext(db)
+    let game = Game(name: "Valid"); context.insert(game); try context.save()
+    let file = root.appendingPathComponent("protected-rolling.json")
+    _ = try await BackupService.write(to: file, context: context)
+    let previous = try Data(contentsOf: file)
+    let bad = Completion(platform: "PC", date: nil, degree: "test", playtime: .infinity)
+    bad.game = game; context.insert(bad); try context.save()
+    do { _ = try await BackupService.write(to: file, context: context); check("invalid legacy number fails export honestly", false) }
+    catch { check("invalid legacy number fails export honestly", true) }
+    check("failed encode never overwrites last good backup", try Data(contentsOf: file) == previous)
+    let siblings = try FileManager.default.contentsOfDirectory(atPath: root.path)
+    check("failed encode cleans partial temporary file", !siblings.contains(where: { $0.hasPrefix(".autobackup-tmp-") }))
+    bad.playtime = 2; try context.save(); bad.playtime = .infinity
+    check("model commit rejects non-finite hours", !Persistence.commit(context))
+    check("save failure is surfaced", AppErrors.shared.issue != nil)
+    AppErrors.shared.issue = nil
+}
+
+do {
+    BackupDirty.mark(); let first = BackupDirty.revision
+    BackupDirty.mark(); BackupDirty.clear(ifRevision: first)
+    check("old backup cannot clear a newer dirty change", BackupDirty.isPending)
+    BackupDirty.clear(ifRevision: BackupDirty.revision)
+    check("matching backup clears pending revision", !BackupDirty.isPending)
+    UserCustomization.setUsername("Changed name")
+    check("customization alone marks backup pending", BackupDirty.isPending)
+    MemorySecurity.reset()
+    UserDefaults.standard.set("legacy-key", forKey: "steamGridDBKey")
+    MemorySecurity.deniedAdds = true
+    let denied = ArtworkCredentials()
+    check("failed service-key migration preserves old preference", UserDefaults.standard.string(forKey: "steamGridDBKey") == "legacy-key")
+    check("failed service-key migration preserves editable value", denied.value == "legacy-key")
+    MemorySecurity.deniedAdds = false
+    let migrated = ArtworkCredentials()
+    check("service-key migration retains usable key", migrated.value == "legacy-key")
+    check("successful migration removes plaintext preference", UserDefaults.standard.object(forKey: "steamGridDBKey") == nil)
+    check("service key stored only in keychain backend", try KeychainStore.get(owner: ArtworkCredentials.owner, kind: ArtworkCredentials.kind) == "legacy-key")
+    AppErrors.shared.issue = nil
+}
+
+// Immutable input and recovery retry use the same production transaction path.
+do {
+    let source = root.appendingPathComponent("mutable-input.json")
+    try Data(valid.utf8).write(to: source)
+    let staged = try ImportTransaction.stage(source: source, requestAccess: false, in: AutoBackup.backupDir)
+    defer { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent()) }
+    try Data("externally replaced".utf8).write(to: source)
+    check("staged import survives external source replacement", try Data(contentsOf: staged) == Data(valid.utf8))
+}
+
+do {
+    let db = try memory(); let context = ModelContext(db)
+    let backup = AutoBackup()
+    UserCustomization.setUsername("")
+    let snapshot = try await backup.writeSnapshot(context: context)!
+    let snapshotBytes = try Data(contentsOf: snapshot)
+    let staged = try ImportTransaction.stage(source: snapshot, requestAccess: false, in: AutoBackup.backupDir)
+    let transaction = ImportTransaction(id: UUID(), snapshot: snapshot,
+        sourceDirectory: staged.deletingLastPathComponent(), phase: .applying)
+    context.insert(Game(name: "PARTIAL")); try context.save()
+    UserCustomization.setUsername("Partial customization")
+    try transaction.save(in: AutoBackup.backupDir)
+    try FileManager.default.removeItem(at: snapshot)
+    check("missing recovery anchor blocks startup", !(await backup.recoverIfNeeded(context: context)))
+    check("failed recovery keeps explicit retry state", backup.recoveryFailure != nil)
+    check("failed recovery keeps transaction durable", try ImportTransaction.load(in: AutoBackup.backupDir)?.phase == .applying)
+    check("failed recovery never silently clears current data", try games(db).map(\.name) == ["PARTIAL"])
+    do {
+        try await backup.importBackup(Data(valid.utf8), into: context)
+        check("failed recovery prevents another import", false)
+    } catch { check("failed recovery prevents another import", true) }
+    try AtomicFile.write(snapshotBytes, to: snapshot)
+    check("recovery can be retried after anchor becomes available", await backup.recoverIfNeeded(context: context))
+    check("trusted empty original library can be restored", try games(db).isEmpty)
+    check("successful retry clears recovery lock", backup.recoveryFailure == nil)
+    check("empty rollback restores absence of customization", UserDefaults.standard.string(forKey: UserCustomization.usernameKey) == nil)
+}
+
+do {
+    let db = try memory(); let context = ModelContext(db)
+    let psn = LinkedAccount(provider: .playstation, externalAccountId: "psn", displayName: "PSN")
+    let xbox = LinkedAccount(provider: .xbox, externalAccountId: "xbox", displayName: "Xbox")
+    context.insert(psn); context.insert(xbox); try context.save()
+    let importer = ImportCoordinator(modelContainer: db)
+    _ = try await importer.importRecords([ExternalGameRecordDTO(titleId: "42", titleName: "First Game", platform: "PS5")], intoAccount: psn.localId)
+    _ = try await importer.importRecords([ExternalGameRecordDTO(titleId: "42", titleName: "Unrelated Game", platform: "Xbox One")], intoAccount: xbox.localId)
+    check("equal title IDs from different providers never merge", try games(db).count == 2)
+}
+
+do {
+    let db = try memory(); let context = ModelContext(db)
+    let account = LinkedAccount(provider: .playstation, externalAccountId: "stale", displayName: "Stale")
+    context.insert(account); try context.save()
+    let generation = LibraryIOGate.shared.generation
+    Persistence.invalidateQueuedEdits()
+    do {
+        _ = try await ImportCoordinator(modelContainer: db).importRecords(
+            [ExternalGameRecordDTO(titleId: "OLD", titleName: "Stale response", platform: "PS5")],
+            intoAccount: account.localId, expectedGeneration: generation)
+        check("replacement rejects a stale network response", false)
+    } catch { check("replacement rejects a stale network response", true) }
+    check("stale network response never writes into replacement library", try games(db).isEmpty)
+    let file = root.appendingPathComponent("non-game-only.json")
+    _ = try await BackupService.write(to: file, context: context)
+    let contents = BackupWriter.countContents(at: file)
+    check("startup discovery recognizes account-only recovery data", contents.hasContent && contents.gameCount == 0 && contents.accountCount == 1)
+}
+
+actor GateProbe {
+    var active = 0
+    var maximum = 0
+    var completed = 0
+    func enter() { active += 1; maximum = max(maximum, active) }
+    func leave() { active -= 1; completed += 1 }
+    func result() -> (Int, Int) { (maximum, completed) }
+}
+do {
+    let gate = LibraryIOGate()
+    let probe = GateProbe()
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<20 {
+            group.addTask {
+                await gate.acquire()
+                await probe.enter()
+                try? await Task.sleep(nanoseconds: 2_000_000)
+                await probe.leave()
+                gate.release()
+            }
+        }
+    }
+    let (maximum, completed) = await probe.result()
+    check("write gate admits only one concurrent operation", maximum == 1)
+    check("write gate drains every queued operation", completed == 20)
+}
+
+// Real startup flow preserves the old rolling backup before changing versions.
+do {
+    let db = try disk("startup-backup")
+    let context = db.mainContext
+    context.insert(Game(name: "CURRENT")); try context.save()
+    let old = try BackupManager.encode(games: [Game(name: "PREVIOUS")], groups: [])
+    try AtomicFile.write(old, to: AutoBackup.backupFileURL)
+    UserDefaults.standard.set("fixture-old", forKey: "backup.lastVersion")
+    UserDefaults.standard.set(true, forKey: UserCustomization.autoBackupKey)
+    BackupDirty.mark()
+    let backup = AutoBackup()
+    backup.setup(container: db)
+    backup.performStartupCheck(context: context, currentVersion: "fixture-new")
+    NotificationCenter.default.post(name: .gameLogFirstFrameReady, object: nil)
+    let deadline = Date().addingTimeInterval(20)
+    while BackupDirty.isPending && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+    let pre = AutoBackup.backupDir.appendingPathComponent("GameLog-autobackup-pre-fixture-old.json")
+    check("version change captures the exact previous rolling backup", try Data(contentsOf: pre) == old)
+    let updated = try BackupManager.decode(Data(contentsOf: AutoBackup.backupFileURL))
+    check("startup writes the current library after pre-version snapshot", updated.games.map(\.name) == ["CURRENT"])
+    check("successful startup backup clears persisted dirty intent", !BackupDirty.isPending)
+    check("version advances only after pre-version snapshot succeeds", UserDefaults.standard.string(forKey: "backup.lastVersion") == "fixture-new")
+    UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+    UserCustomization.setBannerTitle("Pending while disabled")
+    check("disabled backup retains customization intent", BackupDirty.isPending)
+    UserDefaults.standard.set(true, forKey: UserCustomization.autoBackupKey)
+    let wrote = await withCheckedContinuation { continuation in
+        backup.writeNowAsync { continuation.resume(returning: $0) }
+    }
+    check("enabling backup can flush pending changes immediately", wrote)
+    let enabled = try BackupManager.decode(Data(contentsOf: AutoBackup.backupFileURL))
+    check("customization-only change reaches the next backup", enabled.bannerTitle == UserCustomization.truncateBannerText("Pending while disabled"))
+    UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+}
+
+// Reopen in separate processes, rather than pretending an ordinary thrown error
+// exercises the same failure as a terminated application.
+for (mode, expected) in [("crash-setup", Int32(0)), ("crash-stop", Int32(73)), ("crash-recover", Int32(0))] {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    process.arguments = [mode]
+    process.environment = ProcessInfo.processInfo.environment
+    try process.run(); process.waitUntilExit()
+    check("subprocess \(mode) exits as expected", process.terminationStatus == expected)
+}
+
+try? FileManager.default.removeItem(at: AppTemporaryFiles.directory)
+print("SAFETY REGRESSION \(failures == 0 ? "PASSED" : "FAILED")")
+exit(failures == 0 ? 0 : 1)

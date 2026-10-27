@@ -55,8 +55,8 @@ emulate -L zsh
 readonly BUNDLE_ID="com.abcleg.GameLog"
 readonly MAC_HOME="$HOME/Library"
 readonly MAC_SUPPORT="$MAC_HOME/Application Support"
-readonly MAC_STORE="$MAC_SUPPORT/default.store"
-readonly MAC_BLOBS="$MAC_SUPPORT/.default_SUPPORT/_EXTERNAL_DATA"
+readonly MAC_STORE="$MAC_SUPPORT/GameLog/GameLog.store"
+readonly MAC_BLOBS="$MAC_SUPPORT/GameLog/.GameLog_SUPPORT/_EXTERNAL_DATA"
 readonly MAC_PREFS="$MAC_HOME/Preferences/$BUNDLE_ID.plist"
 readonly MAC_ASSETS="$MAC_SUPPORT/GameLog"
 readonly MAC_APP="/tmp/GameLogDD-mac/Build/Products/Debug/GameLog.app"
@@ -200,9 +200,9 @@ sync_device() {
 
   # ⑥ 库：store 三件套。
   rm -f "$app_support/default.store" "$app_support/default.store-wal" "$app_support/default.store-shm"
-  for f in default.store default.store-wal default.store-shm; do
-    [[ -f "$MAC_SUPPORT/$f" ]] || continue
-    cp -c "$MAC_SUPPORT/$f" "$app_support/$f" 2>/dev/null || cp "$MAC_SUPPORT/$f" "$app_support/$f"
+  for ext in "" -wal -shm; do
+    [[ -f "$MAC_STORE$ext" ]] || continue
+    cp -c "$MAC_STORE$ext" "$app_support/default.store$ext" 2>/dev/null || cp "$MAC_STORE$ext" "$app_support/default.store$ext"
   done
   say "  库：$(du -h "$app_support/default.store" | cut -f1)"
 

@@ -97,6 +97,8 @@ enum UserCustomization {
 
     /// 用户图（横幅背景/头像）变更通知：HomeCarousel 监听并重载 @State 缓存
     /// （轮播不再每次 body 求值都读磁盘，改图后靠此通知刷新）。
+    static let backupDataChangedNotification = Notification.Name("customization.backupDataChanged")
+
     static let userImagesChangedNotification = Notification.Name("customization.userImagesChanged")
     /// 整库替换（备份导入/自动备份恢复/AirDrop 导入）后广播：持有旧 Game/Group 强引用的
     /// 导航状态（iOS selectedGame、macOS path）立即重置，防悬空引用访问 detached 模型
@@ -126,6 +128,8 @@ enum UserCustomization {
         } else {
             UserDefaults.standard.set(truncated, forKey: usernameKey)
         }
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     // MARK: - 备份往返（自定义三项 + 主页横幅：用户名 / 头像 / 图标 / 横幅标题副标题背景）
@@ -149,7 +153,18 @@ enum UserCustomization {
     /// 旧版备份缺字段 → 保持现状不覆盖。返回是否全部成功（抛错即失败，调用方决定是否中断导入）。
     static func applyCustomization(username: String?, avatarBase64: String?, iconBase64: String?,
                                    bannerTitle: String? = nil, bannerSubtitle: String? = nil,
-                                   bannerBackgroundBase64: String? = nil) throws {
+                                   bannerBackgroundBase64: String? = nil, replacingMissing: Bool = false) throws {
+        for value in [avatarBase64, iconBase64, bannerBackgroundBase64].compactMap({ $0 }) {
+            guard Data(base64Encoded: value) != nil else { throw CocoaError(.coderReadCorrupt) }
+        }
+        if replacingMissing {
+            if avatarBase64 == nil { try removeAvatar() }
+            if iconBase64 == nil { try removeIcon() }
+            if bannerBackgroundBase64 == nil { try removeBannerBackground() }
+            if username == nil { setUsername("") }
+            if bannerTitle == nil { setBannerTitle("") }
+            if bannerSubtitle == nil { setBannerSubtitle("") }
+        }
         if let avatar = avatarBase64.flatMap({ Data(base64Encoded: $0) }) {
             try saveAvatarPNG(avatar)
         }
@@ -184,6 +199,8 @@ enum UserCustomization {
         } else {
             UserDefaults.standard.set(t, forKey: bannerTitleKey)
         }
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     static func setBannerSubtitle(_ raw: String) {
@@ -193,6 +210,8 @@ enum UserCustomization {
         } else {
             UserDefaults.standard.set(t, forKey: bannerSubtitleKey)
         }
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     // MARK: - 文件存储
@@ -202,7 +221,7 @@ enum UserCustomization {
     private static let bannerBackgroundFilename = "bannerBackground.png"
 
     private static let supportDir: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let base = StoreLocation.appSupportDirectory
         let dir = base.appendingPathComponent("GameLog", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -217,6 +236,8 @@ enum UserCustomization {
         try data.write(to: supportDir.appendingPathComponent(avatarFilename), options: .atomic)
         UserDefaults.standard.set(avatarFilename, forKey: avatarFileKey)
         NotificationCenter.default.post(name: userImagesChangedNotification, object: nil)
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     static func saveIconPNG(_ data: Data) throws {
@@ -225,6 +246,8 @@ enum UserCustomization {
         #if os(macOS)
         applyDockIcon()
         #endif
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     /// 主页横幅背景（不裁切、不压缩比例；显示时等比填充裁边）。
@@ -232,6 +255,8 @@ enum UserCustomization {
         try data.write(to: supportDir.appendingPathComponent(bannerBackgroundFilename), options: .atomic)
         UserDefaults.standard.set(bannerBackgroundFilename, forKey: bannerBackgroundFileKey)
         NotificationCenter.default.post(name: userImagesChangedNotification, object: nil)
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     static func bannerBackgroundImageData() -> Data? {
@@ -269,25 +294,34 @@ enum UserCustomization {
 
     // MARK: - 移除 / 恢复
 
-    static func removeAvatar() {
-        try? FileManager.default.removeItem(at: supportDir.appendingPathComponent(avatarFilename))
+    static func removeAvatar() throws {
+        let file = supportDir.appendingPathComponent(avatarFilename)
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         UserDefaults.standard.removeObject(forKey: avatarFileKey)
         NotificationCenter.default.post(name: userImagesChangedNotification, object: nil)
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
-    static func removeIcon() {
-        try? FileManager.default.removeItem(at: supportDir.appendingPathComponent(iconFilename))
+    static func removeIcon() throws {
+        let file = supportDir.appendingPathComponent(iconFilename)
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         UserDefaults.standard.removeObject(forKey: iconFileKey)
         #if os(macOS)
         applyDockIcon()
         #endif
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     /// 移除主页横幅背景（回退品牌渐变默认）。
-    static func removeBannerBackground() {
-        try? FileManager.default.removeItem(at: supportDir.appendingPathComponent(bannerBackgroundFilename))
+    static func removeBannerBackground() throws {
+        let file = supportDir.appendingPathComponent(bannerBackgroundFilename)
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         UserDefaults.standard.removeObject(forKey: bannerBackgroundFileKey)
         NotificationCenter.default.post(name: userImagesChangedNotification, object: nil)
+        BackupDirty.mark()
+        NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
     #if os(macOS)

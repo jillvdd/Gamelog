@@ -428,17 +428,25 @@ struct LibraryView: View {
         // macOS 上下文菜单顶层既不渲染 SF Symbol、系统 Toggle 勾选也不落屏（用户实测）——
         // 用 Unicode 字形 ♥(实心)/♡(空心) 直接进菜单文字：文字一定渲染，实心/空心即状态。
         Button {
-            game.isFavorite.toggle()
-            try? context.save()
-        } label: {
+                Persistence.perform {
+                    guard game.isLive else { return }
+                    game.isFavorite.toggle()
+                    guard Persistence.commit(context) else { return }
+
+                }
+            } label: {
             Text(verbatim: (game.isFavorite ? "♥ " : "♡ ") + L10n.tr("game.favorites", lang: language))
         }
         #else
         // iOS 长按菜单渲染 SF Symbol：实心 = 已收藏、空心 = 未收藏（用户指定口径）。
         Button {
-            game.isFavorite.toggle()
-            try? context.save()
-        } label: {
+                Persistence.perform {
+                    guard game.isLive else { return }
+                    game.isFavorite.toggle()
+                    guard Persistence.commit(context) else { return }
+
+                }
+            } label: {
             if game.isFavorite {
                 Label(L10n.tr("game.favorites", lang: language), systemImage: "heart.fill")
             } else {
@@ -450,9 +458,13 @@ struct LibraryView: View {
         Menu {
             ForEach(GameStatus.allCases) { s in
                 Button {
-                    game.statusValue = s
-                    try? context.save()
-                } label: {
+                    Persistence.perform {
+                        guard game.isLive else { return }
+                        game.statusValue = s
+                        guard Persistence.commit(context) else { return }
+
+                    }
+            } label: {
                     if game.statusValue == s {
                         Label(L10n.tr(s.labelKey, lang: language), systemImage: "checkmark")
                     } else {
@@ -635,17 +647,23 @@ struct LibraryView: View {
                     title: L10n.tr("common.delete", lang: language),
                     isDestructive: true
                 ) {
-                    if let game = pendingDeleteGame, game.isLive {
-                        // 先标记再删：名下的外部记录会被设为「别再导入」，否则下次同步
-                        // 会把刚删掉的游戏原样建回来（见 `GameMerger.ignoreRecords`）。
-                        GameMerger.ignoreRecords(linkedTo: game, in: context)
-                        context.delete(game)
-                        try? context.save()
-                        // 缓存 key = persistentModelID+字段，pk 重用会让旧图贴到新游戏（审计 2026-09-05）。
-                        ImageDecodeCache.bump()
+                let requestedGame = pendingDeleteGame
+                    Persistence.perform {
+                        if let game = requestedGame, game.isLive {
+                            // 先标记再删：名下的外部记录会被设为「别再导入」，否则下次同步
+                            // 会把刚删掉的游戏原样建回来（见 `GameMerger.ignoreRecords`）。
+                            do { try GameMerger.ignoreRecords(linkedTo: game, in: context) } catch {
+                                AppErrors.shared.report(error); return
+                            }
+                            context.delete(game)
+                            guard Persistence.commit(context) else { return }
+                            // 缓存 key = persistentModelID+字段，pk 重用会让旧图贴到新游戏（审计 2026-09-05）。
+                            ImageDecodeCache.bump()
+                        }
+                        pendingDeleteGame = nil
+
                     }
-                    pendingDeleteGame = nil
-                }
+            }
             ]
         )
     }

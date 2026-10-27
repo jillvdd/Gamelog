@@ -193,6 +193,8 @@ struct ScoreSliderRow: View {
 
 /// 新建游戏（game == nil，含首条通关记录 + 评价标题必填）或编辑游戏。
 struct GameEditView: View {
+    @State private var isSaving = false
+
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dismiss) private var dismiss
@@ -273,7 +275,8 @@ struct GameEditView: View {
     @State private var createHolding = false
 
     @State private var validationError: String?
-    @AppStorage("steamGridDBKey") private var steamGridDBKey = ""
+    @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
+    private var steamGridDBKey: String { artworkCredentials.value }
     @AppStorage(UserCustomization.autoMatchCoverKey) private var autoMatchCover = false
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
 
@@ -553,10 +556,12 @@ struct GameEditView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(L10n.tr("common.save", lang: language)) { save() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(isSaving)
             }
         }
         .alert(
@@ -586,6 +591,8 @@ struct GameEditView: View {
         })
         #endif
         .onAppear(perform: load)
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     // MARK: - 五类图接线（kind 表驱动）
@@ -637,7 +644,7 @@ struct GameEditView: View {
     }
 
     private var savedKey: String {
-        UserDefaults.standard.string(forKey: "steamGridDBKey") ?? ""
+        artworkCredentials.value
     }
 
     private func load() {
@@ -750,7 +757,7 @@ struct GameEditView: View {
     private var parsedPlaytime: Double? {
         let t = playtimeText.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return nil }
-        return Double(t)
+        return NumericInput.parse(t)
     }
 
     /// 搜索配图用的名字：主名优先，**主名为空时退回任一语言槽**。
@@ -764,139 +771,157 @@ struct GameEditView: View {
     }
 
     private func save() {
-        let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        let nameZhTrimmed = nameZh.trimmingCharacters(in: .whitespaces)
-        let nameJaTrimmed = nameJa.trimmingCharacters(in: .whitespaces)
-        // 名称的硬要求是「**三种语言至少填一个**」（2026-09-16 起，不再是「必须有英文名」）：
-        // 同步下来只有中文名的游戏，用户打开编辑页看到的就该是「中文名已填好、英文名空着」，
-        // 而不是被逼着把中文复制一份进英文名。三个都空则库里没有任何东西能认出它，仍然拒绝。
-        guard [trimmedName, nameZhTrimmed, nameJaTrimmed].contains(where: { !$0.isEmpty }) else {
-            validationError = L10n.tr("validation.nameRequired", lang: language)
-            return
-        }
-        let playtimeTextTrimmed = playtimeText.trimmingCharacters(in: .whitespaces)
-        if !playtimeIsNone && !playtimeTextTrimmed.isEmpty {
-            guard let value = Double(playtimeTextTrimmed), value >= 0 else {
-                validationError = L10n.tr("validation.playtimeInvalid", lang: language)
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            if let game, !game.isLive { return }
+            let trimmedName = name.trimmingCharacters(in: .whitespaces)
+            let nameZhTrimmed = nameZh.trimmingCharacters(in: .whitespaces)
+            let nameJaTrimmed = nameJa.trimmingCharacters(in: .whitespaces)
+            // 名称的硬要求是「**三种语言至少填一个**」（2026-09-16 起，不再是「必须有英文名」）：
+            // 同步下来只有中文名的游戏，用户打开编辑页看到的就该是「中文名已填好、英文名空着」，
+            // 而不是被逼着把中文复制一份进英文名。三个都空则库里没有任何东西能认出它，仍然拒绝。
+            guard [trimmedName, nameZhTrimmed, nameJaTrimmed].contains(where: { !$0.isEmpty }) else {
+                validationError = L10n.tr("validation.nameRequired", lang: language)
                 return
             }
-        }
-
-        if isCreating {
-            // 已通关/长线游玩必须写评价标题；想玩等轻量状态不强制（也没有通关记录/评分）。
-            if status == .completed || status == .longRunning {
-                let trimmedTitle = reviewTitle.trimmingCharacters(in: .whitespaces)
-                guard !trimmedTitle.isEmpty else {
-                    validationError = L10n.tr("validation.reviewTitleRequired", lang: language)
-                    return
-                }
-                // 六维至少评一维（视觉小说等可只评剧情/音乐/美术，但不能全不评）。
-                if !(eGameplay || eDesign || eStory || eArt || eMusic || ePerformance) {
-                    validationError = L10n.tr("validation.scoreRequired", lang: language)
+            let playtimeTextTrimmed = playtimeText.trimmingCharacters(in: .whitespaces)
+            if !playtimeIsNone && !playtimeTextTrimmed.isEmpty {
+                guard NumericInput.parse(playtimeTextTrimmed) != nil else {
+                    validationError = L10n.tr("validation.playtimeInvalid", lang: language)
                     return
                 }
             }
-            let newGame = Game(
-                name: trimmedName,
-                nameZh: nameZhTrimmed.isEmpty ? nil : nameZhTrimmed,
-                nameJa: nameJaTrimmed.isEmpty ? nil : nameJaTrimmed,
-                aliases: aliases,
-                platform: platform,
-                releaseDate: hasReleaseDate ? releaseDate : nil,
-                developer: developer.trimmingCharacters(in: .whitespaces).isEmpty ? nil : developer.trimmingCharacters(in: .whitespaces),
-                publisher: publisher.trimmingCharacters(in: .whitespaces).isEmpty ? nil : publisher.trimmingCharacters(in: .whitespaces),
-                genre: genre.trimmingCharacters(in: .whitespaces).isEmpty ? nil : genre.trimmingCharacters(in: .whitespaces),
-                coverData: artworkData[.poster],
-                squareData: artworkGated[.square] == true ? artworkData[.square] : nil,
-                landscapeData: artworkGated[.landscape] == true ? artworkData[.landscape] : nil,
-                heroData: artworkGated[.hero] == true ? artworkData[.hero] : nil,
-                logoData: artworkGated[.logo] == true ? artworkData[.logo] : nil,
-                logoSize: logoSize,
-                logoVertical: logoVertical,
-                logoHorizontal: logoHorizontal,
-                // 与上方校验同口径：入库用 trim 后的标题（iOS 编辑 sheet / 写字台保存也是 trim 口径）。
-                reviewTitle: reviewTitle.trimmingCharacters(in: .whitespaces),
-                reviewBody: reviewBody,
-                status: status,
-                version: hasCustomVersion ? customVersion : nil
-            )
-            context.insert(newGame)
-            newGame.groups = allGroups.filter { groupIDs.contains($0.persistentModelID) }
 
-            if status == .completed || status == .longRunning {
-                let completion = Completion(
+            if isCreating, collectorMode, createHolding,
+                !NumericInput.isValidOptionalText(holdingPriceText) || !NumericInput.isValidOptionalText(holdingEstText)
+            {
+                validationError = L10n.tr("validation.numericInvalid", lang: language)
+                return
+            }
+            if isCreating {
+                // 已通关/长线游玩必须写评价标题；想玩等轻量状态不强制（也没有通关记录/评分）。
+                if status == .completed || status == .longRunning {
+                    let trimmedTitle = reviewTitle.trimmingCharacters(in: .whitespaces)
+                    guard !trimmedTitle.isEmpty else {
+                        validationError = L10n.tr("validation.reviewTitleRequired", lang: language)
+                        return
+                    }
+                    // 六维至少评一维（视觉小说等可只评剧情/音乐/美术，但不能全不评）。
+                    if !(eGameplay || eDesign || eStory || eArt || eMusic || ePerformance) {
+                        validationError = L10n.tr("validation.scoreRequired", lang: language)
+                        return
+                    }
+                }
+                let newGame = Game(
+                    name: trimmedName,
+                    nameZh: nameZhTrimmed.isEmpty ? nil : nameZhTrimmed,
+                    nameJa: nameJaTrimmed.isEmpty ? nil : nameJaTrimmed,
+                    aliases: aliases,
                     platform: platform,
-                    date: completionDateIsNone ? nil : completionDate,
-                    degree: degree,
-                    playtime: playtimeIsNone ? nil : parsedPlaytime,
-                    notes: notes,
-                    scoreGameplay: eGameplay ? sGameplay : nil,
-                    scoreDesign: eDesign ? sDesign : nil,
-                    scoreStory: eStory ? sStory : nil,
-                    scoreArt: eArt ? sArt : nil,
-                    scoreMusic: eMusic ? sMusic : nil,
-                    scorePerformance: ePerformance ? sPerformance : nil
+                    releaseDate: hasReleaseDate ? releaseDate : nil,
+                    developer: developer.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? nil : developer.trimmingCharacters(in: .whitespaces),
+                    publisher: publisher.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? nil : publisher.trimmingCharacters(in: .whitespaces),
+                    genre: genre.trimmingCharacters(in: .whitespaces).isEmpty ? nil : genre.trimmingCharacters(in: .whitespaces),
+                    coverData: artworkData[.poster],
+                    squareData: artworkGated[.square] == true ? artworkData[.square] : nil,
+                    landscapeData: artworkGated[.landscape] == true ? artworkData[.landscape] : nil,
+                    heroData: artworkGated[.hero] == true ? artworkData[.hero] : nil,
+                    logoData: artworkGated[.logo] == true ? artworkData[.logo] : nil,
+                    logoSize: logoSize,
+                    logoVertical: logoVertical,
+                    logoHorizontal: logoHorizontal,
+                    // 与上方校验同口径：入库用 trim 后的标题（iOS 编辑 sheet / 写字台保存也是 trim 口径）。
+                    reviewTitle: reviewTitle.trimmingCharacters(in: .whitespaces),
+                    reviewBody: reviewBody,
+                    status: status,
+                    version: hasCustomVersion ? customVersion : nil
                 )
-                completion.game = newGame
-                context.insert(completion)
-            }
+                context.insert(newGame)
+                newGame.groups = allGroups.filter { groupIDs.contains($0.persistentModelID) }
 
-            // 收藏家模式：仅当用户勾选「持有」才随新建游戏建一份实体持有（借的/订阅的不算持有）。
-            if collectorMode && createHolding {
-                let version = holdingVersion.trimmingCharacters(in: .whitespaces).isEmpty
-                    ? L10n.tr("copy.versionAuto", [1], lang: language)
-                    : holdingVersion.trimmingCharacters(in: .whitespaces)
-                let trimmedPrice = holdingPriceText.trimmingCharacters(in: .whitespaces)
-                let trimmedEst = holdingEstText.trimmingCharacters(in: .whitespaces)
-                let copy = PhysicalCopy(
-                    version: version,
-                    count: max(1, holdingCount),
-                    media: holdingMedia,
-                    regional: holdingRegional,
-                    condition: holdingCondition,
-                    acquisition: holdingAcquisition,
-                    platform: holdingPlatform.trimmingCharacters(in: .whitespaces),
-                    priceZh: language == "zh-Hans" ? Double(trimmedPrice) : nil,
-                    priceJa: language == "ja" ? Double(trimmedPrice) : nil,
-                    priceEn: language == "en" ? Double(trimmedPrice) : nil,
-                    estValueZh: language == "zh-Hans" ? Double(trimmedEst) : nil,
-                    estValueJa: language == "ja" ? Double(trimmedEst) : nil,
-                    estValueEn: language == "en" ? Double(trimmedEst) : nil,
-                    purchaseDate: holdingHasDate ? holdingDate : nil,
-                    notes: holdingNotes.trimmingCharacters(in: .whitespaces)
-                )
-                copy.game = newGame
-                context.insert(copy)
+                if status == .completed || status == .longRunning {
+                    let completion = Completion(
+                        platform: platform,
+                        date: completionDateIsNone ? nil : completionDate,
+                        degree: degree,
+                        playtime: playtimeIsNone ? nil : parsedPlaytime,
+                        notes: notes,
+                        scoreGameplay: eGameplay ? sGameplay : nil,
+                        scoreDesign: eDesign ? sDesign : nil,
+                        scoreStory: eStory ? sStory : nil,
+                        scoreArt: eArt ? sArt : nil,
+                        scoreMusic: eMusic ? sMusic : nil,
+                        scorePerformance: ePerformance ? sPerformance : nil
+                    )
+                    completion.game = newGame
+                    context.insert(completion)
+                }
+
+                // 收藏家模式：仅当用户勾选「持有」才随新建游戏建一份实体持有（借的/订阅的不算持有）。
+                if collectorMode && createHolding {
+                    let version =
+                        holdingVersion.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? L10n.tr("copy.versionAuto", [1], lang: language)
+                        : holdingVersion.trimmingCharacters(in: .whitespaces)
+                    let trimmedPrice = holdingPriceText.trimmingCharacters(in: .whitespaces)
+                    let trimmedEst = holdingEstText.trimmingCharacters(in: .whitespaces)
+                    let copy = PhysicalCopy(
+                        version: version,
+                        count: max(1, holdingCount),
+                        media: holdingMedia,
+                        regional: holdingRegional,
+                        condition: holdingCondition,
+                        acquisition: holdingAcquisition,
+                        platform: holdingPlatform.trimmingCharacters(in: .whitespaces),
+                        priceZh: language == "zh-Hans" ? NumericInput.parse(trimmedPrice) : nil,
+                        priceJa: language == "ja" ? NumericInput.parse(trimmedPrice) : nil,
+                        priceEn: language == "en" ? NumericInput.parse(trimmedPrice) : nil,
+                        estValueZh: language == "zh-Hans" ? NumericInput.parse(trimmedEst) : nil,
+                        estValueJa: language == "ja" ? NumericInput.parse(trimmedEst) : nil,
+                        estValueEn: language == "en" ? NumericInput.parse(trimmedEst) : nil,
+                        purchaseDate: holdingHasDate ? holdingDate : nil,
+                        notes: holdingNotes.trimmingCharacters(in: .whitespaces)
+                    )
+                    copy.game = newGame
+                    context.insert(copy)
+                }
+            } else {
+                guard let game else { return }
+                game.name = trimmedName
+                game.nameZh = nameZhTrimmed.isEmpty ? nil : nameZhTrimmed
+                game.nameJa = nameJaTrimmed.isEmpty ? nil : nameJaTrimmed
+                game.statusValue = status
+                game.version = hasCustomVersion ? customVersion : nil
+                game.platform = platform
+                game.aliases = aliases
+                game.releaseDate = hasReleaseDate ? releaseDate : nil
+                game.developer =
+                    developer.trimmingCharacters(in: .whitespaces).isEmpty ? nil : developer.trimmingCharacters(in: .whitespaces)
+                game.publisher =
+                    publisher.trimmingCharacters(in: .whitespaces).isEmpty ? nil : publisher.trimmingCharacters(in: .whitespaces)
+                game.genre = genre.trimmingCharacters(in: .whitespaces).isEmpty ? nil : genre.trimmingCharacters(in: .whitespaces)
+                for kind in ArtworkKind.allCases {
+                    let gated = kind.isToggleGated ? (artworkGated[kind] == true) : true
+                    game.setArtwork(kind, gated ? artworkData[kind] : nil)
+                }
+                game.logoSizeValue = logoSize
+                game.logoVerticalValue = logoVertical
+                game.logoHorizontalValue = logoHorizontal
+                game.reviewTitle = reviewTitle
+                game.reviewBody = reviewBody
+                game.groups = allGroups.filter { groupIDs.contains($0.persistentModelID) }
+                game.updatedAt = .now
             }
-        } else {
-            guard let game else { return }
-            game.name = trimmedName
-            game.nameZh = nameZhTrimmed.isEmpty ? nil : nameZhTrimmed
-            game.nameJa = nameJaTrimmed.isEmpty ? nil : nameJaTrimmed
-            game.statusValue = status
-            game.version = hasCustomVersion ? customVersion : nil
-            game.platform = platform
-            game.aliases = aliases
-            game.releaseDate = hasReleaseDate ? releaseDate : nil
-            game.developer = developer.trimmingCharacters(in: .whitespaces).isEmpty ? nil : developer.trimmingCharacters(in: .whitespaces)
-            game.publisher = publisher.trimmingCharacters(in: .whitespaces).isEmpty ? nil : publisher.trimmingCharacters(in: .whitespaces)
-            game.genre = genre.trimmingCharacters(in: .whitespaces).isEmpty ? nil : genre.trimmingCharacters(in: .whitespaces)
-            for kind in ArtworkKind.allCases {
-                let gated = kind.isToggleGated ? (artworkGated[kind] == true) : true
-                game.setArtwork(kind, gated ? artworkData[kind] : nil)
-            }
-            game.logoSizeValue = logoSize
-            game.logoVerticalValue = logoVertical
-            game.logoHorizontalValue = logoHorizontal
-            game.reviewTitle = reviewTitle
-            game.reviewBody = reviewBody
-            game.groups = allGroups.filter { groupIDs.contains($0.persistentModelID) }
-            game.updatedAt = .now
+            guard Persistence.commit(context) else { return }
+            // 图片可能已变更（编辑写回 / 新建带图），解码缓存按模型 ID 做 key，需全量失效。
+            ImageDecodeCache.bump()
+            dismiss()
+
         }
-        try? context.save()
-        // 图片可能已变更（编辑写回 / 新建带图），解码缓存按模型 ID 做 key，需全量失效。
-        ImageDecodeCache.bump()
-        dismiss()
     }
 }
 
@@ -929,7 +954,8 @@ struct ArtworkRow: View {
     }
 
     @Environment(\.appLanguageCode) private var language
-    @AppStorage("steamGridDBKey") private var steamGridDBKey = ""
+    @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
+    private var steamGridDBKey: String { artworkCredentials.value }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

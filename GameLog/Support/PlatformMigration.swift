@@ -128,9 +128,10 @@ enum PlatformMigration {
         // 三处存储各一次 `IN` 查询（命中通常 0 行），不再每启动把三张表整个物化进对象图。
         // 此前那是启动期最重的一笔开销：全库冷启动时它与首帧的全库 fetch 抢同一个连接。
         let oldNames = Array(renames.keys)
-        if let completions = try? context.fetch(
+        let completions = try context.fetch(
             FetchDescriptor<Completion>(predicate: #Predicate { oldNames.contains($0.platform) })
-        ) {
+        )
+        do {
             for completion in completions {
                 if let newName = renames[completion.platform], completion.platform != newName {
                     completion.platform = newName
@@ -138,19 +139,21 @@ enum PlatformMigration {
                 }
             }
         }
-        if let games = try? context.fetch(
+        let gamesWithOldPlatform = try context.fetch(
             FetchDescriptor<Game>(predicate: #Predicate { oldNames.contains($0.platform) })
-        ) {
-            for game in games {
+        )
+        do {
+            for game in gamesWithOldPlatform {
                 if let newName = renames[game.platform], game.platform != newName {
                     game.platform = newName
                     changed = true
                 }
             }
         }
-        if let copies = try? context.fetch(
+        let copies = try context.fetch(
             FetchDescriptor<PhysicalCopy>(predicate: #Predicate { oldNames.contains($0.platform) })
-        ) {
+        )
+        do {
             for copy in copies {
                 if let newName = renames[copy.platform], copy.platform != newName {
                     copy.platform = newName
@@ -163,18 +166,21 @@ enum PlatformMigration {
         // 记录↔条目的绑定键（备份往返按它挂接）。只取需要的行（命中通常 0 行），
         // 新行在 `Game.init` 已当场赋值。与上面平台改名同一条纪律：不用一次性闸门 ——
         // 导入的备份可能带 nil 进来（由 applyGame 兜底，此处再兜一层）。
-        if let games = try? context.fetch(
+        let gamesWithoutID = try context.fetch(
             FetchDescriptor<Game>(predicate: #Predicate { $0.localId == nil })
-        ) {
-            for game in games {
+        )
+        do {
+            for game in gamesWithoutID {
                 game.localId = UUID()
                 changed = true
             }
         }
 
         let logoRewriteKey = "migration.logoVerticalBottom20260828"
-        if !UserDefaults.standard.bool(forKey: logoRewriteKey) {
-            if let games = try? context.fetch(FetchDescriptor<Game>()) {
+        let shouldRewriteLogo = !UserDefaults.standard.bool(forKey: logoRewriteKey)
+        if shouldRewriteLogo {
+            let games = try context.fetch(FetchDescriptor<Game>())
+            do {
                 for game in games {
                     if game.logoVertical == LogoBannerVertical.center.rawValue {
                         game.logoVertical = LogoBannerVertical.bottom.rawValue
@@ -182,7 +188,6 @@ enum PlatformMigration {
                     }
                 }
             }
-            UserDefaults.standard.set(true, forKey: logoRewriteKey)
         }
 
         // ExternalGameRecord 的 nintendo/BEE 改名**不在这里做**：`sanitizeDatabase` 已经用一条
@@ -192,6 +197,7 @@ enum PlatformMigration {
         // 迁移幂等（改动前后值相等时不重复标记），但 save 失败必须暴露：闸门/重跑语义
         // 依赖 save 真正落盘。静默 `try?` 会让用户以为已迁移（2026-09-05 审计）。
         // 失败时抛给调用方（启动迁移调用点 catch 记日志，不阻断启动）。
-        if changed { try context.save() }
+        if changed { BackupDirty.mark(); try context.save() }
+        if shouldRewriteLogo { UserDefaults.standard.set(true, forKey: logoRewriteKey) }
     }
 }

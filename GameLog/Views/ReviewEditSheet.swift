@@ -8,6 +8,8 @@ import SwiftData
 /// 不做预览（要预览直接看详情页渲染，双端用同一个 `MarkdownReviewView`）。
 /// 保存才写回，取消 / 关闭不写回。
 struct ReviewEditSheet: View {
+    @State private var isSaving = false
+
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguageCode) private var language
@@ -48,13 +50,21 @@ struct ReviewEditSheet: View {
             reviewTitle = game.reviewTitle
             reviewBody = game.reviewBody
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     private func save() {
-        game.reviewTitle = reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        game.reviewBody = reviewBody
-        try? context.save()
-        dismiss()
+        guard !isSaving else { return }
+        isSaving = true
+            Persistence.perform {
+                defer { isSaving = false }
+                game.reviewTitle = reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                game.reviewBody = reviewBody
+                guard Persistence.commit(context) else { return }
+                dismiss()
+
+            }
     }
 }
 

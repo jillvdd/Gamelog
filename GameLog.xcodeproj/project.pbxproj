@@ -9,10 +9,24 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		10000000000000000000000F /* GameLog */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+            exceptions = (200000000000000000000001, 200000000000000000000002);
 			path = GameLog;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+        200000000000000000000001 = {
+            isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+            membershipExceptions = ("Resources/Info-iOS.plist");
+            target = 100000000000000000000004;
+        };
+        200000000000000000000002 = {
+            isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+            membershipExceptions = ("Resources/Info-iOS.plist");
+            target = 100000000000000000000014;
+        };
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileReference section */
 		100000000000000000000003 /* GameLog.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GameLog.app; sourceTree = BUILT_PRODUCTS_DIR; };

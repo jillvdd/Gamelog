@@ -130,7 +130,7 @@ enum DevStore {
         let name = source.lastPathComponent
         let dest = dir.appendingPathComponent(name)
         let srcDir = source.deletingLastPathComponent()
-        let supportName = ".\(name)_SUPPORT"
+        let supportName = ".\(source.deletingPathExtension().lastPathComponent)_SUPPORT"
         let items: [(URL, URL)] = [
             (source, dest),
             (URL(fileURLWithPath: source.path + "-wal"),

@@ -3,6 +3,8 @@ import SwiftData
 
 /// 追加/编辑一条通关记录。首条记录评分必填（不可跳过），后续记录可跳过评分。
 struct CompletionEditView: View {
+    @State private var isSaving = false
+
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dismiss) private var dismiss
@@ -89,10 +91,12 @@ struct CompletionEditView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(L10n.tr("common.save", lang: language)) { save() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(isSaving)
             }
         }
         .alert(
@@ -104,6 +108,8 @@ struct CompletionEditView: View {
             Text(verbatim: validationError ?? "")
         }
         .onAppear(perform: load)
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     private func load() {
@@ -133,54 +139,62 @@ struct CompletionEditView: View {
     private var parsedPlaytime: Double? {
         let t = playtimeText.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return nil }
-        return Double(t)
+        return NumericInput.parse(t)
     }
 
     private func save() {
-        let t = playtimeText.trimmingCharacters(in: .whitespaces)
-        if !playtimeIsNone && !t.isEmpty {
-            guard let value = Double(t), value >= 0 else {
-                validationError = L10n.tr("validation.playtimeInvalid", lang: language)
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            guard game.isLive else { return }
+            if let completion, !completion.isLive { return }
+            let t = playtimeText.trimmingCharacters(in: .whitespaces)
+            if !playtimeIsNone && !t.isEmpty {
+                guard NumericInput.parse(t) != nil else {
+                    validationError = L10n.tr("validation.playtimeInvalid", lang: language)
+                    return
+                }
+            }
+            // 首条记录至少评一维；后续记录全关 = 跳过评分（合法）。
+            let anyEnabled = eGameplay || eDesign || eStory || eArt || eMusic || ePerformance
+            if isFirst && !anyEnabled {
+                validationError = L10n.tr("validation.scoreRequired", lang: language)
                 return
             }
-        }
-        // 首条记录至少评一维；后续记录全关 = 跳过评分（合法）。
-        let anyEnabled = eGameplay || eDesign || eStory || eArt || eMusic || ePerformance
-        if isFirst && !anyEnabled {
-            validationError = L10n.tr("validation.scoreRequired", lang: language)
-            return
-        }
 
-        if let completion {
-            completion.platform = platform
-            completion.date = dateIsNone ? nil : date
-            completion.degree = degree
-            completion.playtime = playtimeIsNone ? nil : parsedPlaytime
-            completion.notes = notes
-            completion.scoreGameplay = eGameplay ? sGameplay : nil
-            completion.scoreDesign = eDesign ? sDesign : nil
-            completion.scoreStory = eStory ? sStory : nil
-            completion.scoreArt = eArt ? sArt : nil
-            completion.scoreMusic = eMusic ? sMusic : nil
-            completion.scorePerformance = ePerformance ? sPerformance : nil
-        } else {
-            let newCompletion = Completion(
-                platform: platform,
-                date: dateIsNone ? nil : date,
-                degree: degree,
-                playtime: playtimeIsNone ? nil : parsedPlaytime,
-                notes: notes,
-                scoreGameplay: eGameplay ? sGameplay : nil,
-                scoreDesign: eDesign ? sDesign : nil,
-                scoreStory: eStory ? sStory : nil,
-                scoreArt: eArt ? sArt : nil,
-                scoreMusic: eMusic ? sMusic : nil,
-                scorePerformance: ePerformance ? sPerformance : nil
-            )
-            newCompletion.game = game
-            context.insert(newCompletion)
+            if let completion {
+                completion.platform = platform
+                completion.date = dateIsNone ? nil : date
+                completion.degree = degree
+                completion.playtime = playtimeIsNone ? nil : parsedPlaytime
+                completion.notes = notes
+                completion.scoreGameplay = eGameplay ? sGameplay : nil
+                completion.scoreDesign = eDesign ? sDesign : nil
+                completion.scoreStory = eStory ? sStory : nil
+                completion.scoreArt = eArt ? sArt : nil
+                completion.scoreMusic = eMusic ? sMusic : nil
+                completion.scorePerformance = ePerformance ? sPerformance : nil
+            } else {
+                let newCompletion = Completion(
+                    platform: platform,
+                    date: dateIsNone ? nil : date,
+                    degree: degree,
+                    playtime: playtimeIsNone ? nil : parsedPlaytime,
+                    notes: notes,
+                    scoreGameplay: eGameplay ? sGameplay : nil,
+                    scoreDesign: eDesign ? sDesign : nil,
+                    scoreStory: eStory ? sStory : nil,
+                    scoreArt: eArt ? sArt : nil,
+                    scoreMusic: eMusic ? sMusic : nil,
+                    scorePerformance: ePerformance ? sPerformance : nil
+                )
+                newCompletion.game = game
+                context.insert(newCompletion)
+            }
+            guard Persistence.commit(context) else { return }
+            dismiss()
+
         }
-        try? context.save()
-        dismiss()
     }
 }

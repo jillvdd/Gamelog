@@ -77,15 +77,18 @@ struct GroupPickerSheet: View {
         Binding(
             get: { game.groups.contains { $0.persistentModelID == group.persistentModelID } },
             set: { on in
-                guard game.isLive, group.isLive else { return }
-                if on {
-                    if !game.groups.contains(where: { $0.persistentModelID == group.persistentModelID }) {
-                        game.groups.append(group)
+                Persistence.perform {
+                    guard game.isLive, group.isLive else { return }
+                    if on {
+                        if !game.groups.contains(where: { $0.persistentModelID == group.persistentModelID }) {
+                            game.groups.append(group)
+                        }
+                    } else {
+                        game.groups.removeAll { $0.persistentModelID == group.persistentModelID }
                     }
-                } else {
-                    game.groups.removeAll { $0.persistentModelID == group.persistentModelID }
+                    guard Persistence.commit(context) else { return }
+
                 }
-                try? context.save()
             }
         )
     }

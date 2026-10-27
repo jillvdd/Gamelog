@@ -35,15 +35,19 @@ struct GroupGamePickerView: View {
     }
 
     private func toggle(_ game: Game) {
-        // 纵深守卫：分组可能已被整库替换删掉，`group.games` 读一下就是 SwiftData fatal
-        //（本页是 popover，不会随根视图的状态重置一起关掉）。
-        guard group.isLive, game.isLive else { return }
-        if let idx = group.games.firstIndex(where: { $0.persistentModelID == game.persistentModelID }) {
-            group.games.remove(at: idx)
-        } else {
-            group.games.append(game)
+        Persistence.perform {
+            // 纵深守卫：分组可能已被整库替换删掉，`group.games` 读一下就是 SwiftData fatal
+            //（本页是 popover，不会随根视图的状态重置一起关掉）。
+            guard group.isLive, game.isLive else { return }
+            if let idx = group.games.firstIndex(where: { $0.persistentModelID == game.persistentModelID }) {
+                group.games.remove(at: idx)
+            } else {
+                group.games.append(game)
+            }
+            game.updatedAt = .now
+            guard Persistence.commit(context) else { return }
+
         }
-        try? context.save()
     }
 
     var body: some View {

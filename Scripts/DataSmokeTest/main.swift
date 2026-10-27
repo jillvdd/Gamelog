@@ -960,8 +960,10 @@ do {
     let noGames = tmpDir.appendingPathComponent("datasmoke-nogames.json")
     try "{\"version\":1,\"exportedAt\":\"2026-01-01T00:00:00Z\",\"groups\":[]}"
         .data(using: .utf8)!.write(to: noGames)
-    let ngScan = try StreamingBackupReader.scan(url: noGames)
-    check("流式/非法: 缺 games 键 → hasGamesKey=false", !ngScan.hasGamesKey)
+    var missingGamesRejected = false
+    do { _ = try StreamingBackupReader.scan(url: noGames) }
+    catch is DecodingError { missingGamesRejected = true }
+    check("流式/非法: 缺 games 键 → 拒绝文件", missingGamesRejected)
 
     let truncated = tmpDir.appendingPathComponent("datasmoke-trunc.json")
     try prettyData.prefix(prettyData.count / 2).write(to: truncated)
@@ -2766,7 +2768,7 @@ do {
     inContext { context in
         if let goose = try context.fetch(FetchDescriptor<Game>())
             .first(where: { $0.name == "Untitled Goose Game" }) {
-            GameMerger.ignoreRecords(linkedTo: goose, in: context)
+            try GameMerger.ignoreRecords(linkedTo: goose, in: context)
             context.delete(goose)
         }
     }

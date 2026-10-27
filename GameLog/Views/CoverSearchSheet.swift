@@ -11,7 +11,8 @@ struct CoverSearchSheet: View {
     var initialTerm: String = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguageCode) private var language
-    @AppStorage("steamGridDBKey") private var apiKey = ""
+    @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
+    private var apiKey: String { artworkCredentials.value }
 
     @State private var searchText = ""
     @State private var results: [SteamGridDBGameHit] = []

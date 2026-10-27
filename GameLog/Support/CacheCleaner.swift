@@ -16,7 +16,7 @@ enum CacheCleaner {
     /// 磁盘缓存占用（URLCache 磁盘部分 + 临时目录文件总字节数）。
     static func diskSize() -> Int64 {
         let urlCacheDisk = URLCache.shared.currentDiskUsage
-        return Int64(urlCacheDisk) + directorySize(FileManager.default.temporaryDirectory)
+        return Int64(urlCacheDisk) + directorySize(AppTemporaryFiles.root)
     }
 
     /// 清空缓存，返回本次释放的磁盘字节数（best effort）。
@@ -26,7 +26,7 @@ enum CacheCleaner {
         URLCache.shared.removeAllCachedResponses()
         GameCardView.clearCoverCache()
         PlatformIconLoader.clearCaches()
-        removeContents(of: FileManager.default.temporaryDirectory)
+        AppTemporaryFiles.clearAbandonedSessions()
         return Int64(max(0, before - diskSize()))
     }
 
@@ -49,11 +49,4 @@ enum CacheCleaner {
         return total
     }
 
-    private static func removeContents(of dir: URL) {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
-        for item in items {
-            try? fm.removeItem(at: item)
-        }
-    }
 }

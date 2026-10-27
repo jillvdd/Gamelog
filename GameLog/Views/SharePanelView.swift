@@ -1565,7 +1565,7 @@ struct SharePanelView: View {
 
     private func applyRendered(_ data: Data) {
         renderedData = data
-        let url = FileManager.default.temporaryDirectory
+        let url = AppTemporaryFiles.directory
             .appendingPathComponent("GameLog-share-\(UUID().uuidString.prefix(6)).\(exportFormat.fileExtension)")
         if (try? data.write(to: url)) != nil {
             shareURL = url
@@ -1608,7 +1608,7 @@ struct SharePanelView: View {
 
     private func writeGrid9Files(_ datas: [Data]) -> [URL] {
         guard !datas.isEmpty else { return [] }
-        let dir = FileManager.default.temporaryDirectory
+        let dir = AppTemporaryFiles.directory
             .appendingPathComponent("GameLog-grid9-\(UUID().uuidString.prefix(6))", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let ext = exportFormat.fileExtension

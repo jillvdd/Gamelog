@@ -662,9 +662,12 @@ struct NewGroupSheet: View {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(L10n.tr("common.save", lang: language)) {
-                    context.insert(GameGroup(name: trimmed))
-                    dismiss()
-                }
+                    Persistence.perform {
+                        guard Persistence.createGroup(trimmed, in: context) else { return }
+                        dismiss()
+
+                    }
+            }
                 .keyboardShortcut(.defaultAction)
                 .disabled(trimmed.isEmpty || isDuplicate)
             }

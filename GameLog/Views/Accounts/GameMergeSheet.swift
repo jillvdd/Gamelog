@@ -9,6 +9,8 @@ import SwiftData
 /// 取舍只有一条：**target 优先，source 补空**（详见 `GameMerger.merge`）。
 /// 界面上把这条讲清楚，是因为它决定了用户该选哪一边 —— 用户对两条的期待往往不一样。
 struct GameMergeSheet: View {
+    @State private var isSaving = false
+
     /// 要并入的条目的 ID，**不是引用**。
     ///
     /// 项目硬规矩（HANDOVER §「@State 永不持有 @Model」）：这张 sheet 可能开在
@@ -44,6 +46,8 @@ struct GameMergeSheet: View {
                     .onAppear { dismiss() }
             }
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
     }
 
     // MARK: - 解析
@@ -153,6 +157,7 @@ struct GameMergeSheet: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
             }
         }
     }
@@ -174,11 +179,17 @@ struct GameMergeSheet: View {
     /// 合并。`merge` 会**删掉 source**，所以先把本页切到不碰它的空态，避免 SwiftUI
     /// 在同一个更新周期里再去读一个已删除对象。
     private func merge(_ source: Game) {
-        guard let target else { return }
-        isMerging = true
-        GameMerger.merge(source, into: target, in: context)
-        try? context.save()
-        ImageDecodeCache.bump()
-        dismiss()
+        guard !isSaving else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            guard let target else { return }
+            isMerging = true
+            GameMerger.merge(source, into: target, in: context)
+            guard Persistence.commit(context) else { isMerging = false; return }
+            ImageDecodeCache.bump()
+            dismiss()
+
+        }
     }
 }

@@ -51,6 +51,11 @@ enum ExternalAccountBinder {
         let isNew: Bool
     }
 
+    private static func saveOrRollback(_ context: ModelContext) throws {
+        do { try context.save() }
+        catch { context.rollback(); throw error }
+    }
+
     // MARK: - Nintendo：系统登录会话 + 手工粘贴兜底
 
     /// ① 起一个登录请求。UI 拿 `url` 去开 `ASWebAuthenticationSession`，
@@ -70,6 +75,7 @@ enum ExternalAccountBinder {
                                       in context: ModelContext,
                                       language: AppLanguage,
                                       titleLocale: ExternalTitleLocale = .followApp) async throws -> LinkOutcome {
+        let generation = LibraryIOGate.shared.generation
         guard let parsed = NintendoAPI.parseCallback(callback) else {
             throw AccountLinkError.invalidInput
         }
@@ -87,6 +93,9 @@ enum ExternalAccountBinder {
             let authorized = NintendoAuthService(sessionTokenProvider: { sessionToken })
             let identity = try await NintendoAccountService(auth: authorized).resolveIdentity()
 
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
+            guard generation == LibraryIOGate.shared.generation else { throw CancellationError() }
             let outcome = try resolveAccount(
                 provider: .nintendo,
                 externalAccountId: identity.externalAccountId,
@@ -105,7 +114,7 @@ enum ExternalAccountBinder {
                                            provider: .nintendo, localId: outcome.account.localId)
             outcome.account.credentialState = .active
             outcome.account.credentialExpiresAt = nil   // 会话 token 无明确到期字段，不编
-            try context.save()
+            BackupDirty.mark(); try saveOrRollback(context)
             return outcome
         } catch let error as ExternalAPIError {
             throw AccountLinkError.service(error)
@@ -118,6 +127,7 @@ enum ExternalAccountBinder {
     static func linkPlayStation(npsso raw: String, in context: ModelContext,
                                 language: AppLanguage,
                                 titleLocale: ExternalTitleLocale = .followApp) async throws -> LinkOutcome {
+        let generation = LibraryIOGate.shared.generation
         let npsso = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // 先在当地挡一道：NPSSO 是 64 个 URL-safe 字符。挡在这里的意义不是"校验"，而是
         // 别拿一段明显不是 NPSSO 的东西（比如用户误粘的密码）去撞 Sony 的接口。
@@ -136,6 +146,9 @@ enum ExternalAccountBinder {
 
         do {
             let identity = try await PSNAccountService(auth: auth).resolveIdentity()
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
+            guard generation == LibraryIOGate.shared.generation else { throw CancellationError() }
             let outcome = try resolveAccount(
                 provider: .playstation,
                 externalAccountId: identity.externalAccountId,
@@ -166,7 +179,7 @@ enum ExternalAccountBinder {
             // ⚠️ `credentialExpiresAt` 这里**不写**：`PSNIdentity` 不含到期信息，
             //    真正的到期时间要等第一次同步换 token 时才拿到。宁可不显示，也不编一个日期。
             outcome.account.credentialExpiresAt = nil
-            try context.save()
+            BackupDirty.mark(); try saveOrRollback(context)
             return outcome
         } catch let error as ExternalAPIError {
             throw AccountLinkError.service(error)
@@ -192,12 +205,16 @@ enum ExternalAccountBinder {
     static func linkXbox(apiKey raw: String, in context: ModelContext,
                          language: AppLanguage,
                          titleLocale: ExternalTitleLocale = .followApp) async throws -> LinkOutcome {
+        let generation = LibraryIOGate.shared.generation
         let apiKey = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else { throw AccountLinkError.invalidInput }
 
         let auth = XboxAuthService(apiKeyProvider: { apiKey })
         do {
             let identity = try await XboxAccountService(auth: auth).resolveIdentity()
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
+            guard generation == LibraryIOGate.shared.generation else { throw CancellationError() }
             let outcome = try resolveAccount(
                 provider: .xbox,
                 externalAccountId: identity.externalAccountId,
@@ -219,7 +236,7 @@ enum ExternalAccountBinder {
             // ⚠️ `credentialExpiresAt` **不写**：这个 key 的语义是「长期有效、不轮换」，
             //    服务端也从不回报任何到期信息。宁可不显示，也不编一个日期。
             outcome.account.credentialExpiresAt = nil
-            try context.save()
+            BackupDirty.mark(); try saveOrRollback(context)
             return outcome
         } catch let error as ExternalAPIError {
             throw AccountLinkError.service(error)
@@ -236,7 +253,7 @@ enum ExternalAccountBinder {
     static func unbind(_ account: LinkedAccount, in context: ModelContext) throws {
         try AccountCredentialStore.deleteAll(provider: account.provider, localId: account.localId)
         context.delete(account)
-        try context.save()
+        BackupDirty.mark(); try saveOrRollback(context)
     }
 
     // MARK: - 清空导入数据
@@ -321,7 +338,7 @@ enum ExternalAccountBinder {
             }
         }
 
-        try context.save()
+        BackupDirty.mark(); try saveOrRollback(context)
         return report
     }
 
@@ -437,7 +454,7 @@ enum ExternalAccountBinder {
             context.delete(game)
             deleted += 1
         }
-        if deleted > 0 { try context.save() }
+        if deleted > 0 { BackupDirty.mark(); try saveOrRollback(context) }
         return deleted
     }
 
@@ -456,7 +473,7 @@ enum ExternalAccountBinder {
         guard !stillReferenced else { return false }
         guard isPristineImportGame(game, recordFirstSeenAt: nil) else { return false }
         context.delete(game)
-        try context.save()
+        BackupDirty.mark(); try saveOrRollback(context)
         return true
     }
 
@@ -514,7 +531,7 @@ enum ExternalAccountBinder {
         }
         guard !doomed.isEmpty else { return 0 }
         for record in doomed { context.delete(record) }
-        try context.save()
+        BackupDirty.mark(); try saveOrRollback(context)
         return doomed.count
     }
 

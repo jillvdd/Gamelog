@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// 后台备份导入执行器：在独立 ModelContext 里解码 + 删库重建 + save，全程不出主线程。
+/// 后台备份导入执行器：在独立 ModelContext 里解码 + 删库重建 + save，全程不占用主线程。
 ///
 /// 用法（调用方在 @MainActor）：先 `BackupManager.decode` 得 DTO（IBAction 内同步读完 Data），
 /// 再 `Task.detached` 里 `BackupImporter(modelContainer:)` 执行 `applyDTO`，成功后回主线程
@@ -17,9 +17,12 @@ actor BackupImporter {
     ///   - dto: 已解码的备份（调用方在主线程 `BackupManager.decode` 得到）。
     ///   - onProgress: 已处理游戏数/总数（约每 50 个游戏一次 + 末尾一次），后台线程回调，
     ///     调用方负责 hop 回主线程（如 `MainActor.run`）再更新 UI。
-    func applyDTO(_ dto: BackupDTO, onProgress: @escaping (Int, Int) -> Void) throws {
+    func applyDTO(_ dto: BackupDTO, onProgress: @escaping (Int, Int) -> Void, coordinated: Bool = true, allowEmpty: Bool = false) async throws {
         // 0 款游戏 = 空文件/结构损坏：绝不当成「清空库」执行（2026-10-21 加固）。
-        guard !dto.games.isEmpty else { throw ImportError.emptyBackup }
+        guard allowEmpty || BackupValidation.hasContent(games: dto.games.count, groups: dto.groups, accounts: dto.accounts, records: dto.records) else { throw ImportError.emptyBackup }
+        for game in dto.games { try BackupValidation.game(game) }
+        if coordinated { await LibraryIOGate.shared.acquire() }
+        defer { if coordinated { LibraryIOGate.shared.release() } }
         let session = try BackupManager.beginReplace(
             groups: dto.groups, into: modelContext, batching: false)
         try session.applyAccounts(dto.accounts)
@@ -43,12 +46,17 @@ actor BackupImporter {
     func applyStreaming(url: URL, requestAccess: Bool, scan: BackupScanResult,
                         groups: [GroupDTO], accounts: [LinkedAccountDTO]?,
                         records: [ExternalRecordDTO]?,
-                        onProgress: @escaping @Sendable (Int, Int) -> Void) throws {
+                        onProgress: @escaping @Sendable (Int, Int) -> Void,
+                        coordinated: Bool = true, prevalidated: Bool = false, allowEmpty: Bool = false) async throws {
         let didStart = requestAccess ? url.startAccessingSecurityScopedResource() : false
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
         // 清库之前就拒绝：0 款的备份（空文件/扫描结构假有效）不能把现有库换没。
-        guard !scan.gameRanges.isEmpty else { throw ImportError.emptyBackup }
+        guard allowEmpty || BackupValidation.hasContent(games: scan.gameRanges.count, groups: groups, accounts: accounts, records: records) else { throw ImportError.emptyBackup }
         let total = max(1, scan.gameRanges.count)
+        let validationHeader = BackupHeaderData(groups: groups, accounts: accounts, records: records, customization: BackupCustomization())
+        if !prevalidated { try BackupValidation.file(at: url, scan: scan, header: validationHeader) }
+        if coordinated { await LibraryIOGate.shared.acquire() }
+        defer { if coordinated { LibraryIOGate.shared.release() } }
         do {
             let session = try BackupManager.beginReplace(groups: groups, into: modelContext, batching: true)
             try session.applyAccounts(accounts)

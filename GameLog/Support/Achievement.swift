@@ -19,7 +19,7 @@ import Foundation
 /// Gamerscore 完成度的环（2026-09-18 用户要求「xbox也要一个百分比环用来凸显
 /// 已经获得的 gamerscore」）。除此之外不派生任何东西：「还差几个成就」这类
 /// 目前没有人读的字段不留（同 `XboxAccountIdentity.hasRealGamertag` 那条纪律）。
-struct AchievementProgress: Equatable, Hashable, Codable {
+struct AchievementProgress: Equatable, Hashable, Codable, Sendable {
     /// 已获得的成就数。`0` 是合法状态（有成就套但一个都没拿到），不是「没有数据」。
     var earned: Int
     /// 成就总数。
