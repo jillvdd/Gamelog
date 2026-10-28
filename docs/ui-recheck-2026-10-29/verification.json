@@ -1,0 +1,33 @@
+{
+  "AdaptiveLayoutTest": {
+    "exitCode": 0,
+    "passed": 61,
+    "failed": 0
+  },
+  "SafetyRegression": {
+    "exitCode": 0,
+    "passed": 118,
+    "failed": 0
+  },
+  "localization": {
+    "keysPerLanguage": 647,
+    "missing": 0
+  },
+  "builds": {
+    "mac": {
+      "configuration": "Debug",
+      "result": "succeeded",
+      "log": "/tmp/gamelog-ui-recheck/build-mac-verified.log"
+    },
+    "ios": {
+      "configuration": "Debug",
+      "result": "succeeded",
+      "log": "/tmp/gamelog-ui-recheck/build-ios-verified.log"
+    }
+  },
+  "sourceSHA256": {
+    "GameLog/Views/HomeCarousel.swift": "6a388a09b6330d3605feaca272e014f0aff869e660c75b11cce9aa6a2416d3b3",
+    "GameLog/Views/GameDetailView.swift": "97987f39c7c04cc058d401ecef5c90684d2689487d1b135b33fd10e7276d6a59"
+  },
+  "protectedExpressions": "unchanged against pre-task snapshot"
+}

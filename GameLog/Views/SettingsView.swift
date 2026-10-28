@@ -83,6 +83,17 @@ struct SettingsView: View {
     #endif
 
     var body: some View {
+        #if os(macOS)
+        settingsForm
+        #else
+        NavigationStack {
+            settingsForm
+                .navigationTitle(L10n.tr("tab.settings", lang: language))
+        }
+        #endif
+    }
+
+    private var settingsForm: some View {
         Form {
             Section(L10n.tr("settings.language", lang: language)) {
                 Picker(L10n.tr("settings.language", lang: language), selection: $languageCode) {
@@ -117,8 +128,9 @@ struct SettingsView: View {
 
                 #if os(macOS)
                 LabeledContent(L10n.tr("settings.icon", lang: language)) {
-                    HStack {
+                    SettingsImageActions {
                         iconPreview
+                    } actions: {
                         Button(L10n.tr("settings.chooseImage", lang: language)) { pickImage(for: .icon) }
                             .appStandardButton()
                         Button(L10n.tr("image.photoLibrary", lang: language)) { showingIconLibrary = true }
@@ -228,6 +240,8 @@ struct SettingsView: View {
                 }
             }
 
+            .adaptivePreviewAnchor("storage")
+
             #if !os(macOS)
             // iOS 无 app 菜单，「关于」入口放设置页底部（macOS 走 App 名菜单 → 关于）。
             Section {
@@ -240,6 +254,9 @@ struct SettingsView: View {
             #endif
         }
         .formStyle(.grouped)
+        #if DEBUG
+        .modifier(AdaptivePreviewScroll())
+        #endif
         .onAppear { refreshCacheSize() }
         #if os(macOS)
         .frame(width: 520, height: 720)
@@ -440,6 +457,15 @@ private struct SettingsImageActions<Preview: View, Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
+        #if os(macOS)
+        // Measure each action at its readable width and wrap the row instead of
+        // allowing native button labels to truncate in longer translations.
+        WrappingLayout(spacing: 8, lineSpacing: 10) {
+            preview()
+            actions()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #else
         ViewThatFits(in: .horizontal) {
             HStack {
                 preview()
@@ -451,5 +477,6 @@ private struct SettingsImageActions<Preview: View, Actions: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        #endif
     }
 }

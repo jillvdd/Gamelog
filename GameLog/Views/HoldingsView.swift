@@ -285,7 +285,7 @@ struct HoldingsView: View {
 
     /// 网格视图：首图当主视觉 + 余下 +N 角标。
     private var gridModeContent: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 16, alignment: .top)], spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 360), spacing: 16, alignment: .top)], spacing: 16) {
             ForEach(sortedCopies) { copy in
                 CopyGridCellView(
                     copy: copy,
@@ -446,7 +446,7 @@ private struct CopyGridCellView: View {
     /// 避免 Image 自带比例撑高单元格导致与相邻卡片重叠）。
     private var thumbnailGrid: some View {
         Color.clear
-            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .aspectRatio(1.0, contentMode: .fit)
             .overlay {
                 if let data = firstImage, let image = AppImage(data: data) {
                     // 按钮化：按压反馈（原 onTapGesture 无视觉响应）。
@@ -455,7 +455,7 @@ private struct CopyGridCellView: View {
                     } label: {
                         Image(appImage: image)
                             .resizable()
-                            .scaledToFill()
+                            .aspectRatio(contentMode: image.letterboxes(inBoxAspect: 1.0) ? .fit : .fill)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))

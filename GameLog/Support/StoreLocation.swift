@@ -17,7 +17,7 @@ enum StoreLocation {
     static var appSupportDirectory: URL {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "--gamelog-test-root"), index + 1 < arguments.count {
+        if let index = arguments.firstIndex(where: { $0 == "--gamelog-test-root" || $0 == "-gamelog-test-root" }), index + 1 < arguments.count {
             return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
                 .appendingPathComponent("Library/Application Support", isDirectory: true)
         }

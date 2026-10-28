@@ -24,7 +24,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--languages", default="zh-Hans,en,ja")
     parser.add_argument("--pages", default="library:wideCard,library:grid,library:list,detail,stats,settings,links,new-game,edit-game,completion,review,holdings,copy,share,rankings,groups,account,add-account,about")
-    parser.add_argument("--anchor", default="", choices=["", "scores", "external-records", "details"])
+    parser.add_argument("--anchor", default="", choices=["", "scores", "external-records", "details", "completions", "completion-scores"])
     parser.add_argument("--provider", choices=["nintendo", "playstation", "xbox"], default="nintendo")
     parser.add_argument("--carousel-page", type=int, default=0, choices=range(5))
     parser.add_argument("--appearance", default="light", choices=["light", "dark"])

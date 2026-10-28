@@ -537,11 +537,17 @@ struct LibraryView: View {
         //
         // 旧键迁移后**不删除**：删了也读不到值（新键已写），而留着可让回退旧版本时不丢偏好。
         .onAppear {
-            #if DEBUG && os(iOS)
+            #if DEBUG
             if AdaptivePreviewLibrary.isEnabled,
                (ProcessInfo.processInfo.arguments.contains("--gamelog-preview-detail") || AdaptivePreviewLibrary.page == "detail"),
                selectedGame == nil {
-                selectedGame = liveGames.first { $0.name.hasPrefix("The Legend of Zelda") }
+                if let game = liveGames.first(where: { $0.name.hasPrefix("The Legend of Zelda") }) {
+                    #if os(macOS)
+                    if path.isEmpty { path.append(game) }
+                    #else
+                    selectedGame = game
+                    #endif
+                }
             }
             #endif
             if CommandLine.arguments.contains("-OpenShare") || CommandLine.arguments.contains("-OpenSingleShare") {

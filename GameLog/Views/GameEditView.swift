@@ -324,17 +324,16 @@ struct GameEditView: View {
     var body: some View {
         Form {
             Section(L10n.tr("game.status", lang: language)) {
-                Picker("", selection: $status) {
-                    ForEach(GameStatus.allCases) { s in
-                        Text(verbatim: L10n.tr(s.labelKey, lang: language)).tag(s)
+                LabeledContent(L10n.tr("game.status", lang: language)) {
+                    Picker("", selection: $status) {
+                        ForEach(GameStatus.allCases) { s in
+                            Text(verbatim: L10n.tr(s.labelKey, lang: language)).tag(s)
+                        }
                     }
+                    .labelsHidden()
+                    // Seven translated states exceed a standard macOS sheet width.
+                    .pickerStyle(.menu)
                 }
-                .labelsHidden()
-                #if os(macOS)
-                .pickerStyle(.segmented)
-                #else
-                .pickerStyle(.menu)
-                #endif
                 // 游戏主平台：对所有状态都设置（想玩/在玩等轻量状态没有通关记录，平台挂在游戏上）。
                 PresetOrCustomPicker(
                     title: L10n.tr("completion.platform", lang: language),
@@ -426,9 +425,15 @@ struct GameEditView: View {
                     DateMenuPicker(title: L10n.tr("game.releaseDate", lang: language), selection: $releaseDate)
                 }
 
-                BorderedTextField(text: $developer, placeholder: L10n.tr("game.developer", lang: language))
-                BorderedTextField(text: $publisher, placeholder: L10n.tr("game.publisher", lang: language))
-                BorderedTextField(text: $genre, placeholder: L10n.tr("game.genre", lang: language))
+                LabeledContent(L10n.tr("game.developer", lang: language)) {
+                    BorderedTextField(text: $developer, placeholder: L10n.tr("game.developer", lang: language))
+                }
+                LabeledContent(L10n.tr("game.publisher", lang: language)) {
+                    BorderedTextField(text: $publisher, placeholder: L10n.tr("game.publisher", lang: language))
+                }
+                LabeledContent(L10n.tr("game.genre", lang: language)) {
+                    BorderedTextField(text: $genre, placeholder: L10n.tr("game.genre", lang: language))
+                }
 
                 // 分组
                 if !allGroups.isEmpty {
@@ -565,7 +570,12 @@ struct GameEditView: View {
                         )
                     }
                     Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
-                    BorderedTextEditor(text: $notes, minHeight: 80)
+                    VStack(alignment: .leading, spacing: 6) {
+                        LText("copy.notes")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        BorderedTextEditor(text: $notes, minHeight: 80)
+                    }
                 }
 
                 Section(L10n.tr("completion.scores", lang: language)) {
@@ -576,9 +586,13 @@ struct GameEditView: View {
                     ScoreSliderRow(titleKey: "dimension.music", value: $sMusic, isEnabled: $eMusic)
                     ScoreSliderRow(titleKey: "dimension.performance", value: $sPerformance, isEnabled: $ePerformance)
                 }
+                .adaptivePreviewAnchor("scores")
             }
         }
         .formStyle(.grouped)
+        #if DEBUG
+        .modifier(AdaptivePreviewScroll())
+        #endif
         #if os(macOS)
         .frame(minWidth: 560, minHeight: 600)
         #endif

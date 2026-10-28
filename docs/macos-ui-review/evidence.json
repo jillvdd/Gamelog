@@ -1,0 +1,347 @@
+{
+  "dateRange": "2026-10-28/2026-10-29",
+  "languages": [
+    "zh-Hans",
+    "en",
+    "ja"
+  ],
+  "entryPoints": 38,
+  "requestedParentSizes": [
+    "980x600",
+    "1180x760",
+    "1440x900"
+  ],
+  "reviewScope": {
+    "mainEntryPoints": "All three languages at narrow parent width; fixed dialogs reviewed at own size",
+    "corePagesAtAdditionalSizes": [
+      "library:grid",
+      "library:squareGrid",
+      "library:list",
+      "detail",
+      "stats",
+      "review"
+    ],
+    "additionalSizes": [
+      "1180x760",
+      "1440x900"
+    ],
+    "supplementary": [
+      "favorites",
+      "group-library",
+      "status",
+      "share-style",
+      "share-groups",
+      "share-stats",
+      "share-overview",
+      "external-link"
+    ],
+    "otherStates": [
+      "empty library and stats",
+      "missing artwork",
+      "dark appearance",
+      "linked provider records",
+      "lower sections",
+      "auxiliary window minimum sizes"
+    ]
+  },
+  "rawEvidenceRoot": "/tmp/gamelog-mac-review",
+  "rawCaptureFlags": "visuallyReviewed remains false by default; capture success and image count are not acceptance results",
+  "finalRechecks": [
+    {
+      "name": "zh-Hans-detail-grid-980x600-light-missing-art-0",
+      "language": "zh-Hans",
+      "page": "detail",
+      "requestedSize": "980x600",
+      "bounds": {
+        "height": 652.0,
+        "width": 980.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/zh-Hans-detail-grid-980x600-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "zh-Hans-detail-grid-1180x760-light-missing-art-0",
+      "language": "zh-Hans",
+      "page": "detail",
+      "requestedSize": "1180x760",
+      "bounds": {
+        "height": 760.0,
+        "width": 1180.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/zh-Hans-detail-grid-1180x760-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "zh-Hans-detail-grid-1440x900-light-missing-art-0",
+      "language": "zh-Hans",
+      "page": "detail",
+      "requestedSize": "1440x900",
+      "bounds": {
+        "height": 900.0,
+        "width": 1440.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/zh-Hans-detail-grid-1440x900-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "en-detail-grid-980x600-light-missing-art-0",
+      "language": "en",
+      "page": "detail",
+      "requestedSize": "980x600",
+      "bounds": {
+        "height": 652.0,
+        "width": 980.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/en-detail-grid-980x600-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "en-detail-grid-1180x760-light-missing-art-0",
+      "language": "en",
+      "page": "detail",
+      "requestedSize": "1180x760",
+      "bounds": {
+        "height": 760.0,
+        "width": 1180.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/en-detail-grid-1180x760-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "en-detail-grid-1440x900-light-missing-art-0",
+      "language": "en",
+      "page": "detail",
+      "requestedSize": "1440x900",
+      "bounds": {
+        "height": 900.0,
+        "width": 1440.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/en-detail-grid-1440x900-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "ja-detail-grid-980x600-light-missing-art-0",
+      "language": "ja",
+      "page": "detail",
+      "requestedSize": "980x600",
+      "bounds": {
+        "height": 652.0,
+        "width": 980.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/ja-detail-grid-980x600-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "ja-detail-grid-1180x760-light-missing-art-0",
+      "language": "ja",
+      "page": "detail",
+      "requestedSize": "1180x760",
+      "bounds": {
+        "height": 760.0,
+        "width": 1180.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/ja-detail-grid-1180x760-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "ja-detail-grid-1440x900-light-missing-art-0",
+      "language": "ja",
+      "page": "detail",
+      "requestedSize": "1440x900",
+      "bounds": {
+        "height": 900.0,
+        "width": 1440.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/missing-art-fixed/ja-detail-grid-1440x900-light-missing-art-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    },
+    {
+      "name": "en-stats-grid-980x600-light-standard-0",
+      "language": "en",
+      "page": "stats",
+      "requestedSize": "980x600",
+      "bounds": {
+        "height": 652.0,
+        "width": 980.0,
+        "x": 25.0,
+        "y": 45.0
+      },
+      "image": "/private/tmp/gamelog-mac-review/contrast-en-min/en-stats-grid-980x600-light-standard-0.png",
+      "visuallyReviewed": true,
+      "reviewMethod": "Contact sheet comparison; full-size originals for findings and selected evidence"
+    }
+  ],
+  "testSuites": {
+    "DataSmokeTest": {
+      "log": "/tmp/gamelog-mac-review/verification-final/DataSmokeTest-run.log",
+      "lastLines": [
+        "PASS 记录备份: 启动迁移回填 nil localId（旧库的一次性补键）",
+        "PASS 记录备份: 回填的 localId 两两不同",
+        "PASS 记录备份: 已有 localId 不被改写",
+        "PASS 记录备份: 迁移幂等（第二次跑不改任何 localId）",
+        "DATA SMOKE TEST PASSED"
+      ],
+      "passed": 881,
+      "failed": 0
+    },
+    "ShareRenderTest": {
+      "log": "/tmp/gamelog-mac-review/verification-final/ShareRenderTest-run.log",
+      "lastLines": [
+        "PASS 横封面单卡渲染成功（去框导出）",
+        "PASS 含横封面总览卡渲染成功",
+        "PASS 宽图九宫格出 2 图",
+        "PASS 宽图九宫格仍精确 1200x1200（实际 1200x1200）",
+        "SHARE RENDER TEST PASSED"
+      ],
+      "passed": 71,
+      "failed": 0
+    },
+    "ScoreMathSelftest": {
+      "log": "/tmp/gamelog-mac-review/verification-final/ScoreMathSelftest-run.log",
+      "lastLines": [
+        "PASS library empty: got nil, expected nil",
+        "PASS library invalid ignored: got 8.0, expected 8.0",
+        "PASS library 7.6 & 8.4: got 8.0, expected 8.0",
+        "PASS library 8.4 only: got 8.4, expected 8.4",
+        "ScoreMath self-test passed."
+      ],
+      "passed": 16,
+      "failed": 0
+    },
+    "RichReviewTest": {
+      "log": "/tmp/gamelog-mac-review/verification-final/RichReviewTest-run.log",
+      "lastLines": [
+        "PASS pre-mount review renders on registration",
+        "PASS pre-mount review retains formatting",
+        "PASS mounted editor replaces previous target",
+        "PASS latest empty target clears deferred review",
+        "RICH REVIEW TEST PASSED"
+      ],
+      "passed": 20,
+      "failed": 0
+    },
+    "KeychainSelftest": {
+      "log": "/tmp/gamelog-mac-review/verification-final/KeychainSelftest-run.log",
+      "lastLines": [
+        "PASS 真实 kind 全部写进且各自读回",
+        "PASS deleteAll(真实 kinds) 后一个都不剩（= 解绑时凭证清干净的那条路径）",
+        "PASS kind 数量哨兵 = 4（nintendoSessionToken / psnNPSSO / psnRefreshToken / xboxAPIKey）",
+        "",
+        "KeychainSelftest: 17 PASS, 0 FAIL"
+      ],
+      "passed": 17,
+      "failed": 0
+    },
+    "KeychainFaultTest": {
+      "log": "/tmp/gamelog-mac-review/verification-final/KeychainFaultTest-run.log",
+      "lastLines": [
+        "PASS unbind clears partial migration leftovers",
+        "PASS failed update propagates",
+        "PASS failed update preserves old bundle",
+        "PASS update retry works",
+        "KEYCHAIN FAULT TEST PASSED"
+      ],
+      "passed": 15,
+      "failed": 0
+    },
+    "SafetyRegression": {
+      "log": "/tmp/gamelog-mac-review/verification-final/SafetyRegression-run.log",
+      "lastLines": [
+        "PASS default icon crop fills mask for 200x100",
+        "PASS subprocess crash-setup exits as expected",
+        "PASS subprocess crash-stop exits as expected",
+        "PASS subprocess crash-recover exits as expected",
+        "SAFETY REGRESSION PASSED"
+      ],
+      "passed": 118,
+      "failed": 0
+    },
+    "AdaptiveLayoutTest": {
+      "log": "/tmp/gamelog-mac-review/layout-final/AdaptiveLayoutTest-run.log",
+      "lastLines": [
+        "PASS desktop scored header waits for its full width budget",
+        "PASS desktop scored header fits at the budget boundary",
+        "PASS wide desktop detail supports three columns",
+        "PASS unscored desktop header needs no score column",
+        "PASS unmeasured desktop header remains compact"
+      ],
+      "passed": 61,
+      "failed": 0
+    }
+  },
+  "totalPassed": 1199,
+  "totalFailed": 0,
+  "builds": {
+    "macOS Debug": {
+      "log": "/tmp/gamelog-mac-review/final-mac-build.log",
+      "succeeded": true
+    },
+    "macOS Release": {
+      "log": "/tmp/gamelog-mac-review/release-build.log",
+      "succeeded": true
+    },
+    "iOS Simulator Debug": {
+      "log": "/tmp/gamelog-mac-review/final-ios-build.log",
+      "succeeded": true
+    }
+  },
+  "release": {
+    "sha256": "d3083e082c96072e586bf268835e7b5baa5d928872b5030628b72abaf840cb36",
+    "excludedMarkerChecks": {
+      "--gamelog-preview-demo": false,
+      "-gamelog-preview-demo": false,
+      "--gamelog-test-root": false,
+      "-gamelog-test-root": false
+    }
+  },
+  "selectedImages": {
+    "after-missing-art.jpg": {
+      "source": "/tmp/gamelog-mac-review/missing-art-fixed/en-detail-grid-980x600-light-missing-art-0.png",
+      "sha256": "4773179e42aaa144c56b8212ec5ad859f62990be5fc7e59cfc10c06054a4eed0"
+    },
+    "after-chart.jpg": {
+      "source": "/tmp/gamelog-mac-review/contrast-en-min/en-stats-grid-980x600-light-standard-0.png",
+      "sha256": "f3696483050ed9e986e26f7f9d4e333430e22f9be2467d4bc62a3ee1d8670216"
+    }
+  },
+  "nativeFilePanel": {
+    "openedAndVisuallyInspected": true,
+    "fileSelected": false,
+    "cancelVerified": false,
+    "reason": "Computer-use cancel timed out; terminated only isolated test process; private file listing not retained in repository"
+  },
+  "limits": [
+    "Synthetic local data and listed window combinations only",
+    "Live account login/sync not tested",
+    "Photos permission/library not tested",
+    "System share service and actual export not tested",
+    "No release packaging or publishing; real library unchanged"
+  ]
+}

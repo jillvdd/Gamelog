@@ -232,6 +232,18 @@ struct SharePanelView: View {
                 ShareStyleConfigurator { statsRevision += 1 }
             }
             .onDisappear { renderTask?.cancel() }
+            #if DEBUG && os(macOS)
+            .task {
+                guard AdaptivePreviewLibrary.isEnabled else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                switch AdaptivePreviewLibrary.page {
+                case "share-style": showingStyleEditor = true
+                case "share-groups": mode = .groups; selectedGroupID = liveGroups.first?.persistentModelID
+                case "share-stats": mode = .stats
+                default: break
+                }
+            }
+            #endif
         #if !os(macOS)
             .onPreferenceChange(ShareButtonRectKey.self) { shareButtonRect = $0 }
         #endif
@@ -1172,6 +1184,16 @@ struct SharePanelView: View {
 
     private var regularControls: some View {
         VStack(spacing: 8) {
+            #if os(macOS)
+            WrappingLayout(spacing: 8, lineSpacing: 8) {
+                sizePicker
+                themePicker
+                formatPicker
+                languageMenuButton
+                styleSettingsButton
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            #else
             HStack(spacing: 8) {
                 sizePicker
                 themePicker
@@ -1180,6 +1202,7 @@ struct SharePanelView: View {
                 styleSettingsButton
                 Spacer(minLength: 0)
             }
+            #endif
             HStack(spacing: 8) {
                 if mode == .groups {
                     BorderedTextField(text: groupTitleBinding, placeholder: L10n.tr("share.groupTitle", lang: language))

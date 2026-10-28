@@ -70,7 +70,12 @@ struct CompletionEditView: View {
                     )
                 }
                 Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
-                BorderedTextEditor(text: $notes, minHeight: 80)
+                VStack(alignment: .leading, spacing: 6) {
+                    LText("copy.notes")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    BorderedTextEditor(text: $notes, minHeight: 80)
+                }
             }
 
             Section(L10n.tr("completion.scores", lang: language)) {
@@ -81,8 +86,12 @@ struct CompletionEditView: View {
                 ScoreSliderRow(titleKey: "dimension.music", value: $sMusic, isEnabled: $eMusic)
                 ScoreSliderRow(titleKey: "dimension.performance", value: $sPerformance, isEnabled: $ePerformance)
             }
+            .adaptivePreviewAnchor("scores")
         }
         .formStyle(.grouped)
+        #if DEBUG
+        .modifier(AdaptivePreviewScroll())
+        #endif
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 520)
         #endif

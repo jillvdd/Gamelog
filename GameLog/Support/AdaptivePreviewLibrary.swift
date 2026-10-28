@@ -1,12 +1,21 @@
-#if DEBUG && os(iOS)
+#if DEBUG
 import SwiftData
+#if os(macOS)
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+#else
 import UIKit
+#endif
 
-/// Explicit simulator-only fixture. Never opens a disk store or reads a user's library.
+/// Explicit Debug fixture for macOS and iOS Simulator. Never opens a user library.
 @MainActor
 enum AdaptivePreviewLibrary {
     static var isEnabled: Bool {
-        #if targetEnvironment(simulator)
+        #if os(macOS)
+        (ProcessInfo.processInfo.arguments.contains("--gamelog-preview-demo") || ProcessInfo.processInfo.arguments.contains("-gamelog-preview-demo")) &&
+        (ProcessInfo.processInfo.arguments.contains("--gamelog-test-root") || ProcessInfo.processInfo.arguments.contains("-gamelog-test-root"))
+        #elseif targetEnvironment(simulator)
         ProcessInfo.processInfo.arguments.contains("--gamelog-preview-demo")
         #else
         false
@@ -15,7 +24,7 @@ enum AdaptivePreviewLibrary {
 
     static func argument(_ name: String) -> String? {
         let args = ProcessInfo.processInfo.arguments
-        guard isEnabled, let index = args.firstIndex(of: name), index + 1 < args.count else { return nil }
+        guard isEnabled, let index = args.firstIndex(where: { $0 == name || $0 == String(name.dropFirst()) }), index + 1 < args.count else { return nil }
         return args[index + 1]
     }
 
@@ -102,6 +111,23 @@ enum AdaptivePreviewLibrary {
     }
 
     private static func artwork(index: Int, size: CGSize) -> Data? {
+        #if os(macOS)
+        // Avoid creating NSApplication while SwiftUI is still initializing its App.
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(red: 0.12 + Double(index) * 0.055, green: 0.38, blue: 0.36 + Double(index) * 0.06, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: size))
+        context.setFillColor(CGColor(gray: 1, alpha: 0.12))
+        context.fillEllipse(in: CGRect(x: size.width * 0.35, y: size.height * 0.35,
+                                      width: size.width * 0.8, height: size.width * 0.8))
+        guard let image = context.makeImage() else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
+        #else
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).pngData { renderer in
@@ -117,6 +143,7 @@ enum AdaptivePreviewLibrary {
                 withAttributes: [.font: UIFont.systemFont(ofSize: min(58, size.height * 0.16), weight: .black),
                                  .foregroundColor: UIColor.white])
         }
+        #endif
     }
 }
 #endif

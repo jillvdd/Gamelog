@@ -18,7 +18,7 @@ struct GameLogApp: App {
             LinkedAccount.self, ExternalGameRecord.self
         ])
         do {
-            #if DEBUG && os(iOS)
+            #if DEBUG
             if AdaptivePreviewLibrary.isEnabled {
                 return try AdaptivePreviewLibrary.makeContainer(schema: schema)
             }

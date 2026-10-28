@@ -1,0 +1,252 @@
+[
+  {
+    "evidence": "iphone-wide-card.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-final/iphone-portrait-en-library-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "40a3d63a4475f8428888625f2df9f10e3be1c448af1bd65077db1cdbff844a2a"
+  },
+  {
+    "evidence": "ipad-vertical-cards.png",
+    "source": "/tmp/gamelog-ui-recheck/ipad-final/ipad-portrait-en-library-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "821f71d6111b9ebabd5871f18fbf6f96b6635a0fdc12c19dd95892664a84a2fc"
+  },
+  {
+    "evidence": "duo-inner-portrait.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-portrait-ready.png",
+    "originalPixels": [
+      2007,
+      2853
+    ],
+    "reviewed": true,
+    "sha256": "4385f4a67e5f01d7d244dc6f764495a2bc68ea73c9780a7f6ee4061ed0139fad"
+  },
+  {
+    "evidence": "duo-outer-wide-card.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-outer/duo-outer-portrait-en-library-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1398,
+      2034
+    ],
+    "reviewed": true,
+    "sha256": "4506ccb00d7dad51c38d94108b40186ef5b4d8333b22133882155e3b45a6fb56"
+  },
+  {
+    "evidence": "mac-developer-column.png",
+    "source": "/tmp/gamelog-ui-recheck/mac-final/en-library-list-1180x760-light-standard-0.png",
+    "originalPixels": [
+      2360,
+      1520
+    ],
+    "reviewed": true,
+    "sha256": "00f44b76990d3c238922df95d476d96eee24fd7c52d0a09745ef913b595ee01b"
+  },
+  {
+    "evidence": "mac-favorites-before.png",
+    "source": "/tmp/gamelog-ui-recheck/mac-carousel2/en-library-list-980x600-light-standard-0.png",
+    "originalPixels": [
+      1960,
+      1304
+    ],
+    "reviewed": true,
+    "sha256": "2534a75d442188bd20ac0de8eae14fe79e1d98b37a7b67541813dfa486c2624e"
+  },
+  {
+    "evidence": "mac-favorites-after.png",
+    "source": "/tmp/gamelog-ui-recheck/mac-carousel-fixed/en-library-list-980x600-light-standard-0.png",
+    "originalPixels": [
+      1960,
+      1304
+    ],
+    "reviewed": true,
+    "sha256": "39ffd63c9c377cfe781ebe1703c8523140ecb7f6a700f011ebb22cf7aec321fa"
+  },
+  {
+    "evidence": "ipad-favorites.png",
+    "source": "/tmp/gamelog-ui-recheck/ipad-carousel2/ipad-portrait-en-library-wideCard-light-large-standard-carousel2.png",
+    "originalPixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "a01bd996b85b0152fba1ff3d437dc45b9b4c381b6708024c7e737877a0e2a0df"
+  },
+  {
+    "evidence": "iphone-library-overview.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-carousel3/iphone-portrait-en-library-wideCard-light-large-standard-carousel3.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "aa0441b92090c3f6e191ddd251e18495de9c15cf52dec6126f7a748638e0477a"
+  },
+  {
+    "evidence": "iphone-collector-overview.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-carousel4/iphone-portrait-en-library-wideCard-light-large-standard-carousel4.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "86ac4d85a73195270109a31bd93cbbd4fa02e5b02a14a0fa59797ba7b986f818"
+  },
+  {
+    "evidence": "duo-favorites-fullbleed.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-outer-favorites/duo-outer-portrait-en-library-wideCard-light-large-standard-carousel2.png",
+    "originalPixels": [
+      1398,
+      2034
+    ],
+    "reviewed": true,
+    "sha256": "1e35f5bdcc96f262e6cf280c6afc51cd5b7e19bb6d723b53e21a54786a9f3f48"
+  },
+  {
+    "evidence": "duo-external-two-columns.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-external-native.png",
+    "originalPixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "8fb7d8ae469dd4eaef93f80cf5564eef7dafbf1984e47c6396b43223de580437"
+  },
+  {
+    "evidence": "duo-hero.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-final/duo-inner-landscape-en-detail-wideCard-light-large-standard.png",
+    "originalPixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "47a6b289d89103dc151bcc1c9b756743b51add34da4011aed59d666c1788adc1"
+  },
+  {
+    "evidence": "ipad-completion-scores.png",
+    "source": "/tmp/gamelog-ui-recheck/ipad-detail-lower/ipad-portrait-en-detail-wideCard-light-large-standard-anchor-details.png",
+    "originalPixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "3188ef9a697e1ec72b813d49624e16a40057ef54db8f327e0b921c3d533b18c6"
+  },
+  {
+    "evidence": "iphone-holdings.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-final/iphone-portrait-en-holdings-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "ed297217251739dc841944bd6111dda638409e22045e1b1549375da54ed1942e"
+  },
+  {
+    "evidence": "mac-game-fields.png",
+    "source": "/tmp/gamelog-ui-recheck/mac-final/en-new-game-grid-1180x760-light-standard-0.png",
+    "originalPixels": [
+      2360,
+      1520
+    ],
+    "reviewed": true,
+    "sha256": "e48dd2dc35edc1d4345413d36580849bebfd415ff91533f3b8ed0be7fe3b6662"
+  },
+  {
+    "evidence": "ipad-first-completion-notes.png",
+    "source": "/tmp/gamelog-ui-recheck/ipad-edit-ready.png",
+    "originalPixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "06a8189db758452f5664e7469751a8558ec7291a054ffbb0b3f1b5b2aa57837d"
+  },
+  {
+    "evidence": "iphone-completion-notes.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-final/iphone-portrait-en-completion-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "926c67b68a62000f9ed6cf1dbc5ea1b1969865eb9cfa0d4b2dbb289dd925bd63"
+  },
+  {
+    "evidence": "ipad-dark-completion-notes.png",
+    "source": "/tmp/gamelog-ui-recheck/ipad-dark/ipad-portrait-ja-completion-wideCard-dark-large-standard.png",
+    "originalPixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "92203ef4287f2ec1df2fb3fbea8481caf083538ca06b1f6ff519507c0f94c9ea"
+  },
+  {
+    "evidence": "iphone-settings-title.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-final/iphone-portrait-en-settings-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "63f018a96d26023487683bdf5a1307d1dc9cd56e6e180f441b9ef6ca22b8e43c"
+  },
+  {
+    "evidence": "iphone-chart-axis.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-final/iphone-portrait-en-stats-wideCard-light-large-standard.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "96ccff152f12dcc25390d82d8762b0502a14c3c04d4fc3c31e6027c524835040"
+  },
+  {
+    "evidence": "ipad-hidden-toolbar-ranking.png",
+    "source": "/tmp/gamelog-ui-recheck/ipad-max/ipad-portrait-en-rankings-wideCard-light-accessibility-extra-extra-extra-large-standard.png",
+    "originalPixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "cec989dc13a91fb8ade65d04f9dcb2dde1c993ddea13b169312eeffe242b0794"
+  },
+  {
+    "evidence": "iphone-max-detail-unresolved.png",
+    "source": "/tmp/gamelog-ui-recheck/iphone-max-final/iphone-portrait-en-detail-wideCard-light-accessibility-extra-extra-extra-large-standard-anchor-details.png",
+    "originalPixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "188c446ae0122e3806fc292067d3ce4b19eeeae6d0c65cfbc5ba8e5c2f9961ff"
+  },
+  {
+    "evidence": "duo-completion-action-fixed.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-fixed/duo-inner-landscape-en-detail-wideCard-light-large-standard-carousel2-anchor-details.png",
+    "originalPixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "5afedf8c79950ed7d647b6f9c9a6d9f11b6699a2d593058503b6387286be06e8"
+  },
+  {
+    "evidence": "duo-favorites-fixed.png",
+    "source": "/tmp/gamelog-ui-recheck/duo-fixed/duo-inner-landscape-en-library-wideCard-light-large-standard-carousel2-anchor-details.png",
+    "originalPixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "89a839d1dcf0f80896cd850a6f03f64703075ca7cbca86ce3f8f14849dddfae0"
+  }
+]

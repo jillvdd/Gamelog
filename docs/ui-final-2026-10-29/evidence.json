@@ -1,0 +1,352 @@
+[
+  {
+    "file": "iphone-max-title-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone/en-max-completions.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "1cc0df05c02ef4befb680cb05ebae0b7a78617764de165ba900bd290db519271"
+  },
+  {
+    "file": "iphone-max-scores-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone/en-max-completion-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "440e3e13650763c1cc7d8ac28e0768097d332c10aa7963960d6594c20d50495e"
+  },
+  {
+    "file": "iphone-max-title-zh.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone/zh-Hans-max-completions.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "3679f145cc50929991637519e680630af201d525e008a5dd4695ce5eb4e3a04c"
+  },
+  {
+    "file": "iphone-max-scores-zh.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone/zh-Hans-max-completion-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "5316373fbe7809326a5c662dbc98b3b09c50a0d238b25f1d339b59938c84f785"
+  },
+  {
+    "file": "iphone-max-title-ja.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone/ja-max-completions.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "753026cb4570ef3408e2421d47325629c8513d8d67a77c7028053e16c5a09420"
+  },
+  {
+    "file": "iphone-max-scores-ja.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone/ja-max-completion-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "2ec84b1357db78dfc0127554c930482137da37416b70af90a05c57046548ca71"
+  },
+  {
+    "file": "ipad-max-title-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/ipad/en-max-completions.png",
+    "nativePixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "5ae1efcd325cf17b49142f6363e6dbe87bb4d81abe1e8fe418bfc87c107457a7"
+  },
+  {
+    "file": "ipad-max-scores-ja.png",
+    "source": "/tmp/gamelog-full-ui-fix/ipad/ja-max-completion-scores.png",
+    "nativePixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "5520dd257d20e75fbaceb4047ddc3420cfd1872a407ea87a62267b67860b1a88"
+  },
+  {
+    "file": "duo-inner-max-title-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo/en-max-completions.png",
+    "nativePixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "6de93e563f9808ceb96160f95616492b43641f4aa91bf062a5567c666d126977"
+  },
+  {
+    "file": "duo-inner-max-scores-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo/en-max-completion-scores.png",
+    "nativePixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "1082b9de25bd09ca40f4552e49190571d7ccd3e830339e06dfae829f1b11119c"
+  },
+  {
+    "file": "duo-outer-max-title-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo-outer/en-max-completions.png",
+    "nativePixels": [
+      1398,
+      2034
+    ],
+    "reviewed": true,
+    "sha256": "8be2b1edac4a14f7d884d54bedf38b4606b7ac9cb425517cf6a29d9d1ea11c3c"
+  },
+  {
+    "file": "duo-outer-max-scores-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo-outer/en-max-completion-scores.png",
+    "nativePixels": [
+      1398,
+      2034
+    ],
+    "reviewed": true,
+    "sha256": "bed605c36fe124f0aa1e4bc1305938454bac729710af3c1e58e8d64854ef98ee"
+  },
+  {
+    "file": "duo-outer-max-scores-ja-dark.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo-outer/ja-max-scores-dark.png",
+    "nativePixels": [
+      1398,
+      2034
+    ],
+    "reviewed": true,
+    "sha256": "e9ccddced2ccdc337365be4101bc4bd5cba5b3a31971f6018dc37ee9318a2482"
+  },
+  {
+    "file": "iphone-regular-scores.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-normal-completion-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "71495139348400edceca47718bfe11cb6cc231309cc3e1eb9d44a1e768473dba"
+  },
+  {
+    "file": "ipad-regular-dark-scores.png",
+    "source": "/tmp/gamelog-full-ui-fix/ipad-baseline/ja-dark-completion-scores.png",
+    "nativePixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "e3eea36b107eb4b30e7e9dd192818ed77edf045eb47b12933bfd8edea781e5c7"
+  },
+  {
+    "file": "duo-regular-scores.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo-baseline/en-normal-completion-scores.png",
+    "nativePixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "38cdd3796601362a2d4bf8a2915e78cb70dbe58b7d18ee45d0c12e32ae817be6"
+  },
+  {
+    "file": "mac-wide-regular-scores.png",
+    "source": "/tmp/gamelog-full-ui-fix/mac/en-detail-grid-1440x900-light-standard-anchor-completions-0.png",
+    "nativePixels": [
+      2880,
+      1800
+    ],
+    "reviewed": true,
+    "sha256": "d8a6ca1394d3a8be8178bf3ca58f30f9b40f7467ae78a4a1411f496fab8743a5"
+  },
+  {
+    "file": "mac-narrow-header.png",
+    "source": "/tmp/gamelog-full-ui-fix/mac/en-detail-grid-980x600-light-standard-anchor-completions-0.png",
+    "nativePixels": [
+      1960,
+      1304
+    ],
+    "reviewed": true,
+    "sha256": "11456dfa5f063fd3c15fecc14c8ed80ef41e838e42e7142436245f09749ffb50"
+  },
+  {
+    "file": "iphone-spotlight.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-carousel-1.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "b90d358b5f187e1c98fc134345f7708c67063e03b5a41ff44a5d941ad5428856"
+  },
+  {
+    "file": "iphone-favorites.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-carousel-2.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "728f02e3925bde801a7590e14b9da0341fb5569360a2cb9317c6c33db3d58358"
+  },
+  {
+    "file": "iphone-overview.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-carousel-3.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "7f8a066f17d3d7c4acbdb76f1551acb50e82b26daeb0ff36e7e68a2d2508347e"
+  },
+  {
+    "file": "iphone-collector.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-carousel-4.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "97e4852632af0b1fc90d00bd37014af2e4f4a3ad351d39b85321534bb028cc0f"
+  },
+  {
+    "file": "iphone-cover.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-library.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "44f313772a5e96f5ed08b08221f9203bc82d0a08d31ed33ab303758c2c6cd7ba"
+  },
+  {
+    "file": "ipad-cover.png",
+    "source": "/tmp/gamelog-full-ui-fix/ipad-baseline/en-library.png",
+    "nativePixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "01fa9cfef4d164d31873cbd620b4effad177e943496dbd2c618029d311bb6622"
+  },
+  {
+    "file": "duo-external.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo-baseline/en-external.png",
+    "nativePixels": [
+      2853,
+      2007
+    ],
+    "reviewed": true,
+    "sha256": "9e4e3745987a0fe7a8dde729055881810ead29104c3078423fb0f965d59e7795"
+  },
+  {
+    "file": "duo-outer-favorites.png",
+    "source": "/tmp/gamelog-full-ui-fix/duo-outer/en-favorites.png",
+    "nativePixels": [
+      1398,
+      2034
+    ],
+    "reviewed": true,
+    "sha256": "c1a4f14ca4d78465a13ca79b6ea983adf8fd3d87d35f7d26694378c4000100c0"
+  },
+  {
+    "file": "iphone-holdings.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-holdings.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "4016036500ea910ece6d7e741deb12f5ae1c0681c8be90ea8557cb73dc1b9c4b"
+  },
+  {
+    "file": "iphone-edit.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-new-game.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "3295845f0934cf418355b9bc74c8ca9f2cbad77a17679045568031abe962cef1"
+  },
+  {
+    "file": "iphone-completion-notes.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-completion.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "98b512bb0dbe690e244b91b8a2a07e31ad3f96eaaedb588ca0a24e47ce492063"
+  },
+  {
+    "file": "iphone-settings.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-settings.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "1fce0ac6f72d1a56dc39095876df83d392dd514ccfd8649e30eaed94de1b63c6"
+  },
+  {
+    "file": "iphone-chart.png",
+    "source": "/tmp/gamelog-full-ui-fix/iphone-baseline/en-stats.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "cd5ef3209f2cdaf0a7ce2fc5fecdbb3af7573819d7ef1c8341fc96831bb09c8b"
+  },
+  {
+    "file": "ipad-ranking-hidden.png",
+    "source": "/tmp/gamelog-full-ui-fix/ipad-baseline/en-hidden-ranking.png",
+    "nativePixels": [
+      1488,
+      2266
+    ],
+    "reviewed": true,
+    "sha256": "81fa23a57c2d9a3ce360ea2fcac216e259b97bb9007824517fe81fea40305e6a"
+  },
+  {
+    "file": "iphone-xxxl-scores-en.png",
+    "source": "/tmp/gamelog-full-ui-fix/final-fonts/en-xxxl-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "76463c6e44051d70f9f221d8c8ba8871d223812d09bbe247910c9cfb93c48c37"
+  },
+  {
+    "file": "iphone-xxxl-scores-ja.png",
+    "source": "/tmp/gamelog-full-ui-fix/final-fonts/ja-xxxl-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "e45ed9aac04aab401c23fc1788e8d24da2683e92222b0682c666a79c3bfa004c"
+  },
+  {
+    "file": "iphone-final-max-scores.png",
+    "source": "/tmp/gamelog-full-ui-fix/final-fonts/en-final-max-completion-scores.png",
+    "nativePixels": [
+      1206,
+      2622
+    ],
+    "reviewed": true,
+    "sha256": "9aa604f58217c31c86b2937377729dd282f264560a38e485d72c424f7003fa3e"
+  }
+]

@@ -28,8 +28,7 @@ enum ExternalCardStyle {
     /// 而是**并排阈值的直接推论**：卡片宽度 == 并排列宽。于是两张卡在阈值处**正好铺满一行**
     /// —— 卡比列窄会留下一条缝，卡比列宽则要求窗口再宽一点才敢并排。
     ///
-    /// ⚠️ `maxWidth` 与 `twoUpMinWidth` 从此**绑在一起**（412 × 2 + 16 = 840），
-    /// 改一个必须同时改另一个，否则并排那一行会出现上面两种毛病之一。
+    /// 双列阈值现允许卡片小于 412pt；实际列宽由可用容器宽度计算。
     ///
     /// ⚠️ 510 那一版三张卡**都是四列栅格**（Nintendo 只有三项，靠 `PlayActivityStatsRow`
     /// 的 `trailingPlaceholder` 补出第四列来与其他两张对齐）。412 这一版**四列栅格没了**：
@@ -48,7 +47,7 @@ enum ExternalCardStyle {
     static func columnWidth(for containerWidth: CGFloat) -> CGFloat {
         if containerWidth >= twoUpMinWidth {
             let twoColWidth = (containerWidth - columnSpacing) / 2
-            return min(maxElasticWidth, max(maxWidth, twoColWidth))
+            return min(maxElasticWidth, twoColWidth)
         }
         return min(containerWidth, maxWidth)
     }
@@ -79,19 +78,9 @@ enum ExternalCardStyle {
     /// 与 `blockSpacing` 一起从 6 收到 **4**（2026-09-18 紧凑化）。
     static let gridSpacing: CGFloat = 4
 
-    /// **并排的最小内容宽度**：详情页内容区达到这个值才把卡片两两并排，否则一列堆叠。
-    ///
-    /// **840 = 412 × 2 + 16**（两列卡片 + 列间距）—— 与 `maxWidth` 是同一个数的两种说法
-    /// （见那边的说明）。2026-09-18 第二次收窄时**这个值没有动**：卡从 510 收到 412，
-    /// 而 840 本来就在那儿，两条线今天才第一次闭合在同一个点上。
-    ///
-    /// 840 在 macOS 上对应窗口约 **1146pt**（1146 − 侧栏 250 − 详情页左右各 28）——
-    /// 也就是「窗口拉到比较宽才发生」，正是用户要的「窗口尺寸合适的情况下」。
-    /// 980pt 那个默认窗口（内容区 674）**不会**并排：一列堆叠，卡片 412 宽、左对齐。
-    ///
-    /// 判据**只看宽度、不判平台**：iPhone 永远到不了这个宽度，iPad 横屏到了就该并排 ——
-    /// 加一道 `#if os(macOS)` 只会让「同一块屏宽下两台设备表现不同」这件怪事发生。
-    static let twoUpMinWidth: CGFloat = 840
+    /// 进入双列的最小容器宽度：允许在 740pt 以上（如 Duo 内屏横屏约 820pt 与 iPad）并排。
+    /// 每列可收窄至 (740 - 16) / 2 = 362pt，412pt 仅作单列宽度上限。
+    static let twoUpMinWidth: CGFloat = 740
 }
 
 /// 环形的颜色与尺寸（PSN 与 Xbox 两张卡共用；模版截图取色，与 `BrandPalette` 同级归属）。

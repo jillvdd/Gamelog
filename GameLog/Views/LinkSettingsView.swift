@@ -79,9 +79,12 @@ struct LinkSettingsView: View {
                 accountsSection
                 if !liveAccounts.isEmpty { accountsActionsSection }
                 addAccountSection
-                backupSection
+                backupSection.adaptivePreviewAnchor("backup")
             }
             .formStyle(.grouped)
+            #if DEBUG
+            .modifier(AdaptivePreviewScroll())
+            #endif
             .navigationDestination(for: UUID.self) { id in
                 // 按 localId 反查而不是把对象本身塞进导航值：解绑会把账号删掉，
                 // 反查让「已经不存在」变成一个可表达的状态，而不是去碰一个已删除的对象。

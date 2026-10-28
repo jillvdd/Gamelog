@@ -1,0 +1,97 @@
+{
+  "allSuites": {
+    "ScoreMathSelftest": {
+      "exitCode": 0,
+      "passed": 16,
+      "failed": 0
+    },
+    "RichReviewTest": {
+      "exitCode": 0,
+      "passed": 20,
+      "failed": 0
+    },
+    "DataSmokeTest": {
+      "exitCode": 0,
+      "passed": 881,
+      "failed": 0
+    },
+    "ShareRenderTest": {
+      "exitCode": 0,
+      "passed": 71,
+      "failed": 0
+    },
+    "KeychainSelftest": {
+      "exitCode": 0,
+      "passed": 17,
+      "failed": 0
+    },
+    "KeychainFaultTest": {
+      "exitCode": 0,
+      "passed": 15,
+      "failed": 0
+    },
+    "SafetyRegression": {
+      "exitCode": 0,
+      "passed": 118,
+      "failed": 0
+    },
+    "AdaptiveLayoutTest": {
+      "exitCode": 0,
+      "passed": 61,
+      "failed": 0
+    },
+    "localization": {
+      "keysPerLanguage": 647,
+      "missing": 0
+    }
+  },
+  "finalLayoutAndSafety": {
+    "AdaptiveLayoutTest": {
+      "exitCode": 0,
+      "passed": 61,
+      "failed": 0
+    },
+    "SafetyRegression": {
+      "exitCode": 0,
+      "passed": 118,
+      "failed": 0
+    },
+    "localization": {
+      "keysPerLanguage": 647,
+      "missing": 0
+    }
+  },
+  "builds": {
+    "mac": {
+      "result": "succeeded",
+      "configuration": "Debug",
+      "log": "/tmp/gamelog-full-ui-fix/build-mac-final.log"
+    },
+    "ios": {
+      "result": "succeeded",
+      "configuration": "Debug",
+      "log": "/tmp/gamelog-full-ui-fix/build-ios-final.log"
+    }
+  },
+  "guardrails": {
+    "checkedFiles": [
+      "GameLog/Support/ExternalCardStyle.swift",
+      "GameLog/Support/AdaptiveLayout.swift",
+      "GameLog/Views/HomeCarousel.swift",
+      "GameLog/Views/CompletionEditView.swift",
+      "GameLog/Views/SettingsView.swift",
+      "GameLog/Views/GameDetailView.swift",
+      "GameLog/Views/GameCardView.swift",
+      "GameLog/Views/HoldingsView.swift",
+      "GameLog/Views/GameEditView.swift",
+      "GameLog/Views/StatsView.swift",
+      "GameLog/Views/StatsRankings.swift"
+    ],
+    "result": "unchanged",
+    "modelFilesChangedThisTurn": false
+  },
+  "sources": {
+    "GameLog/Views/GameDetailView.swift": "e3c5a8b33eba461362429d3853626fb5469ad1ffe19ebac7f1b13265d6540280",
+    "Scripts/capture_ui_review.py": "e6d111de7fc86a9d9a4d76028c9f525478f8a8740407bfba86e944fe6f3f67a8"
+  }
+}

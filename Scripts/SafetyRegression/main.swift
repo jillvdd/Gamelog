@@ -386,6 +386,25 @@ do {
     UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
 }
 
+// A default avatar/icon crop must fill its mask for portrait and landscape sources.
+for (width, height) in [(100, 200), (200, 100)] {
+    let sourceContext = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    sourceContext.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+    sourceContext.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let source = sourceContext.makeImage()!
+    for kind in [CropKind.avatar, .icon] {
+        let cropped = ImageCropSheet.renderCropped(source, canvasSide: 440, offset: .zero,
+            scale: 1, maskSide: 440 * 0.85, kind: kind)!
+        let bitmap = NSBitmapImageRep(cgImage: cropped.cgImageValue!)
+        let side = kind.targetSize
+        let edgeAlpha = [bitmap.colorAt(x: side / 20, y: side / 2)?.alphaComponent ?? 0,
+                         bitmap.colorAt(x: side / 2, y: side / 20)?.alphaComponent ?? 0]
+        check("default \(kind) crop fills mask for \(width)x\(height)", edgeAlpha.allSatisfy { $0 > 0.99 })
+    }
+}
+
 // Reopen in separate processes, rather than pretending an ordinary thrown error
 // exercises the same failure as a terminated application.
 for (mode, expected) in [("crash-setup", Int32(0)), ("crash-stop", Int32(73)), ("crash-recover", Int32(0))] {

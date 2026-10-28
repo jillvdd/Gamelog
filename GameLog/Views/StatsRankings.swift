@@ -546,6 +546,21 @@ struct OverallRankingView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if hideToolbarGlass {
+                        HStack(spacing: 8) {
+                            Image(systemName: "trophy.fill")
+                                .foregroundStyle(.yellow)
+                            LText("stats.overallRanking")
+                                .font(.title2.bold())
+                            let count = category == 0 ? entries(for: selectedBoard).count
+                                : category == 1 ? Rankings.byPlaytime(games: liveGames, platform: selectedPlatform).count
+                                : valueEntries.count
+                            Text(verbatim: "(\(count))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.bottom, 8)
+                    }
                     if category == 0 {
                         RankingBoard(
                             title: boardTitles[selectedBoard],

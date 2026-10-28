@@ -122,7 +122,7 @@ struct ImageCropSheet: View {
 
                 Image(appImage: sourceImage)
                     .resizable()
-                    .scaledToFit()
+                    .scaledToFill()
                     .frame(width: side, height: side)
                     // 先以自身中心缩放，再整体平移 → 图片中心 = 画布中心 + offset（与输出几何一致）
                     .scaleEffect(scale, anchor: .center)
@@ -208,7 +208,8 @@ struct ImageCropSheet: View {
     ) -> AppImage? {
         let pw = CGFloat(source.width)
         let ph = CGFloat(source.height)
-        let fitted = min(canvasSide / pw, canvasSide / ph)
+        // Match the aspect-fill preview so non-square sources cover the crop mask.
+        let fitted = max(canvasSide / pw, canvasSide / ph)
         let displayScale = fitted * scale
 
         // 遮罩中心相对图片中心 = -offset（SwiftUI）；转源像素时 y 需翻转

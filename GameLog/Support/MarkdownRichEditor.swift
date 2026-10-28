@@ -387,6 +387,8 @@ struct ReviewRichEditorRepresentable: NSViewRepresentable {
 final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDelegate {
     weak var textView: NSTextView?
     @Published var isEmpty = true
+    // SwiftUI may load a target before it mounts the native editor.
+    private var pendingMarkdown: String?
 
     /// 防止 normalizeFonts 触发 didChange 后递归。
     private var isNormalizing = false
@@ -408,6 +410,10 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
         NotificationCenter.default.addObserver(
             self, selector: #selector(textChanged),
             name: NSText.didChangeNotification, object: textView)
+        if let pendingMarkdown {
+            self.pendingMarkdown = nil
+            load(markdown: pendingMarkdown)
+        }
         updateIsEmpty()
     }
 
@@ -515,7 +521,12 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
 
     /// 用 Markdown 源码整体重建富文本（打开编辑器时调用）。
     func load(markdown: String) {
-        guard let textView else { return }
+        guard let textView else {
+            pendingMarkdown = markdown
+            isEmpty = markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return
+        }
+        pendingMarkdown = nil
         let lines = MarkdownRichModel.lines(from: markdown)
         let attr = NSMutableAttributedString()
         for line in lines { ReviewRichEditor.appendLine(line, to: attr) }
@@ -525,7 +536,7 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
 
     /// 当前富文本 → Markdown 源码（保存时调用）。
     var markdown: String {
-        guard let textView else { return "" }
+        guard let textView else { return pendingMarkdown ?? "" }
         if textView.string.isEmpty { return "" }
         return ReviewRichEditor.markdown(fromRich: textView.attributedString())
     }

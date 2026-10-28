@@ -67,3 +67,9 @@ _Avoid_: Export, screenshot, card
 
 - The 2026-10-28 Duo UI review covers Chinese/English/Japanese, library modes, normal/max accessibility text, light/dark, both inner orientations, outer landscape, keyboard and one draft-preserving fold sequence. See `docs/IPHONE-DUO-UI-REVIEW.md` and its 350-capture audit. Seventeen readability/layout issues were addressed, including app-language dates, responsive scoring/actions and metadata-first horizontal cards. Full release acceptance remains pending.
 - `Scripts/capture_ui_review.py` uses an isolated Debug bundle and credential namespace; `--anchor` can inspect lower detail sections without foreground input. Preview queries and navigation are gated behind the explicit simulator fixture flag.
+
+## macOS visual review
+
+- The 2026-10-28–29 review covers Chinese/English/Japanese, 38 page/mode entries, three parent window sizes, auxiliary windows and selected empty/missing-art/dark/lower-section states. Nine issue categories were fixed. See `docs/MACOS-UI-REVIEW-2026-10-28.md` for evidence and limits.
+- `Scripts/capture_macos_review.py` requires the isolated `com.abcleg.GameLog.mac-review` Debug bundle and uses an in-memory synthetic library. Successful capture does not imply visual approval. Release excludes the fixture.
+- Latest offline checks total 1,199 passes, with macOS Debug/Release and iOS Simulator Debug builds successful. Live account, Photos and actual export flows remain outside the visual acceptance result.

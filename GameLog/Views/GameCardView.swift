@@ -378,6 +378,15 @@ struct GameRowView: View {
 
             Spacer()
 
+            if let developer = game.developer, !developer.isEmpty {
+                Text(verbatim: developer)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 160, alignment: .trailing)
+                    .padding(.trailing, 8)
+            }
+
             GameBadge(game: game, style: .plain)
         }
         .padding(.vertical, 4)
@@ -459,7 +468,7 @@ struct GameWideCardView: View {
                     GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: 15)
                 }
                 Spacer(minLength: 6)
-                metaBlock
+                metaBlock(twoColumn: true)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -486,10 +495,11 @@ struct GameWideCardView: View {
     /// 横版卡（iPhone 全部 + iPad 横屏）：左方形封面满卡高、右文字列（原版结构）。
     private var horizontalCard: some View {
         HStack(alignment: .top, spacing: 0) {
-            // 左列：方形封面满卡高（宽 = 卡高），上下左右全贴边，左缘圆角由整卡 clipShape 裁出；
+            // 左列：按独立宽高填满封面区，左缘圆角由整卡 clipShape 裁出；
             // 右上角评分/状态胶囊（覆盖在图上，网格卡同款 padding 6）。
-            imageArea(edge: coverEdge)
+            imageArea(width: coverEdge, height: cardHeight)
                 .frame(width: coverEdge, height: cardHeight)
+                .clipped()
                 .overlay(alignment: .topTrailing) {
                     trailingBadge.padding(6)
                 }
@@ -510,7 +520,7 @@ struct GameWideCardView: View {
                     GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: horizontalExpandedCard ? 15 : 12)
                 }
                 Spacer(minLength: 4)
-                metaBlock
+                metaBlock()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -533,26 +543,39 @@ struct GameWideCardView: View {
         return AdaptiveLayout.compactCoverEdge(in: rowWidth)
     }
 
-    /// 右列元数据块（2026-08-27 用户追加定稿）：每项 = 小标题（game.releaseDate/developer/
-    /// publisher/genre/card.clearedDate，三语现成 key）+ 值；厂商与发行商**分两行**。各缺项整组跳过。
+    /// 竖卡以双列展示元数据；横卡保留单列，各缺项整组跳过。
     @ViewBuilder
-    private var metaBlock: some View {
-        VStack(alignment: .leading, spacing: metaSpacing) {
-            if let releaseDateText {
-                metaItem(titleKey: "game.releaseDate", value: releaseDateText, valueLimit: 1)
+    private func metaBlock(twoColumn: Bool = false) -> some View {
+        if twoColumn {
+            LazyVGrid(columns: [
+                GridItem(.flexible(), spacing: 10, alignment: .topLeading),
+                GridItem(.flexible(), spacing: 10, alignment: .topLeading)
+            ], alignment: .leading, spacing: 6) {
+                metaItems
             }
-            if let clearDateValue {
-                metaItem(titleKey: "card.clearedDate", value: clearDateValue, valueLimit: 1)
+        } else {
+            VStack(alignment: .leading, spacing: metaSpacing) {
+                metaItems
             }
-            if let developerText {
-                metaItem(titleKey: "game.developer", value: developerText, valueLimit: 2)
-            }
-            if let publisherText {
-                metaItem(titleKey: "game.publisher", value: publisherText, valueLimit: 2)
-            }
-            if let genreText {
-                metaItem(titleKey: "game.genre", value: genreText, valueLimit: 1)
-            }
+        }
+    }
+
+    @ViewBuilder
+    private var metaItems: some View {
+        if let releaseDateText {
+            metaItem(titleKey: "game.releaseDate", value: releaseDateText, valueLimit: 1)
+        }
+        if let clearDateValue {
+            metaItem(titleKey: "card.clearedDate", value: clearDateValue, valueLimit: 1)
+        }
+        if let developerText {
+            metaItem(titleKey: "game.developer", value: developerText, valueLimit: 2)
+        }
+        if let publisherText {
+            metaItem(titleKey: "game.publisher", value: publisherText, valueLimit: 2)
+        }
+        if let genreText {
+            metaItem(titleKey: "game.genre", value: genreText, valueLimit: 1)
         }
     }
 
@@ -587,39 +610,55 @@ struct GameWideCardView: View {
         }
     }
 
-    /// 封面区（方形满边长、上下左右全贴边）：1:1 图 `fill` 零裁切正好填满；
-    /// 无 1:1 图用竖版封面 `fit` 等高完整展示（左右透卡底材质，不垫灰底）；
-    /// 全无图手柄占位。frame 定尺寸在前、clipped 在后，防图铺出图区（§40.1 教训）。
-    /// 边长参数化：横版卡 = cardHeight，iPad 竖版卡 = verticalCoverEdge（列宽）。
-    ///
-    /// 两条分支的取舍**故意不一样**，别"统一"掉：第一支有图就占满整格（§55 的方形满铺），
-    /// 只有「比这个 1:1 格更宽的图」（横图）才改判 `fit` —— 否则它会变成中间一条；
-    /// 第二支本来就是 `fit`（竖版封面在这个正方形图区里左右留白是定稿的观感）。
+    /// 横卡按实际宽高填满图区；竖卡保留正方形封面。
     @ViewBuilder
     private func imageArea(edge: CGFloat) -> some View {
-        Group {
-            if let image = game.squareImage {
+        imageArea(width: edge, height: edge)
+    }
+
+    @ViewBuilder
+    private func imageArea(width: CGFloat, height: CGFloat) -> some View {
+        let boxAspect = width / max(height, 1)
+        if let image = game.squareImage {
+            ZStack {
                 Image(appImage: image)
                     .resizable()
-                    // 判据的框比例就是 1（正方形图区）。见 `AppImage.letterboxes(inBoxAspect:)`。
-                    .aspectRatio(contentMode: image.letterboxes(inBoxAspect: 1) ? .fit : .fill)
-                    .frame(width: edge, height: edge)
+                    .scaledToFill()
+                    .frame(width: width, height: height)
+                    .blur(radius: 18)
+                    .overlay(Color.black.opacity(0.22))
                     .clipped()
-            } else if let image = game.coverImage {
+                Image(appImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: image.letterboxes(inBoxAspect: boxAspect) ? .fit : .fill)
+                    .frame(width: width, height: height)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        } else if let image = game.coverImage ?? game.landscapeImage {
+            ZStack {
+                Image(appImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width, height: height)
+                    .blur(radius: 20)
+                    .overlay(Color.black.opacity(0.25))
+                    .clipped()
                 Image(appImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: edge, height: edge)
-                    .clipped()
-            } else {
-                ZStack {
-                    Rectangle().fill(Color.semantic(.quaternarySystemFill))
-                    Image(systemName: "gamecontroller")
-                        .font(.system(size: 28))
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(width: edge, height: edge)
+                    .frame(width: width, height: height)
             }
+            .frame(width: width, height: height)
+            .clipped()
+        } else {
+            ZStack {
+                Rectangle().fill(Color.semantic(.quaternarySystemFill))
+                Image(systemName: "gamecontroller")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(width: width, height: height)
         }
     }
 

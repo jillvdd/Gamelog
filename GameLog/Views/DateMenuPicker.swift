@@ -117,7 +117,7 @@ struct DateMenuPickerMac: View {
     }
 
     private func yearLabel(_ y: Int) -> String {
-        "\(y)\(L10n.tr("date.year", lang: language))"
+        AppLanguage(localeCode: language) == .english ? "\(y)" : "\(y)\(L10n.tr("date.year", lang: language))"
     }
 
     /// 本地化月份名：zh「6月」/ ja「6月」/ en「Jun」。
@@ -130,7 +130,7 @@ struct DateMenuPickerMac: View {
     }
 
     private func dayLabel(_ d: Int) -> String {
-        "\(d)\(L10n.tr("date.day", lang: language))"
+        AppLanguage(localeCode: language) == .english ? "\(d)" : "\(d)\(L10n.tr("date.day", lang: language))"
     }
 
     private func setYear(_ y: Int) {

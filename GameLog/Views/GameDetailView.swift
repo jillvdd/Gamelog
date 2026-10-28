@@ -36,6 +36,8 @@ func lineBreakAwareTitle(_ raw: String, language: String) -> String {
 /// 一条通关记录的卡片（详情页内）。
 struct CompletionCardView: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption2) private var scoreColumnMinimumWidth: CGFloat = 90
     let completion: Completion
     var onEdit: () -> Void = {}
     var onDelete: () -> Void = {}
@@ -43,76 +45,67 @@ struct CompletionCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Group {
-                #if os(macOS)
-                // 头部自适应：整行放得下就单行（原样式）；放不下（窄列如宽窗评价右栏）
-                // 信息项走流式换行、分数与按钮独立成行靠右——避免无谓溢出把卡片内容挤出右边。
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        headerInfoItems
-                        Spacer()
-                        scoreView
-                        editButton
-                        deleteButton
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        WrappingLayout(spacing: 6, lineSpacing: 6) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    accessibleHeader
+                } else {
+                    #if os(macOS)
+                    // 头部自适应：整行放得下就单行（原样式）；放不下（窄列如宽窗评价右栏）
+                    // 信息项走流式换行、分数与按钮独立成行靠右——避免无谓溢出把卡片内容挤出右边。
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
                             headerInfoItems
-                        }
-                        HStack {
                             Spacer()
                             scoreView
                             editButton
                             deleteButton
                         }
-                    }
-                }
-                #else
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        if let date = completion.date {
-                            Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
-                                .font(.system(size: 12, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 8) {
+                            WrappingLayout(spacing: 6, lineSpacing: 6) {
+                                headerInfoItems
+                            }
+                            HStack {
+                                Spacer()
+                                scoreView
+                                editButton
+                                deleteButton
+                            }
                         }
-                        if let playtime = completion.playtime {
-                            Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        scoreView
-                        editButton
-                        deleteButton
                     }
-                    if !completion.platform.isEmpty || !completion.degree.isEmpty {
+                    #else
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
-                            if !completion.platform.isEmpty {
-                                chip(Presets.display(completion.platform, category: .platform, language: language))
+                            if let date = completion.date {
+                                Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
+                                    .font(.system(size: 12, weight: .semibold))
                             }
-                            if !completion.degree.isEmpty {
-                                chip(Presets.display(completion.degree, category: .degree, language: language))
+                            if let playtime = completion.playtime {
+                                Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            scoreView
+                            editButton
+                            deleteButton
+                        }
+                        if !completion.platform.isEmpty || !completion.degree.isEmpty {
+                            HStack(spacing: 8) {
+                                if !completion.platform.isEmpty {
+                                    chip(Presets.display(completion.platform, category: .platform, language: language))
+                                }
+                                if !completion.degree.isEmpty {
+                                    chip(Presets.display(completion.degree, category: .degree, language: language))
+                                }
                             }
                         }
                     }
+                    #endif
                 }
-                #endif
             }
 
             if completion.hasScores {
-                // 只显示该记录评了的维度（未评维度不占位）。
-                HStack(spacing: 16) {
-                    ForEach(Dimension.allCases.filter { completion.score(for: $0) != nil }) { dimension in
-                        VStack(spacing: 2) {
-                            LText(dimension.labelKey)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                            Text(verbatim: completion.score(for: dimension).map { String(format: "%.1f", $0) } ?? "—")
-                                .font(.system(.body, design: .monospaced))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
+                subScores
+                    .adaptivePreviewAnchor("completion-scores")
             }
 
             if !completion.notes.isEmpty {
@@ -130,6 +123,84 @@ struct CompletionCardView: View {
             RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius)
                 .stroke(Color.semantic(.separator))
         )
+    }
+
+    /// At accessibility sizes, metadata and actions get their own rows instead of competing for width.
+    private var accessibleHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let date = completion.date {
+                Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
+                    .font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let playtime = completion.playtime {
+                Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !completion.platform.isEmpty {
+                chip(Presets.display(completion.platform, category: .platform, language: language))
+            }
+            if !completion.degree.isEmpty {
+                chip(Presets.display(completion.degree, category: .degree, language: language))
+            }
+            HStack(spacing: 12) {
+                scoreView
+                Spacer(minLength: 0)
+                editButton
+                deleteButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var subScores: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Dimension.allCases.filter { completion.score(for: $0) != nil }) { dimension in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        LText(dimension.labelKey)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        dimensionScoreValue(dimension)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        } else {
+            // Try the compact six-score row first, then wrap into readable columns in narrow cards.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 6) {
+                    dimensionScoreItems
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: scoreColumnMinimumWidth), alignment: .top)], spacing: 10) {
+                    dimensionScoreItems
+                }
+            }
+        }
+    }
+
+    private var dimensionScoreItems: some View {
+        ForEach(Dimension.allCases.filter { completion.score(for: $0) != nil }) { dimension in
+            VStack(spacing: 2) {
+                LText(dimension.labelKey)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                dimensionScoreValue(dimension)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func dimensionScoreValue(_ dimension: Dimension) -> some View {
+        Text(verbatim: completion.score(for: dimension).map { String(format: "%.1f", $0) } ?? "—")
+            .font(.system(.body, design: .monospaced))
+            .fixedSize()
     }
 
     /// 头部信息项：通关日期 / 平台胶囊 / 通关程度胶囊 / 时长（各缺项跳过）。
@@ -158,8 +229,9 @@ struct CompletionCardView: View {
     private var scoreView: some View {
         if let avg = completion.displayAverage {
             Text(verbatim: String(format: "%.1f", avg))
-                .font(.system(size: 18, weight: .bold))
+                .font(dynamicTypeSize.isAccessibilitySize ? .title3.bold() : .system(size: 18, weight: .bold))
                 .monospacedDigit()
+                .fixedSize()
         } else {
             LText("score.unrated")
                 .font(.callout)
@@ -172,28 +244,31 @@ struct CompletionCardView: View {
             Image(systemName: "pencil")
                 // iOS 触控目标补足 44×44（HIG）；macOS 保持紧凑。
                 #if os(iOS)
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
                 #endif
         }
         .buttonStyle(.borderless)
+        .accessibilityLabel(L10n.tr("common.edit", lang: language))
     }
 
     private var deleteButton: some View {
         Button(action: onDelete) {
             Image(systemName: "trash")
                 #if os(iOS)
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
                 #endif
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.red)
+        .accessibilityLabel(L10n.tr("common.delete", lang: language))
     }
 
     private func chip(_ text: String) -> some View {
         Text(text)
             .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.accentColor.opacity(0.12)))
@@ -326,7 +401,8 @@ private struct DetailStatusPicker: View {
                 .font(iconFont)
             if !compact {
                 Text(verbatim: L10n.tr(s.labelKey, lang: language))
-                    .font(.system(size: 10))
+                    .font(.caption2.weight(status == s ? .bold : .medium))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -338,33 +414,24 @@ private struct DetailStatusPicker: View {
 
     var body: some View {
         GeometryReader { geo in
-            let all = GameStatus.allCases
-            let cellWidth = geo.size.width / CGFloat(all.count)
-            ZStack(alignment: .topLeading) {
-                // 选中滑块：内部 sliderIndex 驱动，offset + spring 动画，独立于父视图重算。
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(SurfaceStyle.segmentHighlight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
-                    )
-                    .frame(width: cellWidth, height: geo.size.height)
-                    .offset(x: CGFloat(sliderIndex) * cellWidth)
-                    .animation(SurfaceStyle.segmentSpring, value: status)
-                // 按钮层：每个状态一列，整格可点；分段本体带按压形变（选中滑块另有 spring 动画）。
-                HStack(spacing: 0) {
-                    ForEach(all) { s in
-                        Button {
-                            guard status != s else { return }
-                            status = s
-                        } label: {
-                            statusCell(s, cellWidth: cellWidth, height: geo.size.height, compact: compact)
-                        }
-                        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
-                        .help(L10n.tr(s.labelKey, lang: language))
+            #if os(macOS)
+            // Keep full names readable instead of shrinking long translations to 6 pt.
+            if !compact && geo.size.width < CGFloat(GameStatus.allCases.count) * 80 {
+                Picker(L10n.tr("game.status", lang: language), selection: $status) {
+                    ForEach(GameStatus.allCases) { item in
+                        Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
+                            .tag(item)
                     }
                 }
+                .pickerStyle(.menu)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else {
+                statusTrack(width: geo.size.width, height: geo.size.height)
             }
+            #else
+            statusTrack(width: geo.size.width, height: geo.size.height)
+            #endif
         }
         .frame(height: compact ? 42 : 56)
         .background {
@@ -372,6 +439,37 @@ private struct DetailStatusPicker: View {
                 .fill(.thinMaterial)
         }
     }
+
+    private func statusTrack(width: CGFloat, height: CGFloat) -> some View {
+        let all = GameStatus.allCases
+        let cellWidth = width / CGFloat(all.count)
+        return ZStack(alignment: .topLeading) {
+            // 选中滑块：内部 sliderIndex 驱动，offset + spring 动画，独立于父视图重算。
+            RoundedRectangle(cornerRadius: 9)
+                .fill(SurfaceStyle.segmentHighlight)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
+                )
+                .frame(width: cellWidth, height: height)
+                .offset(x: CGFloat(sliderIndex) * cellWidth)
+                .animation(SurfaceStyle.segmentSpring, value: status)
+            // 按钮层：每个状态一列，整格可点；分段本体带按压形变（选中滑块另有 spring 动画）。
+            HStack(spacing: 0) {
+                ForEach(all) { s in
+                    Button {
+                        guard status != s else { return }
+                        status = s
+                    } label: {
+                        statusCell(s, cellWidth: cellWidth, height: height, compact: compact)
+                    }
+                    .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
+                    .help(L10n.tr(s.labelKey, lang: language))
+                }
+            }
+        }
+    }
+
 }
 
 /// 详情页内部页签（收藏家模式开启时显示分段切换）：详情 = 现有内容，持有 = 收藏记录。
@@ -909,13 +1007,13 @@ struct GameDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 } else {
                     VStack(alignment: .leading, spacing: 28) {
-                        header(width: geo.size.width)
+                        header(width: contentWidth(geo.size.width, horizontalInset: 28))
                         externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28)).adaptivePreviewAnchor("external-records")
                         if collectorMode {
                             detailTabPicker
                         }
                         if !collectorMode || detailTab == .details {
-                            detailsContent(width: geo.size.width).adaptivePreviewAnchor("details")
+                            detailsContent(width: contentWidth(geo.size.width, horizontalInset: 28)).adaptivePreviewAnchor("details")
                         }
                         if collectorMode && detailTab == .holdings {
                             HoldingsView(game: game)
@@ -997,7 +1095,7 @@ struct GameDetailView: View {
                 #endif
             }
         }
-        #if DEBUG && os(iOS)
+        #if DEBUG
         .modifier(AdaptivePreviewScroll())
         #endif
         #if os(macOS)
@@ -1232,7 +1330,8 @@ struct GameDetailView: View {
     private func header(width: CGFloat, hideCoverBand: Bool = false, hideCover: Bool = false) -> some View {
         Group {
             #if os(macOS)
-            if width >= Self.wideHeaderThreshold {
+            if hideCoverBand ? width >= Self.wideHeaderThreshold
+                : AdaptiveLayout.usesDesktopMediaHeader(width: width, hasScore: game.libraryScore != nil) {
                 wideHeader(width: width, hideCoverBand: hideCoverBand)
             } else if hideCoverBand {
                 // 有背景图：横幅已在 body 层铺满视口，窄布局这里只出信息列。
@@ -1372,6 +1471,21 @@ struct GameDetailView: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: width, height: imageHeight, alignment: .topLeading)
+                            .overlay {
+                                if game.logoImage == nil {
+                                    LinearGradient(
+                                        colors: [.black.opacity(0.45), .clear],
+                                        startPoint: .leading, endPoint: .center
+                                    )
+                                }
+                            }
+                            .overlay(alignment: .bottom) {
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.45)],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                                .frame(height: imageHeight * 0.45)
+                            }
                     }
                 }
             heroForeground(bannerHeight: imageHeight, bannerWidth: width)
@@ -1751,7 +1865,8 @@ struct GameDetailView: View {
                             detailTab = tab
                         } label: {
                             Text(verbatim: L10n.tr(tab == .details ? "detail.details" : "detail.holdings", lang: language))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.subheadline.weight(detailTab == tab ? .semibold : .regular))
+                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                                 .foregroundStyle(detailTab == tab ? Color.accentColor : Color.secondary)
                                 .frame(width: cellWidth, height: geo.size.height)
                                 .contentShape(Rectangle())
@@ -1803,17 +1918,27 @@ struct GameDetailView: View {
         // 用本地 detailStatus 即时反映点击，避免依赖 game.statusValue（模型写入延后到 onDisappear）。
         if detailStatus.isCompletedOrLongRunning {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    LText("game.completions")
-                        .font(.title3.bold())
-                    Text(verbatim: "(\(game.completions.count))")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        showingAddCompletion = true
-                    } label: {
-                        Label(L10n.tr("completion.add", lang: language), systemImage: "plus.circle")
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LText("game.completions")
+                            .font(.title3.bold())
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            completionCount
+                            Spacer(minLength: 0)
+                            addCompletionButton
+                        }
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        LText("game.completions")
+                            .font(.title3.bold())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .layoutPriority(1)
+                        completionCount
+                        Spacer()
+                        addCompletionButton
                     }
                 }
 
@@ -1840,16 +1965,28 @@ struct GameDetailView: View {
                     }
                 }
             }
+            .adaptivePreviewAnchor("completions")
         }
     }
-}
 
-private extension View {
-    @ViewBuilder func adaptivePreviewAnchor(_ name: String) -> some View {
-        #if DEBUG && os(iOS)
-        if AdaptivePreviewLibrary.isEnabled { self.id(name) } else { self }
-        #else
-        self
-        #endif
+    private var completionCount: some View {
+        Text(verbatim: "(\(game.completions.count))")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var addCompletionButton: some View {
+        Button {
+            showingAddCompletion = true
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Label(L10n.tr("completion.add", lang: language), systemImage: "plus.circle")
+                    .fixedSize()
+                Image(systemName: "plus.circle")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+        }
+        .accessibilityLabel(L10n.tr("completion.add", lang: language))
     }
 }

@@ -401,16 +401,22 @@ struct HomeCarousel: View {
             } else if let featured = featuredFavorite {
                 GeometryReader { geo in
                     let rest = favorites.filter { $0.persistentModelID != featured.persistentModelID }
-                    VStack(spacing: 8) {
-                        if rest.isEmpty {
+                    // Reserve both stack gaps and the divider, then fit only complete rows.
+                    // Row artwork plus vertical padding scales with contentUnit on every platform.
+                    let rowHeight = (Self.rowThumbSize.height + 8) * contentUnit
+                    let rowsHeight = max(0, geo.size.height * 0.50 - 13)
+                    let maxRestCount = max(0, Int((rowsHeight + 1) / (rowHeight + 1)))
+                    let visibleRest = Array(rest.prefix(maxRestCount))
+                    VStack(spacing: 6) {
+                        if visibleRest.isEmpty {
                             // 只有一款最爱：置顶卡占满整页。
                             featuredFavoriteCard(featured)
                                 .frame(height: geo.size.height)
                         } else {
                             featuredFavoriteCard(featured)
-                                .frame(height: geo.size.height * 0.55)
+                                .frame(height: geo.size.height * 0.50)
                             Divider().opacity(0.6)
-                            gameRows(rest) { game, _ in
+                            gameRows(visibleRest) { game, _ in
                                 gameRow(rank: nil, game) { onSelect(game) }
                             }
                         }
@@ -500,7 +506,7 @@ struct HomeCarousel: View {
             ZStack(alignment: .bottom) {
                 spotlightBackdrop(game)
                 LinearGradient(
-                    colors: [.black.opacity(0.02), .black.opacity(0.72)],
+                    colors: [.clear, .black.opacity(0.42), .black.opacity(0.84)],
                     startPoint: .top, endPoint: .bottom
                 )
                 favoritesTextBlock(game, onPhoto: true)
@@ -628,25 +634,26 @@ struct HomeCarousel: View {
 
     /// 六状态计数分布行（想玩…已通关，每状态一个计数胶囊）。
     private var statusDistribution: some View {
-        HStack(spacing: 6) {
-            ForEach(GameStatus.allCases) { status in
-                let n = liveGames.filter { $0.statusValue == status }.count
-                HStack(spacing: 3) {
-                    Text(verbatim: L10n.tr(status.labelKey, lang: language))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(verbatim: "\(n)")
-                        .monospacedDigit()
-                        .foregroundStyle(Color.accentColor)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(GameStatus.allCases) { status in
+                    let n = liveGames.filter { $0.statusValue == status }.count
+                    HStack(spacing: 4) {
+                        Text(verbatim: L10n.tr(status.labelKey, lang: language))
+                            .lineLimit(1)
+                        Text(verbatim: "\(n)")
+                            .monospacedDigit()
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .font(.system(size: 10 * contentUnit, weight: .medium))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 7 * contentUnit)
+                    .padding(.vertical, 3 * contentUnit)
+                    .background(
+                        Capsule().fill(Color.accentColor.opacity(0.12))
+                    )
                 }
-                .font(.system(size: 10 * contentUnit, weight: .medium))
-                .padding(.horizontal, 7 * contentUnit)
-                .padding(.vertical, 3 * contentUnit)
-                .background(
-                    Capsule().fill(Color.accentColor.opacity(0.12))
-                )
             }
-            Spacer(minLength: 0)
         }
     }
 
@@ -667,7 +674,7 @@ struct HomeCarousel: View {
                      label: L10n.tr("copy.overviewSpent", lang: language)),
                     (value: PriceFormat.string(totals.totalEstimate, language: language) ?? "—",
                      label: L10n.tr("copy.overviewEstimate", lang: language)),
-                ])
+                ], preferGrid: true)
             }
         }
     }
@@ -717,7 +724,7 @@ struct HomeCarousel: View {
             ZStack(alignment: .bottom) {
                 spotlightBackdrop(game)
                 LinearGradient(
-                    colors: [.black.opacity(0.02), .black.opacity(0.72)],
+                    colors: [.clear, .black.opacity(0.42), .black.opacity(0.84)],
                     startPoint: .top, endPoint: .bottom
                 )
                 #if os(iOS)
@@ -1111,9 +1118,9 @@ struct HomeCarousel: View {
     private var usesCompactStatTiles: Bool { pageWidth / aspectRatio < 260 }
 
     /// 四个统计瓦片（版式按卡片高度自适应，见 usesCompactStatTiles）。
-    private func statTiles(_ items: [(value: String, label: String)]) -> some View {
+    private func statTiles(_ items: [(value: String, label: String)], preferGrid: Bool = false) -> some View {
         Group {
-            if usesCompactStatTiles {
+            if usesCompactStatTiles && !preferGrid {
                 HStack(spacing: 8) {
                     ForEach(items.indices, id: \.self) { i in
                         statTile(value: items[i].value, label: items[i].label)

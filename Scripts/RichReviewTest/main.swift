@@ -86,5 +86,24 @@ if let listLine = styleProbe.last, case .list = listLine.kind {
     check("style list detected", false)
 }
 
+// Native view creation and target loading can occur in either order.
+MainActor.assumeIsolated {
+    let controller = ReviewRichTextController()
+    controller.load(markdown: "# Existing review\n**Keep this text**")
+    check("pre-mount review remains available", controller.markdown.contains("Keep this text"))
+    let view = NSTextView(frame: .zero)
+    controller.register(view)
+    check("pre-mount review renders on registration", view.string.contains("Keep this text"))
+    check("pre-mount review retains formatting", controller.markdown == "# Existing review\n**Keep this text**")
+    controller.load(markdown: "Updated review")
+    check("mounted editor replaces previous target", controller.markdown == "Updated review")
+    let empty = ReviewRichTextController()
+    empty.load(markdown: "Discarded target")
+    empty.load(markdown: "")
+    let emptyView = NSTextView(frame: .zero)
+    empty.register(emptyView)
+    check("latest empty target clears deferred review", empty.markdown.isEmpty && empty.isEmpty)
+}
+
 print(failures == 0 ? "RICH REVIEW TEST PASSED" : "RICH REVIEW TEST FAILED (\(failures))")
 exit(failures == 0 ? 0 : 1)

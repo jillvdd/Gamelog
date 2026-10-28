@@ -104,19 +104,19 @@ struct StatsView: View {
 
                             // 4. 攻关深度与跨平台成就
                             if !degreeDistribution.isEmpty || achievements.platinumCount > 0 || achievements.xboxGamerscore > 0 {
-                                masterySection
+                                masterySection.adaptivePreviewAnchor("mastery")
                             }
 
                             // 5. 平台分布与常玩厂商
-                            platformsAndStudiosSection(width: contentWidth)
+                            platformsAndStudiosSection(width: contentWidth).adaptivePreviewAnchor("platforms")
 
                             // 6. 实体收藏金库（仅在收藏家模式且有数据时展示）
                             if collectorMode && totalCopyCount > 0 {
-                                collectorVaultSection(width: contentWidth)
+                                collectorVaultSection(width: contentWidth).adaptivePreviewAnchor("collector")
                             }
 
                             // 7. 排行榜大厅（评分榜 / 时长榜双模式）
-                            rankingsSection(width: contentWidth)
+                            rankingsSection(width: contentWidth).adaptivePreviewAnchor("rankings")
                         }
                     }
                     #if os(macOS)
@@ -127,6 +127,9 @@ struct StatsView: View {
                     .frame(maxWidth: 1500)
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
+                #if DEBUG
+                .modifier(AdaptivePreviewScroll())
+                #endif
             }
             .navigationTitle(hideToolbarGlass ? "" : L10n.tr("library.stats", lang: language))
             .appToolbar()
@@ -299,7 +302,7 @@ struct StatsView: View {
                     if bucket.count > 0 {
                         Text(verbatim: "\(bucket.count)")
                             .font(.caption2.bold().monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             }
@@ -309,14 +312,18 @@ struct StatsView: View {
                         .foregroundStyle(Color.secondary.opacity(0.18))
                     AxisValueLabel()
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
             .chartXAxis {
-                AxisMarks { _ in
-                    AxisValueLabel()
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                AxisMarks { value in
+                    AxisValueLabel {
+                        if let label = value.as(String.self) {
+                            Text(label)
+                                .font(.caption2)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
                 }
             }
             .frame(height: playtimeChartHeight)

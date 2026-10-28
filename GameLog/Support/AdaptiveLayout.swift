@@ -5,7 +5,7 @@ import Foundation
 enum AdaptiveLayout {
     static let cardSpacing: CGFloat = 14
     static let minimumColumnWidth: CGFloat = 280
-    static let portraitTextBlockMinimumHeight: CGFloat = 240
+    static let portraitTextBlockMinimumHeight: CGFloat = 164
     // Two horizontal cards each need a square cover and a readable metadata column.
     static let horizontalCardsMinimumWidth: CGFloat = 760
     // A banner header needs room for artwork, metadata and a score card.
@@ -21,6 +21,15 @@ enum AdaptiveLayout {
 
     static func usesHorizontalCards(expanded: Bool, width: CGFloat) -> Bool {
         expanded && width >= horizontalCardsMinimumWidth
+    }
+
+    /// A desktop header needs a cover, a readable title column, and optionally a score card.
+    static func usesDesktopMediaHeader(width: CGFloat, hasScore: Bool) -> Bool {
+        let coverWidth: CGFloat = 160
+        let metadataWidth: CGFloat = 320
+        let scoreWidth: CGFloat = hasScore ? 310 : 0
+        let gaps: CGFloat = hasScore ? 48 : 24
+        return width >= coverWidth + metadataWidth + scoreWidth + gaps
     }
 
     static func columnWidth(in width: CGFloat) -> CGFloat {

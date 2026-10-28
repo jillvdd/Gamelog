@@ -88,6 +88,20 @@ struct RootView: View {
 
     var body: some View {
         mainRoot
+            #if DEBUG && os(macOS)
+            .modifier(MacPreviewScreens())
+            .task {
+                if AdaptivePreviewLibrary.isEnabled {
+                    switch AdaptivePreviewLibrary.page {
+                    case "stats": selection = .stats
+                    case "favorites": selection = .favorites
+                    case "group-library": if let group = liveGroups.first { selection = .group(group) }
+                    case "status": selection = .status(.playing)
+                    default: break
+                    }
+                }
+            }
+            #endif
     }
 
     private var mainRoot: some View {

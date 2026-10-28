@@ -68,10 +68,19 @@ struct ExternalAccountDetailView: View {
         Form {
             statusSection
             languageSection
-            recordsSection
-            dangerSection
+            recordsSection.adaptivePreviewAnchor("records")
+            dangerSection.adaptivePreviewAnchor("account-bottom")
         }
         .formStyle(.grouped)
+        #if DEBUG
+        .modifier(AdaptivePreviewScroll())
+        .task {
+            if AdaptivePreviewLibrary.isEnabled,
+               AdaptivePreviewLibrary.argument("--gamelog-preview-scenario") == "linked-records" {
+                filter = .all
+            }
+        }
+        #endif
         .navigationTitle(account.displayName)
         .sheet(isPresented: $showingRelink) {
             AddExternalAccountView(initialProvider: account.provider) { _ in

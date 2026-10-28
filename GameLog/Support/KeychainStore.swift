@@ -72,7 +72,7 @@ enum KeychainStore {
     /// 统一 service（同一 app 内按用途隔离条目）。
     static var service: String {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--gamelog-test-root") {
+        if (ProcessInfo.processInfo.arguments.contains("--gamelog-test-root") || ProcessInfo.processInfo.arguments.contains("-gamelog-test-root")) {
             return "com.abcleg.GameLog.externalAccounts.ui-verification"
         }
         #endif
