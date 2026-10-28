@@ -36,7 +36,10 @@ for width in stride(from: CGFloat(240), through: 560, by: 20) {
 }
 check("Duo regular canvas supports banner", AdaptiveLayout.usesWideBanner(expanded: true, width: 820))
 check("compact landscape keeps compact banner", !AdaptiveLayout.usesWideBanner(expanded: false, width: 820))
-check("Duo columns use vertical artwork", !AdaptiveLayout.usesHorizontalCards(expanded: true, width: 820))
+check("wide Duo cards expose metadata", AdaptiveLayout.usesHorizontalCards(expanded: true, width: 820))
+check("narrow inner portrait retains vertical artwork", !AdaptiveLayout.usesHorizontalCards(expanded: true, width: 620))
 check("large canvas fits horizontal cards", AdaptiveLayout.usesHorizontalCards(expanded: true, width: 1160))
+let minimumHorizontalRow = AdaptiveLayout.columnWidth(in: AdaptiveLayout.horizontalCardsMinimumWidth)
+check("horizontal cards retain a readable metadata column", minimumHorizontalRow - AdaptiveLayout.compactCoverEdge(in: minimumHorizontalRow) - 24 >= 160)
 check("unmeasured geometry is safe", AdaptiveLayout.columnWidth(in: 0) == 0)
 exit(failures == 0 ? 0 : 1)

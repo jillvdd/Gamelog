@@ -23,8 +23,8 @@ enum PlayActivity {
     ///
     /// **不为了塞进窄格子换更短的格式**：同一个事实在账号记录行与这两张卡上必须读起来一样。
     /// 空间不够由 `PlayActivityStatsRow` 的 `minimumScaleFactor` 收字，不改口径。
-    static func dayText(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .omitted)
+    static func dayText(_ date: Date, language: String) -> String {
+        L10n.date(date, language: language)
     }
 
     /// 时长文本（`189 小时` / `189 h` / `189 時間`）。

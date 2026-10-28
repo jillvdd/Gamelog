@@ -17,6 +17,12 @@ extension EnvironmentValues {
 
 /// 与系统 locale 无关，按选中的语言（appLanguageCode）从对应 lproj 查表。
 enum L10n {
+    /// Date strings built before reaching Text must use the app's selected language too.
+    static func date(_ value: Date, date: Date.FormatStyle.DateStyle = .abbreviated,
+                     time: Date.FormatStyle.TimeStyle = .omitted, language: String) -> String {
+        value.formatted(Date.FormatStyle(date: date, time: time).locale(Locale(identifier: language)))
+    }
+
     static func tr(_ key: String, lang: String) -> String {
         bundle(for: lang).localizedString(forKey: key, value: nil, table: "Localizable")
     }

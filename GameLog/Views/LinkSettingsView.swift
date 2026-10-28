@@ -497,7 +497,7 @@ struct LinkSettingsView: View {
         if let date = AutoBackup.lastBackupDate {
             Text(verbatim: L10n.tr(
                 "backup.lastBackup",
-                ["\(date.formatted(date: .abbreviated, time: .shortened))（\(ByteFormat.fileSize(Int64(AutoBackup.lastBackupSize)))）"],
+                ["\(L10n.date(date, date: .abbreviated, time: .shortened, language: language))（\(ByteFormat.fileSize(Int64(AutoBackup.lastBackupSize)))）"],
                 lang: language
             ))
             .font(.callout)

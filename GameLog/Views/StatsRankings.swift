@@ -68,6 +68,7 @@ enum Rankings {
 /// 排名卡片：标题 + 名次行；游戏名可点进详情。`limit` 为 nil 时显示全部。行背景隔行铺色（斑马纹）。
 /// 点击游戏名走 `onSelect` 回调（由父视图决定导航方式，避免推入视图内 NavigationLink 找不到目标）。
 struct RankingBoard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appLanguageCode) private var language
     let title: String
     let entries: [RankingEntry]
@@ -92,7 +93,7 @@ struct RankingBoard: View {
             HStack {
                 Text(verbatim: title)
                     .font(.headline)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 Spacer()
                 if let count = entries.count as Int?, count > 0 {
                     Text(verbatim: "\(count)")
@@ -168,8 +169,9 @@ struct RankingBoard: View {
 
                 Text(verbatim: entry.game.displayName(for: language))
                     .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isPlaytime {
@@ -384,54 +386,62 @@ struct ValueRankingBoard: View {
     }
 }
 
-/// 通用分段滑块（liquid glass 胶囊 + 内部色块 offset + spring 动画），双端通用。
+/// 自适应分段选择：完整字号、选中底色与弹簧动画；窄窗口横向滚动。
 /// 与详情页「详情/持有」滑块同款视觉，统计页分数榜/价值榜与分享面板共用。
 struct SegmentSlider: View {
     let titles: [String]
     @Binding var selection: Int
 
     var body: some View {
-        GeometryReader { geo in
-            let cellWidth = geo.size.width / CGFloat(titles.count)
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(SurfaceStyle.segmentHighlight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
-                    )
-                    .frame(width: cellWidth, height: geo.size.height)
-                    .offset(x: CGFloat(selection) * cellWidth)
-                    .animation(SurfaceStyle.segmentSpring, value: selection)
-                HStack(spacing: 0) {
-                    ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
-                        Button {
-                            guard selection != idx else { return }
-                            selection = idx
-                        } label: {
-                            Text(verbatim: title)
-                                .font(.system(size: 11, weight: .semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.55)
-                                .foregroundStyle(selection == idx ? Color.accentColor : Color.secondary)
-                                .frame(width: cellWidth, height: geo.size.height)
-                                .contentShape(Rectangle())
-                        }
-                        // 分段本体按压形变（选中滑块另有 spring 动画）。
-                        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
+        ViewThatFits(in: .horizontal) {
+            segments
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) { segments }
+                    .onChange(of: selection) { _, index in
+                        withAnimation(SurfaceStyle.segmentSpring) { proxy.scrollTo(index, anchor: .center) }
                     }
-                }
             }
         }
-        .frame(height: 44)
         .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.thinMaterial)
+            RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
         }
+    }
+
+    private var segments: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
+                Button {
+                    guard selection != idx else { return }
+                    selection = idx
+                } label: {
+                    Text(verbatim: title)
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize()
+                        .foregroundStyle(selection == idx ? Color.accentColor : Color.secondary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .frame(maxWidth: .infinity)
+                        .background {
+                            if selection == idx {
+                                RoundedRectangle(cornerRadius: 9)
+                                    .fill(SurfaceStyle.segmentHighlight)
+                                    .overlay(RoundedRectangle(cornerRadius: 9)
+                                        .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
+                .accessibilityAddTraits(selection == idx ? [.isSelected] : [])
+                .id(idx)
+            }
+        }
+        .animation(SurfaceStyle.segmentSpring, value: selection)
     }
 }
 
 struct OverallRankingView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appLanguageCode) private var language
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
     @Query(sort: \Game.createdAt) private var games: [Game]
@@ -576,16 +586,27 @@ struct OverallRankingView: View {
                     Button {
                         page = max(0, page - 1)
                     } label: {
-                        Label(L10n.tr("stats.prevPage", lang: language), systemImage: "chevron.left")
+                        if dynamicTypeSize.isAccessibilitySize {
+                            Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel(L10n.tr("stats.prevPage", lang: language))
+                        } else {
+                            Label(L10n.tr("stats.prevPage", lang: language), systemImage: "chevron.left")
+                        }
                     }
                     .disabled(page == 0)
                     Text(verbatim: "\(page + 1) / \(pageCount)")
                         .font(.callout.monospacedDigit())
+                        .fixedSize()
                         .foregroundStyle(.secondary)
                     Button {
                         page = min(pageCount - 1, page + 1)
                     } label: {
-                        Label(L10n.tr("stats.nextPage", lang: language), systemImage: "chevron.right")
+                        if dynamicTypeSize.isAccessibilitySize {
+                            Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel(L10n.tr("stats.nextPage", lang: language))
+                        } else {
+                            Label(L10n.tr("stats.nextPage", lang: language), systemImage: "chevron.right")
+                        }
                     }
                     .disabled(page >= pageCount - 1)
                     Spacer()

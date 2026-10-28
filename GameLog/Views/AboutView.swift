@@ -9,6 +9,7 @@ import AppKit
 /// 版本号从 Bundle 动态读取，跟随 Xcode 的 MARKETING_VERSION，不写死。
 struct AboutView: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dismiss) private var dismiss
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -24,9 +25,16 @@ struct AboutView: View {
         content
             .frame(width: 340)
         #else
-        // iOS sheet：内容自适应宽度。
-        content
-            .frame(maxWidth: .infinity)
+        NavigationStack {
+            ScrollView {
+                content.frame(maxWidth: .infinity)
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.done", lang: language)) { dismiss() }
+                }
+            }
+        }
         #endif
     }
 

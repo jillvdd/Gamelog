@@ -44,6 +44,19 @@ struct iOSRootView: View {
                 }
                 .tag(Tab.settings)
         }
+        #if DEBUG
+        .modifier(AdaptivePreviewScreens())
+        .onAppear {
+            if AdaptivePreviewLibrary.isEnabled {
+                switch AdaptivePreviewLibrary.page {
+                case "stats", "rankings": tab = .stats
+                case "links", "account", "add-account": tab = .links
+                case "settings", "about": tab = .settings
+                default: break
+                }
+            }
+        }
+        #endif
         .onOpenURL { url in
             // AirDrop 备份 JSON：弹确认后导入（会替换当前数据）。
             incomingBackupURL = url
@@ -248,7 +261,8 @@ struct iOSGroupManagerSheet: View {
                 ForEach(groups.filter(\.isLive)) { group in
                     HStack(spacing: 16) {
                         Text(verbatim: group.name)
-                            .lineLimit(1)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         // 行内图标按钮补足 44×44 触控目标（HIG），视觉不变。
                         Button { renaming = group } label: {

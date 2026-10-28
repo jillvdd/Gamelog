@@ -75,30 +75,42 @@ struct ExternalAccountRow: View {
     @Environment(\.appLanguageCode) private var language
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: account.displayName)
-                    .lineLimit(1)
-                    // 账号名是用户自己的昵称，长度不可控；缩一点再截（同 `GameChoiceRow` 口径）。
-                    .minimumScaleFactor(0.7)
-                Text(verbatim: subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                identity.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                actions
             }
-            Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 8) {
+                identity
+                actions
+            }
+        }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: account.displayName)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
             CredentialBadge(state: account.credentialState)
             if syncing {
                 ProgressView().controlSize(.small)
             } else {
-                // `.borderless` 让这次点击被按钮自己吃掉，而不是穿透给外层 `NavigationLink`
-                // 把用户带进详情页 —— 行本身仍是「点进这个账号」的入口（用户拍板）。
-                Button(action: onSync) {
-                    Image(systemName: AccountUI.syncIcon)
-                }
-                .buttonStyle(.borderless)
-                .help(L10n.tr("account.detail.sync", lang: language))
-                .accessibilityLabel(L10n.tr("account.detail.sync", lang: language))
+                Button(action: onSync) { Image(systemName: AccountUI.syncIcon) }
+                    .buttonStyle(.borderless)
+                    .help(L10n.tr("account.detail.sync", lang: language))
+                    .accessibilityLabel(L10n.tr("account.detail.sync", lang: language))
             }
         }
     }
@@ -118,7 +130,7 @@ struct ExternalAccountRow: View {
         guard let last = account.lastSyncAt else {
             return "\(brand) · \(L10n.tr("account.neverSynced", lang: language))"
         }
-        return "\(brand) · \(last.formatted(date: .abbreviated, time: .omitted))"
+        return "\(brand) · \(L10n.date(last, date: .abbreviated, time: .omitted, language: language))"
     }
 }
 
@@ -261,11 +273,11 @@ struct ExternalRecordRow: View {
         }
         if includingFirst, let first = record.firstPlayedAt {
             parts.append(L10n.tr("account.detail.firstPlayed",
-                                 [first.formatted(date: .abbreviated, time: .omitted)], lang: language))
+                                 [L10n.date(first, date: .abbreviated, time: .omitted, language: language)], lang: language))
         }
         if let last = record.lastPlayedAt {
             parts.append(L10n.tr("account.detail.lastPlayed",
-                                 [last.formatted(date: .abbreviated, time: .omitted)], lang: language))
+                                 [L10n.date(last, date: .abbreviated, time: .omitted, language: language)], lang: language))
         }
         if let hours = record.displayHours {
             parts.append(L10n.tr("account.detail.hours", [hours], lang: language))

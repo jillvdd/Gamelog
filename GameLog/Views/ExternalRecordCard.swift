@@ -118,9 +118,9 @@ struct PlayActivityStatsRow: View {
         if PlayActivity.hasAny(firstPlayedAt: firstPlayedAt, lastPlayedAt: lastPlayedAt, hours: hours) {
             HStack(alignment: .top, spacing: ExternalCardStyle.gridSpacing) {
                 ExternalStatCell(labelKey: "game.activity.firstPlayed",
-                                 value: firstPlayedAt.map(PlayActivity.dayText))
+                                 value: firstPlayedAt.map { PlayActivity.dayText($0, language: language) })
                 ExternalStatCell(labelKey: "game.activity.lastPlayed",
-                                 value: lastPlayedAt.map(PlayActivity.dayText))
+                                 value: lastPlayedAt.map { PlayActivity.dayText($0, language: language) })
                 ExternalStatCell(labelKey: "game.activity.playtime",
                                  value: hours.map { PlayActivity.hoursText($0, language: language) })
             }

@@ -85,6 +85,8 @@ struct HomeCarousel: View {
         #if os(macOS)
         2.8
         #else
+        // Short windows need room for the library below all five carousel pages.
+        if verticalSizeClass == .compact { return 3.0 }
         if AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: pageWidth), width: pageWidth) { return 3.0 }
         return 2.1
         #endif
@@ -605,7 +607,7 @@ struct HomeCarousel: View {
         carouselCard(icon: "chart.bar.fill", titleKey: "home.statsTitle") {
             statTiles([
                 (value: "\(liveGames.count)",
-                 label: L10n.tr("stats.totalGames", lang: language)),
+                 label: L10n.tr("group.gameCount", lang: language)),
                 (value: averageScore.map { String(format: "%.1f", $0) } ?? "—",
                  label: L10n.tr("stats.avgScore", lang: language)),
                 (value: "\(backlogCount)",

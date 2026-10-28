@@ -528,8 +528,9 @@ struct GameWideCardView: View {
     /// Compact rows reserve more width for text; large two-column rows use larger type.
     private var cardHeight: CGFloat { horizontalExpandedCard ? 260 : 215 }
     private var coverEdge: CGFloat {
-        horizontalExpandedCard || viewWidth <= 0
-            ? cardHeight : AdaptiveLayout.compactCoverEdge(in: viewWidth)
+        guard viewWidth > 0 else { return cardHeight }
+        let rowWidth = expandedLayout ? AdaptiveLayout.columnWidth(in: viewWidth) : viewWidth
+        return AdaptiveLayout.compactCoverEdge(in: rowWidth)
     }
 
     /// 右列元数据块（2026-08-27 用户追加定稿）：每项 = 小标题（game.releaseDate/developer/

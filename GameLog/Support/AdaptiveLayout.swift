@@ -7,7 +7,7 @@ enum AdaptiveLayout {
     static let minimumColumnWidth: CGFloat = 280
     static let portraitTextBlockMinimumHeight: CGFloat = 240
     // Two horizontal cards each need a square cover and a readable metadata column.
-    static let horizontalCardsMinimumWidth: CGFloat = 1_000
+    static let horizontalCardsMinimumWidth: CGFloat = 760
     // A banner header needs room for artwork, metadata and a score card.
     static let wideBannerMinimumWidth: CGFloat = 760
 

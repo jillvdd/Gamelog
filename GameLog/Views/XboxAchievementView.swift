@@ -116,7 +116,7 @@ struct XboxAchievementView: View {
                     ExternalStatCell(labelKey: "game.activity.playtime",
                                      value: hours.map { PlayActivity.hoursText($0, language: language) })
                     ExternalStatCell(labelKey: "game.activity.lastPlayed",
-                                     value: lastPlayedAt.map(PlayActivity.dayText))
+                                     value: lastPlayedAt.map { PlayActivity.dayText($0, language: language) })
                 }
             }
         }

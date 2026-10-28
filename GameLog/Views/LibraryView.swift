@@ -539,7 +539,7 @@ struct LibraryView: View {
         .onAppear {
             #if DEBUG && os(iOS)
             if AdaptivePreviewLibrary.isEnabled,
-               ProcessInfo.processInfo.arguments.contains("--gamelog-preview-detail"),
+               (ProcessInfo.processInfo.arguments.contains("--gamelog-preview-detail") || AdaptivePreviewLibrary.page == "detail"),
                selectedGame == nil {
                 selectedGame = liveGames.first { $0.name.hasPrefix("The Legend of Zelda") }
             }

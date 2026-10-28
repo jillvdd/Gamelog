@@ -7,6 +7,10 @@ import Charts
 struct StatsView: View {
     @Query private var games: [Game]
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var metricTitleHeight = 36
+    @ScaledMetric(relativeTo: .title) private var metricValueSize = 28
+    @ScaledMetric(relativeTo: .caption) private var playtimeChartHeight = 180
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
     @State private var showingOverall = false
@@ -141,11 +145,8 @@ struct StatsView: View {
 
     @ViewBuilder
     private func heroMetricGrid(width: CGFloat) -> some View {
-        let isWide = width >= 620
-        let columns: [GridItem] = isWide
-            ? [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14),
-               GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+        let count = dynamicTypeSize.isAccessibilitySize || width < 340 ? 1 : (width >= 760 ? 4 : 2)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count)
 
         LazyVGrid(columns: columns, spacing: 12) {
             // 通关总数
@@ -203,7 +204,7 @@ struct StatsView: View {
         subtitle: String? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(iconTint)
@@ -212,12 +213,14 @@ struct StatsView: View {
                 Text(verbatim: title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(minHeight: metricTitleHeight, alignment: .top)
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(verbatim: value)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: metricValueSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                 if let unit {
@@ -231,7 +234,7 @@ struct StatsView: View {
                 Text(verbatim: subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             } else {
                 Spacer(minLength: 0)
                     .frame(height: 14)
@@ -316,7 +319,7 @@ struct StatsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(height: 180)
+            .frame(height: playtimeChartHeight)
             .padding(16)
             .appCardSurface()
             .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
@@ -338,7 +341,7 @@ struct StatsView: View {
                             HStack(spacing: 8) {
                                 ForEach(degreeDistribution.prefix(6), id: \.degree) { item in
                                     HStack(spacing: 6) {
-                                        Text(verbatim: item.degree)
+                                        Text(verbatim: Presets.display(item.degree, category: .degree, language: language))
                                             .font(.callout)
                                             .foregroundStyle(.primary)
                                         Text(verbatim: "\(item.count)")

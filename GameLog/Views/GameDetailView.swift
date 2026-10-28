@@ -70,7 +70,7 @@ struct CompletionCardView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         if let date = completion.date {
-                            Text(verbatim: date.formatted(date: .abbreviated, time: .omitted))
+                            Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         if let playtime = completion.playtime {
@@ -137,7 +137,7 @@ struct CompletionCardView: View {
     @ViewBuilder
     private var headerInfoItems: some View {
         if let date = completion.date {
-            Text(verbatim: date.formatted(date: .abbreviated, time: .omitted))
+            Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
                 .font(.system(size: 12, weight: .semibold))
         }
         if !completion.platform.isEmpty {
@@ -202,38 +202,59 @@ struct CompletionCardView: View {
 
 /// 详情页头部的六维评分条形图：每维度一条，颜色区分，长度按 10 分制比例。
 private struct DimensionScoreBars: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let game: Game
-    /// 维度标签列宽：默认 96（旧单列布局），评分卡内用 64 紧凑变体。
     var labelWidth: CGFloat = 96
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // 只显示有评分的维度（每维可选评/不评，未评维度均值 nil）。
+        VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 14 : 6) {
             ForEach(Dimension.allCases.filter { game.dimensionAverage(for: $0) != nil }) { dimension in
                 let value = game.dimensionAverage(for: dimension)
-                HStack(spacing: 8) {
-                    LText(dimension.labelKey)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(width: labelWidth, alignment: .leading)
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.semantic(.quaternarySystemFill))
-                        if let value {
-                            Capsule()
-                                .fill(dimension.barColor)
-                                .frame(width: 150 * (value / 10))
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            LText(dimension.labelKey).font(.caption2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            scoreText(value)
                         }
+                        progress(dimension, value: value)
                     }
-                    .frame(width: 150, height: 6)
-                    Text(verbatim: value.map { String(format: "%.1f", $0) } ?? "—")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, alignment: .trailing)
+                } else {
+                    HStack(spacing: 8) {
+                        LText(dimension.labelKey)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: labelWidth, alignment: .leading)
+                        progress(dimension, value: value).frame(width: 150)
+                        scoreText(value)
+                    }
                 }
             }
         }
+    }
+
+    private func scoreText(_ value: Double?) -> some View {
+        Text(verbatim: value.map { String(format: "%.1f", $0) } ?? "—")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .fixedSize()
+    }
+
+    private func progress(_ dimension: Dimension, value: Double?) -> some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.semantic(.quaternarySystemFill))
+                if let value {
+                    Capsule().fill(dimension.barColor)
+                        .frame(width: max(0, geometry.size.width) * min(max(value / 10, 0), 1))
+                }
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
     }
 }
 
@@ -361,6 +382,7 @@ private enum DetailTab: Hashable {
 
 /// 游戏详情页：信息 + 评价 + 通关记录列表（收藏家模式开启时多一个「持有」页签）。
 struct GameDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -370,7 +392,7 @@ struct GameDetailView: View {
         #if os(iOS)
         AdaptiveLayout.usesExpandedContent(
             regularWidth: horizontalSizeClass == .regular,
-            regularHeight: verticalSizeClass == .regular, width: width)
+            regularHeight: verticalSizeClass == .regular, width: width) && !dynamicTypeSize.isAccessibilitySize
         #else
         false
         #endif
@@ -868,12 +890,12 @@ struct GameDetailView: View {
                             .padding(.bottom, 6)
                         VStack(alignment: .leading, spacing: 28) {
                             header(width: geo.size.width - 56, hideCoverBand: true)
-                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28))
+                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28)).adaptivePreviewAnchor("external-records")
                             if collectorMode {
                                 detailTabPicker
                             }
                             if !collectorMode || detailTab == .details {
-                                detailsContent(width: geo.size.width - 56)
+                                detailsContent(width: geo.size.width - 56).adaptivePreviewAnchor("details")
                             }
                             if collectorMode && detailTab == .holdings {
                                 HoldingsView(game: game)
@@ -888,12 +910,12 @@ struct GameDetailView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 28) {
                         header(width: geo.size.width)
-                        externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28))
+                        externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28)).adaptivePreviewAnchor("external-records")
                         if collectorMode {
                             detailTabPicker
                         }
                         if !collectorMode || detailTab == .details {
-                            detailsContent(width: geo.size.width)
+                            detailsContent(width: geo.size.width).adaptivePreviewAnchor("details")
                         }
                         if collectorMode && detailTab == .holdings {
                             HoldingsView(game: game)
@@ -913,12 +935,12 @@ struct GameDetailView: View {
                             .padding(.bottom, 6)
                         VStack(alignment: .leading, spacing: 28) {
                             header(width: geo.size.width - 56, hideCoverBand: true, hideCover: true)
-                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28))
+                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28)).adaptivePreviewAnchor("external-records")
                             if collectorMode {
                                 detailTabPicker
                             }
                             if !collectorMode || detailTab == .details {
-                                detailsContent(width: geo.size.width - 56)
+                                detailsContent(width: geo.size.width - 56).adaptivePreviewAnchor("details")
                             }
                             if collectorMode && detailTab == .holdings {
                                 HoldingsView(game: game)
@@ -939,12 +961,12 @@ struct GameDetailView: View {
                         }
                         VStack(alignment: .leading, spacing: 28) {
                             header(width: geo.size.width, hideCover: true)
-                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 16))
+                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 16)).adaptivePreviewAnchor("external-records")
                             if collectorMode {
                                 detailTabPicker
                             }
                             if !collectorMode || detailTab == .details {
-                                detailsContent(width: geo.size.width)
+                                detailsContent(width: geo.size.width).adaptivePreviewAnchor("details")
                             }
                             if collectorMode && detailTab == .holdings {
                                 HoldingsView(game: game)
@@ -957,12 +979,12 @@ struct GameDetailView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 28) {
                         header(width: geo.size.width)
-                        externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 16))
+                        externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 16)).adaptivePreviewAnchor("external-records")
                         if collectorMode {
                             detailTabPicker
                         }
                         if !collectorMode || detailTab == .details {
-                            detailsContent(width: geo.size.width)
+                            detailsContent(width: geo.size.width).adaptivePreviewAnchor("details")
                         }
                         if collectorMode && detailTab == .holdings {
                             HoldingsView(game: game)
@@ -975,6 +997,9 @@ struct GameDetailView: View {
                 #endif
             }
         }
+        #if DEBUG && os(iOS)
+        .modifier(AdaptivePreviewScroll())
+        #endif
         #if os(macOS)
         .navigationTitle(hideToolbarGlass ? "" : game.displayName(for: language))
         #else
@@ -1432,7 +1457,7 @@ struct GameDetailView: View {
                     .foregroundStyle(.secondary)
             }
             if let date = game.releaseDate {
-                Text(verbatim: date.formatted(date: .long, time: .omitted))
+                Text(verbatim: L10n.date(date, date: .long, time: .omitted, language: language))
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
@@ -1483,7 +1508,7 @@ struct GameDetailView: View {
                     .foregroundStyle(.secondary)
             }
             Divider()
-            DimensionScoreBars(game: game, labelWidth: 72)
+            DimensionScoreBars(game: game, labelWidth: 72).adaptivePreviewAnchor("scores")
         }
         .padding(18)
         .frame(width: 310, alignment: .leading)
@@ -1553,7 +1578,7 @@ struct GameDetailView: View {
             }
 
             if let date = game.releaseDate {
-                Text(verbatim: date.formatted(date: .long, time: .omitted))
+                Text(verbatim: L10n.date(date, date: .long, time: .omitted, language: language))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -1588,7 +1613,7 @@ struct GameDetailView: View {
                     }
                 }
                 if game.libraryScore != nil {
-                    DimensionScoreBars(game: game)
+                    DimensionScoreBars(game: game).adaptivePreviewAnchor("scores")
                 }
             }
             .padding(.top, 6)
@@ -1816,5 +1841,15 @@ struct GameDetailView: View {
                 }
             }
         }
+    }
+}
+
+private extension View {
+    @ViewBuilder func adaptivePreviewAnchor(_ name: String) -> some View {
+        #if DEBUG && os(iOS)
+        if AdaptivePreviewLibrary.isEnabled { self.id(name) } else { self }
+        #else
+        self
+        #endif
     }
 }

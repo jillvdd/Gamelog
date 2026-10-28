@@ -94,7 +94,10 @@ def main():
         run(["xcrun", "simctl", "boot", udid])
     run(["xcrun", "simctl", "bootstatus", udid, "-b"])
     run(["xcrun", "simctl", "install", udid, str(app)])
-    arguments = ["--gamelog-preview-demo", "-customization.libraryViewMode", "wideCard"]
+    container = run(["xcrun", "simctl", "get_app_container", udid, BUNDLE, "data"],
+                    capture_output=True, text=True).stdout.strip()
+    arguments = ["--gamelog-preview-demo", "--gamelog-test-root", container,
+                 "-customization.libraryViewMode", "wideCard"]
     if args.detail:
         arguments.append("--gamelog-preview-detail")
     run(["xcrun", "simctl", "launch", "--terminate-running-process", udid, BUNDLE] + arguments)

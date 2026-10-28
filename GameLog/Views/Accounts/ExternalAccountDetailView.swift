@@ -170,7 +170,7 @@ struct ExternalAccountDetailView: View {
             return L10n.tr("account.neverSynced", lang: language)
         }
         return L10n.tr("account.lastSyncAt",
-                       [last.formatted(date: .abbreviated, time: .shortened), account.lastSyncRecordCount],
+                       [L10n.date(last, date: .abbreviated, time: .shortened, language: language), account.lastSyncRecordCount],
                        lang: language)
     }
 

@@ -98,12 +98,12 @@ struct ExternalRecordLinkSheet: View {
             }
             if let first = record.firstPlayedAt {
                 LabeledContent(L10n.tr("account.link.firstPlayed", lang: language)) {
-                    Text(verbatim: first.formatted(date: .abbreviated, time: .omitted))
+                    Text(verbatim: L10n.date(first, date: .abbreviated, time: .omitted, language: language))
                 }
             }
             if let last = record.lastPlayedAt {
                 LabeledContent(L10n.tr("account.link.lastPlayed", lang: language)) {
-                    Text(verbatim: last.formatted(date: .abbreviated, time: .omitted))
+                    Text(verbatim: L10n.date(last, date: .abbreviated, time: .omitted, language: language))
                 }
             }
             if let hours = record.displayHours {

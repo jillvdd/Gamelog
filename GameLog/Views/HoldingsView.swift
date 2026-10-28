@@ -51,6 +51,7 @@ final class QuickLookCoordinator: NSObject, QLPreviewPanelDataSource, QLPreviewP
 struct HoldingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let game: Game
 
     /// 网格 / 列表双视图（跨会话记忆，同 Library）。
@@ -260,7 +261,7 @@ struct HoldingsView: View {
     /// 顶部总览条：版本数 / 总数量 / 总花费 / 总估值四格。
     private var overviewBar: some View {
         // 四项统计用 spacing 区隔，不画分割条。
-        HStack(spacing: 24) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
             overviewCell(value: "\(editionCount)", label: L10n.tr("copy.overviewEditions", lang: language))
             overviewCell(value: "\(totalQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
             overviewCell(value: PriceFormat.string(totalSpent, language: language) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
@@ -364,7 +365,8 @@ private struct CopyGridCellView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: copy.version)
                     .font(.headline)
-                    .lineLimit(1)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: "×\(copy.count)")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -643,7 +645,7 @@ private struct CopyCardView: View {
             .padding(.leading, -2)
             if let date = copy.purchaseDate {
                 archiveRow(label: L10n.tr("copy.purchaseDate", lang: language),
-                            value: date.formatted(date: .abbreviated, time: .omitted))
+                            value: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
             }
             // 价格 / 估值 横向左右并列（仅当至少一项存在时显示该行）。
             if copy.price(for: language) != nil || copy.estValue(for: language) != nil {
@@ -861,9 +863,34 @@ struct CopyEditSheet: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        editorContent.frame(width: 460)
+        #else
+        NavigationStack {
+            editorContent
+                .navigationTitle(L10n.tr(copy == nil ? "copy.addArchive" : "copy.editArchive", lang: language))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
+                            .disabled(isSaving)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.tr("common.save", lang: language)) { save() }
+                            .disabled(isSaving || trimmed.isEmpty)
+                    }
+                }
+        }
+        .interactiveDismissDisabled(isSaving)
+        #endif
+    }
+
+    private var editorContent: some View {
         VStack(spacing: 16) {
+            #if os(macOS)
             LText(copy == nil ? "copy.addArchive" : "copy.editArchive")
                 .font(.headline)
+            #endif
             Form {
                 Section {
                     LabeledContent(L10n.tr("copy.version", lang: language)) {
@@ -949,6 +976,7 @@ struct CopyEditSheet: View {
                 }
             }
             .formStyle(.grouped)
+            #if os(macOS)
             HStack {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -958,12 +986,10 @@ struct CopyEditSheet: View {
                     .disabled(isSaving)
                     .disabled(trimmed.isEmpty)
             }
+            #endif
         }
-        .padding(24)
         #if os(macOS)
-        .frame(width: 460)
-        #else
-        .frame(maxWidth: .infinity)
+        .padding(24)
         #endif
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)

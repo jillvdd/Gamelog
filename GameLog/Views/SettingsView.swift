@@ -94,17 +94,12 @@ struct SettingsView: View {
             }
 
             Section(L10n.tr("settings.customization", lang: language)) {
-                LabeledContent(L10n.tr("settings.username", lang: language)) {
-                    BorderedTextField(
-                        text: usernameBinding,
-                        placeholder: L10n.tr("settings.username", lang: language)
-                    )
-                }
-                    .textFieldStyle(.roundedBorder)
+                personalizationField("settings.username", text: usernameBinding)
 
                 LabeledContent(L10n.tr("settings.avatar", lang: language)) {
-                    HStack {
+                    SettingsImageActions {
                         avatarPreview
+                    } actions: {
                         #if os(macOS)
                         Button(L10n.tr("settings.chooseImage", lang: language)) { pickImage(for: .avatar) }
                             .appStandardButton()
@@ -136,25 +131,13 @@ struct SettingsView: View {
                 #endif
 
                 // 主页横幅（轮播第 1 页）：标题 / 副标题 / 背景图。
-                LabeledContent(L10n.tr("settings.bannerTitle", lang: language)) {
-                    BorderedTextField(
-                        text: bannerTitleBinding,
-                        placeholder: L10n.tr("app.menu", lang: language)
-                    )
-                }
-                .textFieldStyle(.roundedBorder)
-
-                LabeledContent(L10n.tr("settings.bannerSubtitle", lang: language)) {
-                    BorderedTextField(
-                        text: bannerSubtitleBinding,
-                        placeholder: L10n.tr("settings.bannerSubtitle", lang: language)
-                    )
-                }
-                .textFieldStyle(.roundedBorder)
+                personalizationField("settings.bannerTitle", text: bannerTitleBinding, placeholder: L10n.tr("app.menu", lang: language))
+                personalizationField("settings.bannerSubtitle", text: bannerSubtitleBinding)
 
                 LabeledContent(L10n.tr("settings.bannerBackground", lang: language)) {
-                    HStack {
+                    SettingsImageActions {
                         bannerBackgroundPreview
+                    } actions: {
                         #if os(macOS)
                         Button(L10n.tr("settings.chooseImage", lang: language)) { pickBannerBackground() }
                             .appStandardButton()
@@ -322,6 +305,21 @@ struct SettingsView: View {
 
     // MARK: - 个性化预览
 
+    @ViewBuilder
+    private func personalizationField(_ key: String, text: Binding<String>, placeholder: String? = nil) -> some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 8) {
+            LText(key).fixedSize(horizontal: false, vertical: true)
+            BorderedTextField(text: text, placeholder: placeholder ?? L10n.tr(key, lang: language))
+        }
+        #else
+        LabeledContent(L10n.tr(key, lang: language)) {
+            BorderedTextField(text: text, placeholder: placeholder ?? L10n.tr(key, lang: language))
+        }
+        .textFieldStyle(.roundedBorder)
+        #endif
+    }
+
     private var avatarPreview: some View {
         Group {
             if let img = UserCustomization.avatarImage() {
@@ -434,4 +432,24 @@ private struct CropSession: Identifiable {
     let id = UUID()
     let kind: CropKind
     let image: AppImage
+}
+
+/// Keep image actions readable when a narrow screen or longer translation cannot fit one row.
+private struct SettingsImageActions<Preview: View, Actions: View>: View {
+    @ViewBuilder var preview: () -> Preview
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                preview()
+                actions().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                preview()
+                VStack(alignment: .leading, spacing: 10) { actions() }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 }

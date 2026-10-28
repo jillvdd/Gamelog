@@ -54,7 +54,7 @@
 | 常规宽高且可容纳两列 | 双列，上图下文 | 显示更丰富的最爱内容 | 信息与评分可并排 |
 | 常规宽高且内容更宽 | 每列足够宽才采用横卡 | 扁横幅、限制字号过度放大 | hero 横幅及评价／通关内容分栏 |
 
-`AdaptiveLayout` 内的数字是内容预算，不是某款设备尺寸：两列各至少 280pt、间隔 14pt；横卡双列要求总内容宽 1000pt；宽横幅预算 760pt。size class 先选择交互体验，实测空间再判断具体内容能否排下。普通 Pro Max 横屏纵向紧凑，不会仅凭宽度进入完整的大画布版式。
+`AdaptiveLayout` 内的数字是内容预算，不是某款设备尺寸：两列各至少 280pt、间隔 14pt；横卡双列要求总内容宽 760pt（2026-10-28 目检后由 1000pt 下调，让横向内屏首屏显示标题与元数据）；宽横幅预算 760pt。size class 先选择交互体验，实测空间再判断具体内容能否排下。普通 Pro Max 横屏纵向紧凑，不会仅凭宽度进入完整的大画布版式。
 
 宽屏随机游戏底图沿用旧 iPad 横屏的存储键，三个语言的显示标签改成“宽屏”语义，所有 iOS 设备均可配置。没有修改数据模型、备份字段、正式版本号或用户原有偏好值。
 
@@ -163,3 +163,8 @@ python3 Scripts/preview_iphone_duo.py --developer /Applications/Xcode.app/Conten
 [27.1 验证数据](iphone-duo/verification-271.json) · [外屏](iphone-duo/duo271/closed-library.png) · [内屏](iphone-duo/duo271/open-library.png) · [部分折叠编辑](iphone-duo/duo271/draft-partial.png) · [合上仍保留草稿](iphone-duo/duo271/draft-closed.png)
 
 ![真正 Duo 内屏预览](iphone-duo/duo271/open-library.png)
+
+
+## 8. 三语与多模式 UI 复核（2026-10-28）
+
+完成 350 张截图的基线、迭代与最终目检，修正 17 类显示／语言问题，并验证带软件键盘的收藏草稿经过部分折叠、合盖、展开后保留。横卡双列阈值调整为 760pt，封面按单张卡片列宽限制占比。详情在无障碍字号下改为单列评分布局。最终八套回归 1,184 PASS / 0 FAIL，双端 Debug 构建成功。范围、原始记录、排除项和前后截图见 [UI 复核报告](IPHONE-DUO-UI-REVIEW.md)。这不替代第 5 节完整发布验收。

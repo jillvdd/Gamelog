@@ -166,28 +166,59 @@ struct ScoreSliderRow: View {
         )
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.appLanguageCode) private var language
+
     var body: some View {
-        HStack(spacing: 12) {
-            LText(titleKey)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 96, alignment: .leading)
-                .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-            if let isEnabled {
-                Toggle("", isOn: isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+        ViewThatFits(in: .horizontal) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                HStack(spacing: 12) {
+                    scoreLabel.fixedSize()
+                    scoreToggle
+                    scoreSlider.frame(minWidth: 150)
+                    scoreValue
+                }
             }
-            Slider(value: snapped, in: 1...10)
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.35)
-            Text(verbatim: enabled ? String(format: "%.1f", value) : "—")
-                .font(.system(.body, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-                .frame(width: 40, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    scoreLabel
+                    Spacer(minLength: 0)
+                    scoreToggle
+                    scoreValue
+                }
+                scoreSlider
+            }
         }
+    }
+
+    private var scoreLabel: some View {
+        LText(titleKey)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+    }
+
+    @ViewBuilder private var scoreToggle: some View {
+        if let isEnabled {
+            Toggle(L10n.tr(titleKey, lang: language), isOn: isEnabled)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+        }
+    }
+
+    private var scoreSlider: some View {
+        Slider(value: snapped, in: 1...10)
+            .accessibilityLabel(L10n.tr(titleKey, lang: language))
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.35)
+    }
+
+    private var scoreValue: some View {
+        Text(verbatim: enabled ? String(format: "%.1f", value) : "—")
+            .font(.system(.body, design: .monospaced))
+            .monospacedDigit()
+            .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+            .fixedSize()
     }
 }
 

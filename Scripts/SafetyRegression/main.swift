@@ -61,6 +61,14 @@ if let mode = CommandLine.arguments.dropFirst().first, mode.hasPrefix("crash-") 
     exit(failures == 0 ? 0 : 1)
 }
 
+// App language must control preformatted dates even when the host uses another language.
+let uiDate = Date(timeIntervalSince1970: 1_780_300_800) // 2026-06-01, independent of test data
+check("English UI dates use month names", L10n.date(uiDate, date: .long, language: "en").contains("June"))
+check("Chinese UI dates use localized month", L10n.date(uiDate, date: .long, language: "zh-Hans").contains("6月"))
+check("Japanese UI dates use localized month", L10n.date(uiDate, date: .long, language: "ja").contains("6月"))
+check("Activity cards follow app language", PlayActivity.dayText(uiDate, language: "zh-Hans").contains("月"))
+
+
 // Only app-owned abandoned sessions may be removed; active and foreign files survive.
 do {
     let parent = root.appendingPathComponent("cache-fixture", isDirectory: true)
