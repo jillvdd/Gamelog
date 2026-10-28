@@ -62,5 +62,5 @@ _Avoid_: Export, screenshot, card
 
 - Content layouts use local size classes and measured available width through `AdaptiveLayout`, including iPhone Duo and narrow iPad windows. Do not use device idiom or orientation as a content-layout switch.
 - Keep the native tab/navigation hierarchy stable through resizing. UIKit action-sheet anchoring retains a documented legacy presentation compatibility check.
-- See `docs/IPHONE-DUO-ADAPTATION.md` for implementation and verification limits. Full Duo bars and pose testing require Xcode 27.1 / a compatible runtime; this environment currently has SDK/runtime 27.0.
+- See `docs/IPHONE-DUO-ADAPTATION.md` for implementation and verification limits. Xcode 27.1 / SDK+runtime 27.1 are now installed. Basic real Duo simulator open/close/partial-fold and draft continuity checks passed; the full release matrix remains pending. See section 7 for runtime mount recovery and verified evidence.
 - `python3 Scripts/preview_iphone_duo.py` builds a separate simulator-only preview with in-memory synthetic data; `--device UDID` explicitly selects a baseline device. The default fails clearly if Duo is unavailable.

@@ -1,0 +1,100 @@
+{
+  "date": "2026-10-28",
+  "baselineCommit": "eb295c9",
+  "branch": "codex/iphone-duo-adaptation",
+  "xcode": "27.1 / 27A9275",
+  "runtime": "27.1 / 24A94425",
+  "runtimeImage": "48E4711B-3916-49EA-8A09-BDD092BB69A2",
+  "runtimeSignature": "Verified",
+  "runtimeMount": "/Library/Developer/CoreSimulator/Volumes/iOS_24A94425",
+  "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo",
+  "deviceName": "GameLog iPhone Duo Preview",
+  "udid": "22127CD5-2DF9-4330-8C41-92302AFB95CC",
+  "bundle": "com.abcleg.GameLog.adaptive-preview",
+  "SDK": "iphonesimulator27.1",
+  "minimumOS": "18.0",
+  "version": "beta 3.8",
+  "buildIOSDebug": "succeeded",
+  "tests": {
+    "ScoreMathSelftest": {
+      "exitCode": 0,
+      "passed": 16,
+      "failed": 0
+    },
+    "RichReviewTest": {
+      "exitCode": 0,
+      "passed": 15,
+      "failed": 0
+    },
+    "DataSmokeTest": {
+      "exitCode": 0,
+      "passed": 881,
+      "failed": 0
+    },
+    "ShareRenderTest": {
+      "exitCode": 0,
+      "passed": 71,
+      "failed": 0
+    },
+    "KeychainSelftest": {
+      "exitCode": 0,
+      "passed": 17,
+      "failed": 0
+    },
+    "KeychainFaultTest": {
+      "exitCode": 0,
+      "passed": 15,
+      "failed": 0
+    },
+    "SafetyRegression": {
+      "exitCode": 0,
+      "passed": 109,
+      "failed": 0
+    },
+    "AdaptiveLayoutTest": {
+      "exitCode": 0,
+      "passed": 53,
+      "failed": 0
+    }
+  },
+  "totalPassed": 1177,
+  "failed": 0,
+  "localization": {
+    "keysPerLanguage": 647,
+    "missing": 0
+  },
+  "guiVerified": [
+    "outer display single-column library",
+    "inner display two-column library and vertical native bars",
+    "selected game retained across close/open",
+    "partial-fold detail layout",
+    "draft title retained through open -> partial -> closed -> open",
+    "native edit sheet moves to one side of fold",
+    "software keyboard adapts its layout across display transitions"
+  ],
+  "scopeNotVerified": [
+    "physical Duo",
+    "left/right Split View",
+    "ten-cycle stress",
+    "all locales/themes/Dynamic Type settings",
+    "full share and delete confirmation flows"
+  ],
+  "runtimeRecovery": {
+    "initialFailure": "Patchable cryptex mount became unavailable; multiple simulated system processes SIGBUS; verification returned -67054. Not counted as app failure or a passing test.",
+    "repair": "Imported downloaded Apple Restore DMG with simctl runtime add; standard import returned Ready/Verified. Restarted current-user CoreSimulatorService after confirming no booted devices; created a task-specific simulator.",
+    "securitySettingsChanged": false,
+    "originalAssetDeleted": false
+  },
+  "demoData": "in-memory synthetic library; test draft cleared by relaunch; production library and credentials untouched",
+  "evidenceRoot": "/tmp/gamelog-duo-271",
+  "testLogs": "/tmp/gamelog-duo-271-verification",
+  "buildLog": "/tmp/gamelog-duo-271-build.log",
+  "screenshots": [
+    "closed-library.png",
+    "open-library.png",
+    "open-detail.png",
+    "draft-partial.png",
+    "draft-closed.png",
+    "draft-reopened.png"
+  ]
+}

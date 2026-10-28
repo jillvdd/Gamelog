@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--developer", type=Path, help="Xcode.app/Contents/Developer")
     parser.add_argument("--device", help="Explicit simulator UDID for a baseline check")
     parser.add_argument("--detail", action="store_true", help="Open the sample game's details")
+    parser.add_argument("--no-open", action="store_true", help="Leave host UI launch to the caller")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     developer = args.developer or os.environ.get("DEVELOPER_DIR")
@@ -48,7 +49,11 @@ def main():
     if args.device:
         selected = next((device for device in devices if device["udid"] == args.device), None)
     else:
-        selected = next((device for device in devices if "iphone-duo" in device.get("deviceTypeIdentifier", "").lower()), None)
+        duo_devices = [device for device in devices
+                       if "iphone-duo" in device.get("deviceTypeIdentifier", "").lower()]
+        selected = next((device for device in duo_devices
+                         if device["name"] == "GameLog iPhone Duo Preview"), None)
+        selected = selected or next(iter(duo_devices), None)
         if not selected:
             # A device type can be installed without an existing simulator instance.
             device_type = next((item for item in inventory["devicetypes"]
@@ -93,7 +98,14 @@ def main():
     if args.detail:
         arguments.append("--gamelog-preview-detail")
     run(["xcrun", "simctl", "launch", "--terminate-running-process", udid, BUNDLE] + arguments)
-    run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid])
+    if not args.no_open:
+        hub = developer.parent / "Applications/DeviceHub.app"
+        simulator = developer / "Applications/Simulator.app"
+        if hub.exists():
+            run(["open", "-a", str(hub)])
+        else:
+            run(["open", "-a", str(simulator) if simulator.exists() else "Simulator",
+                 "--args", "-CurrentDeviceUDID", udid])
     (out / "session.json").write_text(json.dumps({"toolchain": version, "device": selected,
         "bundle": BUNDLE, "demo": "in-memory synthetic data", "detail": args.detail}, indent=2) + "\n")
     print("已打开独立预览；示例游戏保存在内存中，不读取真实游戏库。", flush=True)

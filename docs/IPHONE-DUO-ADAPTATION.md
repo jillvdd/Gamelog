@@ -8,7 +8,7 @@
 
 适配的核心是让同一个 GameLog 界面随窗口变化，保持操作层级和编辑上下文，充分利用常规宽度的内屏。无需识别 Duo 型号，也不应通过屏幕像素、设备朝向或铰链角度判断是否显示宽版。
 
-本轮完成共用布局基础和模拟器预览入口，保留原生 TabView、NavigationStack、表单、菜单、分享与确认弹窗。完整的 Duo 全屏布局及侧边工具栏还依赖 **Xcode 27.1 / iOS 27.1 SDK**。本机实际只有 Xcode 26.6、Xcode 27 beta 5 和 iOS 18.0 / 27.0 runtime，设备类型清单没有 Duo，因此本轮不能声称已通过真正的 Duo 模拟器验收。
+首次实施完成共用布局基础和模拟器预览入口，保留原生 TabView、NavigationStack、表单、菜单、分享与确认弹窗。随后用户安装 Xcode 27.1，本次补齐 iOS 27.1 runtime，并完成真正 Duo 模拟器的基础开合、部分折叠及编辑草稿检查。**最新结果见第 7 节**；后文首次阶段的环境限制保留作历史记录。
 
 用户提及的「研究iPhone Duo适配」聊天已定位；聊天读取接口只返回两条回答的内容引用，没有方案正文。本方案基于当前仓库和重新核对的苹果原始资料，没有将无法读取的回答当作已取得的依据。
 
@@ -102,7 +102,7 @@ Duo 完整验收矩阵：
 
 ## 6. 下一步与发布门槛
 
-1. 安装 Xcode 27.1 或更新版本及对应 iOS runtime，在该工具链下重新编译；维持 iOS 18 最低版本。
+1. 已完成：安装 Xcode 27.1 及对应 iOS runtime，使用新 SDK 重新编译，维持 iOS 18 最低版本。
 2. 用预览入口打开真实 Duo，再逐项执行上表。特别记录内外屏切换、工具栏溢出、action sheet 取消、分享单与自绘按钮的折痕位置。
 3. 如有自绘控件被折痕挡住，再局部引入带版本保护的 reserved-region / arrangement 能力，不改变现有功能层级。
 4. 完成后才考虑升级版本、重新打包和发布。本轮不推送分支、不发布安装包。
@@ -129,3 +129,37 @@ Duo 完整验收矩阵：
 | 编辑草稿旋转后保留 | [查看](iphone-duo/ipad-editor-rotated.png) |
 
 ![iPad 横屏内容预览](iphone-duo/ipad-detail-content.png)
+
+
+## 7. Xcode 27.1 · 真正 Duo 模拟器续测（2026-10-28）
+
+用户确认新 Xcode 已下载后，继续同一适配分支。实际工具链 `/Applications/Xcode.app` 为 Xcode 27.1 / `27A9275`；应用包内 `DTSDKName=iphonesimulator27.1`，最低 iOS 18.0，正式版本仍是 beta 3.8。
+
+### 环境安装与修复
+
+下载 iOS 27.1 / `24A94425` arm64 runtime，初次以系统 patchable cryptex 方式注册。预览能启动并浏览，但随后运行环境挂载路径失效，多个系统进程同秒 SIGBUS，runtime 从可用列表消失；校验给出 `-67054`。这一失败不计为应用测试通过，也不能单凭它归因于 GameLog。
+
+参考[苹果开发者论坛的同类问题记录](https://developer.apple.com/forums/thread/830152)，将官方下载资产中的 Restore DMG 交给 `simctl runtime add` 标准导入流程；导入后得到 `Ready / Verified`，稳定挂载在 `/Library/Developer/CoreSimulator/Volumes/iOS_24A94425`。没有关闭签名校验、修改系统权限或重新签名 runtime。确认没有运行中的模拟器后，重启当前用户的 CoreSimulatorService，以清掉旧路径缓存，再创建本任务专属设备。
+
+最终设备：`GameLog iPhone Duo Preview`，类型 `com.apple.CoreSimulator.SimDeviceType.iPhone-Duo`，UDID `22127CD5-2DF9-4330-8C41-92302AFB95CC`。独立 bundle 与内存示例库沿用原预览方案，不操作真实库。
+
+### 本次验证结果
+
+- 新 Xcode 下八套回归再次通过：**1,177 PASS / 0 FAIL**，三语各 647 key；iOS Simulator Debug 使用 27.1 SDK 构建成功。
+- 外屏单列，展开后内屏双列；工具栏和标签栏由系统呈现在右侧，内容避开侧边控制区域。
+- 详情页随开合重排，仍显示原游戏；宽屏 hero、信息和评分可并排显示。
+- 进入评价编辑，把标题改成“Duo 开合草稿验证”；依次部分折叠、完全合上、再次展开，草稿与编辑弹窗保留。
+- 部分折叠时，原生编辑 sheet 自动移到折痕的一侧；取消／保存可见，键盘切换为相应的分离或完整布局。
+- 测试后重启本任务的内存示例实例清掉测试草稿，留下展开的库页预览。
+
+仍未把完整矩阵称为全部通过：尚未覆盖 Duo 左／右 Split View、十次开合压力测试、所有字体／语言／主题、分享和删除确认的完整走查，以及真机。这些是后续发布验收项目。
+
+脚本同步支持新版 `DeviceHub.app`、`--no-open`，默认优先复用本任务专属 Duo。再次打开：
+
+```sh
+python3 Scripts/preview_iphone_duo.py --developer /Applications/Xcode.app/Contents/Developer
+```
+
+[27.1 验证数据](iphone-duo/verification-271.json) · [外屏](iphone-duo/duo271/closed-library.png) · [内屏](iphone-duo/duo271/open-library.png) · [部分折叠编辑](iphone-duo/duo271/draft-partial.png) · [合上仍保留草稿](iphone-duo/duo271/draft-closed.png)
+
+![真正 Duo 内屏预览](iphone-duo/duo271/open-library.png)
