@@ -110,6 +110,7 @@ struct iOSLibraryTab: View {
     @Environment(\.libraryReplacing) private var libraryReplacing
     @State private var selectedLibraryGame: Game?
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+    @State private var navigationViewport: CGSize = .zero
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
@@ -139,7 +140,8 @@ struct iOSLibraryTab: View {
                 presentsAsSidebar: horizontalSizeClass == .regular,
                 onSelect: selectLibraryGame,
                 highlightedGameID: selectedLibraryGame?.isLive == true
-                    ? selectedLibraryGame?.persistentModelID : nil)
+                    ? selectedLibraryGame?.persistentModelID : nil,
+                navigationViewport: navigationViewport)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { filterMenu }
@@ -156,6 +158,9 @@ struct iOSLibraryTab: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            navigationViewport = size
+        }
         .onChange(of: games) { _, _ in
             if selectedLibraryGame?.isLive == false { clearLibrarySelection() }
         }

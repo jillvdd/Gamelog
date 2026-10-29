@@ -39,8 +39,16 @@ struct LibraryView: View {
     var presentsAsSidebar = false
     var onSelect: ((Game) -> Void)? = nil
     var highlightedGameID: PersistentIdentifier? = nil
+    var navigationViewport: CGSize = .zero
 
     @State private var searchText = ""
+    @State private var sidebarViewport: CGSize = .zero
+
+    private struct SidebarRevealRequest: Equatable {
+        let selection: PersistentIdentifier?
+        let viewport: CGSize
+        let canvas: CGSize
+    }
     /// 库视图模式（`LibraryViewMode` 原始值，**双平台共用**）。可选项按平台不同，见 `LibraryViewMode.available`。
     /// 此前是两套互不相干的键（macOS 一个 `useGridView` Bool、iOS 一个三态字符串）；
     /// macOS 加方形网格后是三态，两个 Bool 表达不了，所以合并成这一个。
@@ -698,25 +706,65 @@ struct LibraryView: View {
         )
     }
 
+    @ViewBuilder
+    private func sidebarRow(_ game: Game) -> some View {
+        if game.isLive {
+            let selected = highlightedGameID == game.persistentModelID
+            Button { openDetail(game) } label: { LibrarySidebarRow(game: game) }
+                .buttonStyle(.plain)
+                .contextMenu { cardMenu(for: game) }
+                .listRowBackground(selected ? Color.accentColor.opacity(0.12) : Color.clear)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .id(game.persistentModelID)
+        }
+    }
+
+    private var sidebarHeading: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(verbatim: navigationTitleText).font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Text(verbatim: "\(visibleGames.count)")
+                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(Color.semantic(.textBackground))
+    }
+
+    private var sidebarLibrary: some View {
+        ScrollViewReader { proxy in
+            List {
+                ForEach(visibleGames) { game in
+                    sidebarRow(game)
+                }
+            }
+            .listStyle(.sidebar)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                sidebarViewport = size
+            }
+            .task(id: SidebarRevealRequest(selection: highlightedGameID, viewport: sidebarViewport, canvas: navigationViewport)) {
+                // Native column transitions can restore the old list offset after its first layout.
+                // Debounce viewport changes; cancellation prevents a stale reveal during a fold.
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                guard !Task.isCancelled, !libraryReplacing,
+                      let id = highlightedGameID,
+                      visibleGames.contains(where: { $0.persistentModelID == id }) else { return }
+                proxy.scrollTo(id, anchor: .center)
+            }
+            .onChange(of: sortRaw) { _, _ in
+                if let id = highlightedGameID { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
     /// 库内容（不含 NavigationStack；macOS 由本视图自己的栈包装，iOS 复用外层栈）。
     private var libraryContent: some View {
         Group {
             if presentsAsSidebar && groupFilter == nil && !favoritesOnly {
-                List {
-                    ForEach(visibleGames) { game in
-                        if game.isLive {
-                            Button { openDetail(game) } label: {
-                                LibrarySidebarRow(game: game)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu { cardMenu(for: game) }
-                            .listRowBackground(highlightedGameID == game.persistentModelID
-                                ? Color.accentColor.opacity(0.12) : Color.clear)
-                            .accessibilityAddTraits(highlightedGameID == game.persistentModelID ? .isSelected : [])
-                        }
-                    }
-                }
-                .listStyle(.sidebar)
+                // Rebind the native list's scroll proxy when columns collapse or expand.
+                // Only the master list changes identity; the selected detail remains mounted.
+                sidebarLibrary.id(navigationViewport.width)
             } else if let group = groupFilter {
                 groupContent(group: group)
             } else if favoritesOnly {
@@ -821,6 +869,9 @@ struct LibraryView: View {
                 #endif
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if presentsAsSidebar { sidebarHeading }
+        }
         #if os(macOS)
         .navigationDestination(for: Game.self) { game in
             GameDetailView(game: game)
@@ -840,7 +891,8 @@ struct LibraryView: View {
         .navigationTitle(hideToolbarGlass ? "" : navigationTitleText)
         #else
         // Compact home uses the native library title; expanded master columns use inline titles.
-        .navigationTitle(showsInlineHomeTitle ? L10n.tr("library.homeTitle", lang: language) : navigationTitleText)
+        .navigationTitle(presentsAsSidebar ? "" : (showsInlineHomeTitle
+            ? L10n.tr("library.homeTitle", lang: language) : navigationTitleText))
         .navigationBarTitleDisplayMode(presentsAsSidebar ? .inline : .large)
         #endif
         // 全屏毛玻璃下推 + 「隐藏上方毛玻璃」开关由全局 appToolbar() 统一处理（库/详情/统计一致）。

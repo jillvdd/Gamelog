@@ -47,7 +47,7 @@ struct LibraryDiscoveryShelf: View {
                                         Text(verbatim: game.displayName(for: language))
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.primary)
-                                            .lineLimit(2)
+                                            .lineLimit(2, reservesSpace: true)
                                         GamePlatformIcons(platforms: game.platformList, maxCount: 3)
                                     }
                                     .frame(width: landscape ? 250 : 136, alignment: .leading)
