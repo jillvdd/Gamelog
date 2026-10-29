@@ -32,6 +32,13 @@ enum AdaptiveLayout {
         return width >= coverWidth + metadataWidth + scoreWidth + gaps
     }
 
+    /// Preserve readable metric columns as the canvas folds, narrows or type grows.
+    static func supportingMetricColumns(width: CGFloat, minimumWidth: CGFloat, accessibility: Bool) -> Int {
+        guard !accessibility, width.isFinite, minimumWidth.isFinite else { return 1 }
+        let budget = (max(0, width) + cardSpacing) / (max(1, minimumWidth) + cardSpacing)
+        return Int(min(3, max(1, budget)))
+    }
+
     static func columnWidth(in width: CGFloat) -> CGFloat {
         max(0, (width - cardSpacing) / 2)
     }

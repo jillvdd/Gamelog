@@ -48,4 +48,12 @@ check("desktop scored header fits at the budget boundary", AdaptiveLayout.usesDe
 check("wide desktop detail supports three columns", AdaptiveLayout.usesDesktopMediaHeader(width: 1134, hasScore: true))
 check("unscored desktop header needs no score column", AdaptiveLayout.usesDesktopMediaHeader(width: 640, hasScore: false))
 check("unmeasured desktop header remains compact", !AdaptiveLayout.usesDesktopMediaHeader(width: 0, hasScore: true))
+// Metric layout follows usable width and scaled text, including invalid transient geometry.
+check("phone metrics fit three columns", AdaptiveLayout.supportingMetricColumns(width: 370, minimumWidth: 100, accessibility: false) == 3)
+check("narrow metrics reduce to two columns", AdaptiveLayout.supportingMetricColumns(width: 300, minimumWidth: 100, accessibility: false) == 2)
+check("large type reduces metric columns", AdaptiveLayout.supportingMetricColumns(width: 370, minimumWidth: 150, accessibility: false) == 2)
+check("accessibility metrics stay single column", AdaptiveLayout.supportingMetricColumns(width: 1200, minimumWidth: 100, accessibility: true) == 1)
+check("wide metrics stop at three columns", AdaptiveLayout.supportingMetricColumns(width: 1200, minimumWidth: 100, accessibility: false) == 3)
+check("zero width metrics are safe", AdaptiveLayout.supportingMetricColumns(width: 0, minimumWidth: 100, accessibility: false) == 1)
+check("invalid metric geometry is safe", AdaptiveLayout.supportingMetricColumns(width: .infinity, minimumWidth: 100, accessibility: false) == 1)
 exit(failures == 0 ? 0 : 1)

@@ -10,6 +10,7 @@ struct StatsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var metricTitleHeight = 36
     @ScaledMetric(relativeTo: .title) private var metricValueSize = 28
+    @ScaledMetric(relativeTo: .subheadline) private var metricMinimumWidth = 100
     @ScaledMetric(relativeTo: .caption) private var playtimeChartHeight = 180
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
@@ -144,86 +145,78 @@ struct StatsView: View {
         }
     }
 
-    // MARK: - 1. 核心看板 (Apple Fitness 风格 4 格指标)
+    // MARK: - 1. 一个主指标与自适应辅助指标
 
-    @ViewBuilder
     private func heroMetricGrid(width: CGFloat) -> some View {
-        let count = dynamicTypeSize.isAccessibilitySize || width < 340 ? 1 : (width >= 760 ? 4 : 2)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count)
-
-        LazyVGrid(columns: columns, spacing: 12) {
-            // 通关总数
+        VStack(alignment: .leading, spacing: 8) {
             let rateText = completionRate.map { String(format: L10n.tr("stats.completionRateFmt", lang: language), $0) }
                 ?? String(format: L10n.tr("stats.gamesCountFmt", lang: language), totalGames)
             appleMetricCard(
-                icon: "checkmark.seal.fill",
-                iconTint: Color(red: 0.35, green: 0.78, blue: 0.55),
+
                 title: L10n.tr("stats.clearedCount", lang: language),
-                value: "\(clearedCount)",
-                unit: nil,
-                subtitle: rateText
+                value: "\(clearedCount)", unit: nil, subtitle: rateText, primary: true
             )
-
-            // 累计总时长
-            appleMetricCard(
-                icon: "timer",
-                iconTint: BrandPalette.accent,
-                title: L10n.tr("stats.totalPlaytime", lang: language),
-                value: totalPlaytime > 0 ? String(format: "%.0f", totalPlaytime) : "—",
-                unit: totalPlaytime > 0 ? L10n.tr("stats.hoursShort", lang: language) : nil,
-                subtitle: nil
-            )
-
-            // 库平均分
-            let scoredText = String(format: L10n.tr("stats.scoredCountFmt", lang: language), scoredCount)
-            appleMetricCard(
-                icon: "star.fill",
-                iconTint: Color(red: 1.0, green: 0.8, blue: 0.25),
-                title: L10n.tr("stats.avgScore", lang: language),
-                value: avgScore.map { String(format: "%.1f", $0) } ?? "—",
-                unit: nil,
-                subtitle: scoredText
-            )
-
-            // 想玩与在玩
-            let bpText = String(format: L10n.tr("stats.backlogPlayingFmt", lang: language), backlogCount, playingCount)
-            appleMetricCard(
-                icon: "bookmark.fill",
-                iconTint: Color(red: 0.45, green: 0.65, blue: 0.98),
-                title: L10n.tr("stats.backlogAndPlaying", lang: language),
-                value: "\(backlogCount + playingCount)",
-                unit: nil,
-                subtitle: bpText
-            )
+            let count = AdaptiveLayout.supportingMetricColumns(width: width,
+                minimumWidth: metricMinimumWidth, accessibility: dynamicTypeSize.isAccessibilitySize)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14,
+                alignment: .top), count: count), alignment: .leading, spacing: 16) {
+                supportingMetrics
+            }
         }
     }
 
+    @ViewBuilder
+    private var supportingMetrics: some View {
+        // 累计总时长
+        appleMetricCard(
+
+            title: L10n.tr("stats.totalPlaytime", lang: language),
+            value: totalPlaytime > 0 ? String(format: "%.0f", totalPlaytime) : "—",
+            unit: totalPlaytime > 0 ? L10n.tr("stats.hoursShort", lang: language) : nil,
+            subtitle: nil
+        )
+
+        // 库平均分
+        let scoredText = String(format: L10n.tr("stats.scoredCountFmt", lang: language), scoredCount)
+        appleMetricCard(
+
+            title: L10n.tr("stats.avgScore", lang: language),
+            value: avgScore.map { String(format: "%.1f", $0) } ?? "—",
+            unit: nil,
+            subtitle: scoredText
+        )
+
+        // 想玩与在玩
+        let bpText = String(format: L10n.tr("stats.backlogPlayingFmt", lang: language), backlogCount, playingCount)
+        appleMetricCard(
+
+            title: L10n.tr("stats.backlogAndPlaying", lang: language),
+            value: "\(backlogCount + playingCount)",
+            unit: nil,
+            subtitle: bpText
+        )
+    }
+
     private func appleMetricCard(
-        icon: String,
-        iconTint: Color,
         title: String,
         value: String,
         unit: String?,
-        subtitle: String? = nil
+        subtitle: String? = nil,
+        primary: Bool = false
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(iconTint)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(iconTint.opacity(0.16)))
                 Text(verbatim: title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(minHeight: metricTitleHeight, alignment: .top)
+            .frame(minHeight: primary ? nil : metricTitleHeight, alignment: .top)
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(verbatim: value)
-                    .font(.system(size: metricValueSize, weight: .bold, design: .rounded))
+                    .font(.system(size: primary ? metricValueSize * 2 : metricValueSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                 if let unit {
@@ -243,11 +236,8 @@ struct StatsView: View {
                     .frame(height: 14)
             }
         }
-        .padding(14)
+        .padding(.bottom, primary ? 12 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .appCardSurface()
-        .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
     }
 
     // MARK: - 2. 全库状态胶囊行
@@ -327,9 +317,7 @@ struct StatsView: View {
                 }
             }
             .frame(height: playtimeChartHeight)
-            .padding(16)
-            .appCardSurface()
-            .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
+            .padding(8)
         }
     }
 
