@@ -1147,7 +1147,27 @@ struct GameDetailView: View {
             // 每钮保留自己的圆形分区与内部间距（与库主页右上角新建/更多两钮同款形态，
             // 2026-08-27 用户指定）。之前单 ToolbarItem 塞一个 HStack 才会挤成无分区的长条。
             // 旧系统（<26）无液态玻璃合并行为，回退单条分组 + 手动间距。
-            if #available(iOS 26.0, *) {
+            if #available(iOS 27.0, *) {
+                ToolbarItem(placement: .topBarTrailing) { toolFavoriteButton }
+                if detailStatus.isCompletedOrLongRunning {
+                    ToolbarItem(placement: .topBarTrailing) { toolAddCompletionButton }
+                        .keepsVisibleWhenPossible()
+                }
+                ToolbarItem(placement: .topBarTrailing) { toolEditButton }
+                    .keepsVisibleWhenPossible()
+                ToolbarOverflowMenu {
+                    Button {
+                        showingShare = true
+                    } label: {
+                        Label(L10n.tr("library.share", lang: language), systemImage: "square.and.arrow.up")
+                    }
+                    Button(role: .destructive) {
+                        showingDeleteGame = true
+                    } label: {
+                        Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                    }
+                }
+            } else if #available(iOS 26.0, *) {
                 ToolbarItem { toolFavoriteButton }
                 ToolbarItem { toolShareButton }
                 if detailStatus.isCompletedOrLongRunning {

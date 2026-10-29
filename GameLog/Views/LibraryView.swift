@@ -889,45 +889,54 @@ struct LibraryView: View {
                 }
             }
             #else
-            // iOS：仅保留「新建游戏」+ 一个「更多」菜单（排序/网格/分享收进去），
-            // 避免工具栏按钮过多触发系统折叠「…」在 iOS 26 下点击无响应的问题。
+            // Native containers retain ownership of horizontal / Duo vertical bars.
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingNewGame = true
                 } label: {
-                    Image(systemName: "plus")
+                    Label(L10n.tr("library.addGame", lang: language), systemImage: "plus")
                 }
                 .help(L10n.tr("library.addGame", lang: language))
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    LibrarySortMenuItems(sortRaw: $sortRaw)
-                    Divider()
-                    // 视图三选一（网格 / 单列横向卡 / 列表），勾选态随当前模式。
-                    // 候选取自 `LibraryViewMode.available`（本平台可用集合：这里不含 `.squareGrid`）。
-                    // 此前这里还套了一层 `#if os(iOS) … #else`——本分支整体已在 `#if os(macOS)` 的
-                    // `#else` 里，那个内层判断恒真，`#else` 的旧视图开关永远不可达，已删。
-                    Picker(selection: Binding(
-                        get: { viewMode },
-                        set: { viewModeRaw = $0.rawValue }
-                    )) {
-                        ForEach(LibraryViewMode.available) { m in
-                            Label(L10n.tr(m.labelKey, lang: language), systemImage: m.systemImage)
-                                .tag(m)
-                        }
-                    } label: {
-                        Label(L10n.tr("library.viewMode", lang: language), systemImage: "rectangle.grid.1x2")
+            .keepsVisibleWhenPossible()
+            if #available(iOS 27.0, *) {
+                ToolbarOverflowMenu { libraryOptions }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { libraryOptions } label: {
+                        Label(L10n.tr("library.viewMode", lang: language), systemImage: "ellipsis.circle")
                     }
-                    Button {
-                        showingShare = true
-                    } label: {
-                        Label(L10n.tr("library.share", lang: language), systemImage: "square.and.arrow.up")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
                 }
             }
             #endif
         }
     }
+    #if os(iOS)
+    @ViewBuilder
+    private var libraryOptions: some View {
+        LibrarySortMenuItems(sortRaw: $sortRaw)
+        Divider()
+        // 视图三选一（网格 / 单列横向卡 / 列表），勾选态随当前模式。
+        // 候选取自 `LibraryViewMode.available`（本平台可用集合：这里不含 `.squareGrid`）。
+        // 此前这里还套了一层 `#if os(iOS) … #else`——本分支整体已在 `#if os(macOS)` 的
+        // `#else` 里，那个内层判断恒真，`#else` 的旧视图开关永远不可达，已删。
+        Picker(selection: Binding(
+            get: { viewMode },
+            set: { viewModeRaw = $0.rawValue }
+        )) {
+            ForEach(LibraryViewMode.available) { m in
+                Label(L10n.tr(m.labelKey, lang: language), systemImage: m.systemImage)
+                    .tag(m)
+            }
+        } label: {
+            Label(L10n.tr("library.viewMode", lang: language), systemImage: "rectangle.grid.1x2")
+        }
+        Button {
+            showingShare = true
+        } label: {
+            Label(L10n.tr("library.share", lang: language), systemImage: "square.and.arrow.up")
+        }
+    }
+    #endif
+
 }

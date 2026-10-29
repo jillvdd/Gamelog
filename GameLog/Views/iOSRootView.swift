@@ -134,6 +134,7 @@ struct iOSLibraryTab: View {
                     // 筛选（分组/平台）整合为一个按钮放 leading，避免两个按钮误触；
                     // 新建游戏与「更多」在 LibraryView 的 trailing，避免触发系统折叠「…」。
                     ToolbarItem(placement: .topBarLeading) { filterMenu }
+                        .keepsVisibleWhenPossible()
                 }
         }
         .sheet(isPresented: $showingGroupManager) { iOSGroupManagerSheet() }

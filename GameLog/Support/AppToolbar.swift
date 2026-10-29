@@ -85,3 +85,17 @@ extension View {
         modifier(AppToolbarModifier())
     }
 }
+
+#if os(iOS)
+extension ToolbarContent {
+    /// Let native vertical bars keep frequent actions ahead of secondary items.
+    @ToolbarContentBuilder
+    func keepsVisibleWhenPossible() -> some ToolbarContent {
+        if #available(iOS 27.0, *) {
+            self.visibilityPriority(.high)
+        } else {
+            self
+        }
+    }
+}
+#endif
