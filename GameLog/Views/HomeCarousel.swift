@@ -308,6 +308,9 @@ struct HomeCarousel: View {
                         Image(appImage: image)
                             .resizable()
                             .scaledToFill()
+                    } else if let game = liveGames.first, game.isLive,
+                              let image = game.heroImage ?? game.landscapeImage {
+                        Image(appImage: image).resizable().scaledToFill()
                     } else {
                         LinearGradient(
                             colors: [BrandPalette.gradientTop, BrandPalette.background],
@@ -322,21 +325,22 @@ struct HomeCarousel: View {
                 startPoint: .top, endPoint: .bottom
             )
 
-            HStack(spacing: 26 * contentUnit) {
+            HStack(alignment: .bottom, spacing: 14 * contentUnit) {
                 bannerAvatar
                 VStack(alignment: .leading, spacing: 8 * contentUnit) {
                     Text(verbatim: bannerTitle)
-                        .font(.system(size: 34 * contentUnit, weight: .bold))
+                        .font(.system(size: 26 * contentUnit, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                     Text(verbatim: bannerSubtitle)
-                        .font(.system(size: 18 * contentUnit))
+                        .font(.system(size: 15 * contentUnit))
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(30 * contentUnit)
+            .padding(22 * contentUnit)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
         // 帧定位在前、裁切在后（§40.1 教训：scaledToFill 图不得铺出图区）。
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -371,7 +375,7 @@ struct HomeCarousel: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
         }
-        .frame(width: 96 * contentUnit, height: 96 * contentUnit)
+        .frame(width: 44 * contentUnit, height: 44 * contentUnit)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 3 * contentUnit.rounded(.up)))
         .shadow(color: .black.opacity(0.35), radius: 10 * contentUnit, y: 4 * contentUnit)

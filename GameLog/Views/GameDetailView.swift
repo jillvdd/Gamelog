@@ -509,6 +509,7 @@ struct GameDetailView: View {
     let game: Game
 
     @State private var detailTab: DetailTab = .details
+    @State private var showsGameInformation = false
     /// 详情/持有滑块当前列（内部状态驱动，点击即时动画，不依赖父视图重算）。
     @State private var tabSliderIndex: Int = 0
     @State private var showingEditGame = false
@@ -1024,74 +1025,48 @@ struct GameDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
                 #else
-                // Regular canvases use the richer header; compact windows stay stacked.
-                if game.heroImage != nil,
-                   AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: geo.size.width),
-                                                 width: geo.size.width) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        heroBanner(width: geo.size.width)
-                            .padding(.bottom, 6)
-                        VStack(alignment: .leading, spacing: 28) {
-                            header(width: geo.size.width - 56, hideCoverBand: true, hideCover: true)
-                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 28)).adaptivePreviewAnchor("external-records")
-                            if collectorMode {
-                                detailTabPicker
-                            }
-                            if !collectorMode || detailTab == .details {
-                                detailsContent(width: geo.size.width - 56).adaptivePreviewAnchor("details")
-                            }
-                            if collectorMode && detailTab == .holdings {
-                                HoldingsView(game: game)
-                            }
-                        }
-                        .padding(.top, 10)
-                        .padding(.horizontal, 28)
-                        .padding(.bottom, 28)
-                    }
-                    .frame(maxWidth: 1500)
-                    .frame(maxWidth: .infinity, alignment: .top)
-                } else if game.landscapeImage != nil {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if usesExpandedLayout(width: geo.size.width) {
-                            expandedLandscapeBanner(width: geo.size.width)
-                        } else {
-                            landscapeBanner(width: geo.size.width)
-                        }
-                        VStack(alignment: .leading, spacing: 28) {
-                            header(width: geo.size.width, hideCover: true)
-                            externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 16)).adaptivePreviewAnchor("external-records")
-                            if collectorMode {
-                                detailTabPicker
-                            }
-                            if !collectorMode || detailTab == .details {
-                                detailsContent(width: geo.size.width).adaptivePreviewAnchor("details")
-                            }
-                            if collectorMode && detailTab == .holdings {
-                                HoldingsView(game: game)
-                            }
-                        }
-                        .padding(.top, 12)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 16)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 28) {
-                        header(width: geo.size.width)
-                        externalRecordsSection(width: contentWidth(geo.size.width, horizontalInset: 16)).adaptivePreviewAnchor("external-records")
-                        if collectorMode {
-                            detailTabPicker
-                        }
+                VStack(alignment: .leading, spacing: 24) {
+                    editorialHeader(width: geo.size.width)
+                    VStack(alignment: .leading, spacing: 24) {
+                        editorialSummary
+                        if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
-                            detailsContent(width: geo.size.width).adaptivePreviewAnchor("details")
+                            reviewSection
+                            if game.libraryScore != nil {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    LText("score.average").font(.headline)
+                                    DimensionScoreBars(game: game)
+                                        .adaptivePreviewAnchor("scores")
+                                }
+                                .padding(18)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .appPanelSurface()
+                            }
+                            externalRecordsSection(width: max(0, geo.size.width - 40))
+                                .adaptivePreviewAnchor("external-records")
+                            completionsSection(twoColumn: usesExpandedLayout(width: geo.size.width))
                         }
                         if collectorMode && detailTab == .holdings {
                             HoldingsView(game: game)
                         }
+                        DisclosureGroup(isExpanded: $showsGameInformation) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
+                                metadataFlowRow
+                            }
+                            .padding(.top, 12)
+                        } label: {
+                            LText("detail.gameInformation").font(.headline)
+                        }
+                        .padding(18)
+                        .appPanelSurface()
+                        .adaptivePreviewAnchor("details")
                     }
-                    .padding(16)
-                    .frame(maxWidth: 1500)
-                    .frame(maxWidth: .infinity, alignment: .top)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 28)
                 }
+                .frame(maxWidth: 1000)
+                .frame(maxWidth: .infinity, alignment: .top)
                 #endif
             }
         }
@@ -1340,6 +1315,107 @@ struct GameDetailView: View {
                 .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
         }
     }
+
+    #if os(iOS)
+    /// One content hierarchy at every width: identity, personal experience, scores, history, facts.
+    private func editorialHeader(width: CGFloat) -> some View {
+        let height = AdaptiveLayout.editorialHeroHeight(width: width,
+            compactHeight: verticalSizeClass == .compact)
+        let separateTitle = dynamicTypeSize >= .xxxLarge
+        return VStack(alignment: .leading, spacing: 16) {
+            Color.clear
+                .frame(height: separateTitle ? 140 : height)
+                .overlay {
+                    if let image = game.heroImage ?? game.landscapeImage ?? game.coverImage {
+                        Image(appImage: image).resizable().scaledToFill()
+                    } else {
+                        LinearGradient(colors: [BrandPalette.gradientTop, BrandPalette.background],
+                            startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.clear, .black.opacity(0.85)],
+                        startPoint: .top, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if !separateTitle {
+                        HStack(alignment: .bottom, spacing: 16) {
+                            if let logo = game.logoImage {
+                                Image(appImage: logo).resizable().scaledToFit()
+                                    .frame(width: min(120, width * 0.25), height: min(80, height * 0.4))
+                            } else {
+                                coverBlock(height: min(110, height * 0.55))
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(verbatim: game.displayName(for: language))
+                                    .font(.title2.bold())
+                                    .foregroundStyle(.white)
+                                    .lineLimit(3)
+                                Text(verbatim: platforms.map {
+                                    Presets.display($0, category: .platform, language: language)
+                                }.joined(separator: " · "))
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.9))
+                            }
+                        }
+                        .padding(20)
+                    }
+                }
+            if separateTitle {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: game.displayName(for: language))
+                        .font(.title2.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: platforms.map {
+                        Presets.display($0, category: .platform, language: language)
+                    }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private var editorialSummary: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                editorialScore
+                Spacer(minLength: 16)
+                editorialStatus
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                editorialScore
+                editorialStatus
+            }
+        }
+    }
+
+    private var editorialScore: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let score = game.libraryScore {
+                Text(verbatim: String(format: "%.1f", score))
+                    .font(.largeTitle.bold().monospacedDigit())
+                LText("score.average").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                LText("score.unrated").font(.headline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var editorialStatus: some View {
+        Picker(L10n.tr("game.status", lang: language), selection: $detailStatus) {
+            ForEach(GameStatus.allCases) { status in
+                Label(L10n.tr(status.labelKey, lang: language), systemImage: status.statusIcon)
+                    .tag(status)
+            }
+        }
+        .pickerStyle(.menu)
+        .frame(minHeight: 44)
+        .padding(.horizontal, 8)
+        .background(.thinMaterial, in: Capsule())
+    }
+    #endif
 
     // MARK: - 头部
 
@@ -1860,9 +1936,15 @@ struct GameDetailView: View {
         }
     }
 
-    /// 「详情 / 持有」液态玻璃滑块切换（收藏家模式开启时显示在信息下方）。
-    /// 复刻 DetailStatusPicker 视觉：.thinMaterial 底 + accent 半透明滑块 + spring 动画；切到持有时档案内联铺在信息下方。
+    /// 收藏家模式的「详情 / 持有」切换：iOS 使用原生分段控件，macOS 保留原滑块。
     private var detailTabPicker: some View {
+        #if os(iOS)
+        Picker(L10n.tr("detail.details", lang: language), selection: $detailTab) {
+            LText("detail.details").tag(DetailTab.details)
+            LText("detail.holdings").tag(DetailTab.holdings)
+        }
+        .pickerStyle(.segmented)
+        #else
         GeometryReader { geo in
             let all: [DetailTab] = [.details, .holdings]
             let cellWidth = geo.size.width / CGFloat(all.count)
@@ -1905,6 +1987,7 @@ struct GameDetailView: View {
         .frame(maxWidth: 280, alignment: .leading)
         #else
         .frame(maxWidth: .infinity)
+        #endif
         #endif
     }
 

@@ -106,6 +106,11 @@ struct iOSRootView: View {
 /// iOS 库页：分组 / 平台两个工具栏筛选菜单 + 新建分组与分组管理入口。
 /// LibraryView 自身工具栏（排序/网格/分享/新建游戏）复用；分组与平台筛选由本页驱动。
 struct iOSLibraryTab: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.libraryReplacing) private var libraryReplacing
+    @State private var selectedLibraryGame: Game?
+    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Query(sort: \GameGroup.name) private var groups: [GameGroup]
@@ -128,15 +133,44 @@ struct iOSLibraryTab: View {
     private var platformsInUse: [String] { LibraryStats.platformsInUse(liveGames) }
 
     var body: some View {
-        NavigationStack {
-            LibraryView(groupFilter: groupFilter, platform: platformFilter, statusFilter: statusFilter, favoritesOnly: favoritesOnly)
+        NavigationSplitView(preferredCompactColumn: $compactColumn) {
+            LibraryView(groupFilter: groupFilter, platform: platformFilter,
+                statusFilter: statusFilter, favoritesOnly: favoritesOnly,
+                presentsAsSidebar: horizontalSizeClass == .regular,
+                onSelect: selectLibraryGame,
+                highlightedGameID: selectedLibraryGame?.isLive == true
+                    ? selectedLibraryGame?.persistentModelID : nil)
+                .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
                 .toolbar {
-                    // 筛选（分组/平台）整合为一个按钮放 leading，避免两个按钮误触；
-                    // 新建游戏与「更多」在 LibraryView 的 trailing，避免触发系统折叠「…」。
                     ToolbarItem(placement: .topBarLeading) { filterMenu }
                         .keepsVisibleWhenPossible()
                 }
+        } detail: {
+            if !libraryReplacing, let game = selectedLibraryGame, game.isLive {
+                GameDetailView(game: game)
+                    .id(game.persistentModelID)
+            } else {
+                ContentUnavailableView(L10n.tr("library.selectGame", lang: language),
+                    systemImage: "books.vertical",
+                    description: Text(L10n.tr("library.selectGameHint", lang: language)))
+            }
         }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: games) { _, _ in
+            if selectedLibraryGame?.isLive == false { clearLibrarySelection() }
+        }
+        .onChange(of: libraryReplacing) { _, replacing in
+            if replacing { clearLibrarySelection() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
+            clearLibrarySelection()
+        }
+        .onChange(of: groupFilter?.persistentModelID) { _, _ in clearLibrarySelection() }
+        .onChange(of: platformFilter) { _, _ in clearLibrarySelection() }
+        .onChange(of: statusFilter) { _, _ in clearLibrarySelection() }
+        .onChange(of: favoritesOnly) { _, _ in clearLibrarySelection() }
+        .onAppear { selectFirstGameIfExpanded() }
+        .onChange(of: horizontalSizeClass) { _, _ in selectFirstGameIfExpanded() }
         .sheet(isPresented: $showingGroupManager) { iOSGroupManagerSheet() }
         // 分组被删除（分组管理页）后，若当前筛选正指向该分组，先清掉引用，
         // 避免 LibraryView 继续访问已删除的模型对象而崩溃（macOS 侧删除前先清选中态，iOS 靠这里兜底）。
@@ -146,6 +180,23 @@ struct iOSLibraryTab: View {
                 groupFilter = nil
             }
         }
+    }
+
+    private func selectLibraryGame(_ game: Game) {
+        guard game.isLive, !libraryReplacing else { return }
+        selectedLibraryGame = game
+        compactColumn = .detail
+    }
+
+    private func clearLibrarySelection() {
+        selectedLibraryGame = nil
+        compactColumn = .sidebar
+    }
+
+    private func selectFirstGameIfExpanded() {
+        guard horizontalSizeClass == .regular, selectedLibraryGame == nil,
+              !libraryReplacing, let first = liveGames.first else { return }
+        selectLibraryGame(first)
     }
 
     /// 整合的筛选菜单：状态 / 分组 / 平台 / 全部游戏互斥单选（与 macOS 侧边栏的导航一致）。

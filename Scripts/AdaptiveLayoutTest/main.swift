@@ -56,4 +56,8 @@ check("accessibility metrics stay single column", AdaptiveLayout.supportingMetri
 check("wide metrics stop at three columns", AdaptiveLayout.supportingMetricColumns(width: 1200, minimumWidth: 100, accessibility: false) == 3)
 check("zero width metrics are safe", AdaptiveLayout.supportingMetricColumns(width: 0, minimumWidth: 100, accessibility: false) == 1)
 check("invalid metric geometry is safe", AdaptiveLayout.supportingMetricColumns(width: .infinity, minimumWidth: 100, accessibility: false) == 1)
+check("phone editorial header leaves room for personal content", AdaptiveLayout.editorialHeroHeight(width: 402, compactHeight: false) < 200)
+check("wide editorial header stays bounded", AdaptiveLayout.editorialHeroHeight(width: 1400, compactHeight: false) == 300)
+check("short Duo header preserves vertical room", AdaptiveLayout.editorialHeroHeight(width: 680, compactHeight: true) == 180)
+check("invalid editorial geometry is safe", AdaptiveLayout.editorialHeroHeight(width: .nan, compactHeight: false) == 180)
 exit(failures == 0 ? 0 : 1)

@@ -709,3 +709,11 @@
 "backup.importRolledBack" = "导入未完成。已恢复导入前的数据，请重试。";
 
 "backup.emptyRestoreOtherData" = "资料库为空，但本地自动备份中仍有分组、账号或来源记录。是否从备份恢复？";
+
+/* Editorial library and adaptive browsing */
+"home.continuePlaying" = "正在玩";
+"library.selectGame" = "选择一款游戏";
+"library.selectGameHint" = "从游戏库中选择，查看你的评价与游玩记录。";
+"detail.gameInformation" = "游戏资料";
+"library.homeTitle" = "游戏库";
+"library.browseOptions" = "浏览选项";

@@ -35,6 +35,10 @@ struct LibraryView: View {
     var statusFilter: GameStatus? = nil
     /// 虚拟分组「我的最爱」：仅显示 isFavorite 游戏（侧边栏/iOS 筛选菜单进入，与分组/平台/状态互斥）。
     var favoritesOnly: Bool = false
+    /// The system split view owns selection; the compact experience keeps its home.
+    var presentsAsSidebar = false
+    var onSelect: ((Game) -> Void)? = nil
+    var highlightedGameID: PersistentIdentifier? = nil
 
     @State private var searchText = ""
     /// 库视图模式（`LibraryViewMode` 原始值，**双平台共用**）。可选项按平台不同，见 `LibraryViewMode.available`。
@@ -126,11 +130,17 @@ struct LibraryView: View {
 
     /// 轮播只出现在「全部游戏」起始页：无分组、无平台、无状态、非最爱虚拟分组。
     private var showsHomeCarousel: Bool {
-        groupFilter == nil && platform == nil && statusFilter == nil && !favoritesOnly
+        !presentsAsSidebar && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && groupFilter == nil && platform == nil && statusFilter == nil && !favoritesOnly
     }
 
     /// 点击轮播内游戏行 → 复用库的推详情路径（macOS path / iOS selectedGame）。
     private func openDetail(_ game: Game) {
+        guard game.isLive else { return }
+        if let onSelect {
+            onSelect(game)
+            return
+        }
         #if os(macOS)
         path.append(game)
         #else
@@ -163,9 +173,28 @@ struct LibraryView: View {
 
     /// 轮播下方的内联标题：字号对齐系统大标题，与其他页标题视觉一致。
     private var inlineHomeTitle: some View {
-        Text(verbatim: L10n.tr("library.all", lang: language))
-            .font(.largeTitle.weight(.bold))
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 26) {
+            if searchText.isEmpty {
+                let playing = liveGames.filter { $0.statusValue == .playing }
+                if !playing.isEmpty {
+                    LibraryDiscoveryShelf(title: L10n.tr("home.continuePlaying", lang: language),
+                        games: playing, landscape: true, onSelect: openDetail)
+                }
+                if !allFavorites.isEmpty {
+                    LibraryDiscoveryShelf(title: L10n.tr("game.favorites", lang: language),
+                        games: allFavorites, landscape: false, onSelect: openDetail)
+                }
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: L10n.tr("library.all", lang: language))
+                    .font(.title2.bold())
+                Spacer()
+                Text(verbatim: "\(visibleGames.count)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 切换分组/平台筛选时重置导航上下文：退出已打开的详情页、清空搜索词。
@@ -343,7 +372,7 @@ struct LibraryView: View {
                                                alignment: .top), count: expanded ? 2 : 1)
         return LazyVGrid(columns: columns, spacing: 12) {
             ForEach(games) { game in
-                Button { selectedGame = game } label: {
+                Button { openDetail(game) } label: {
                     GameWideCardView(game: game, viewWidth: wideCardGridWidth,
                                      expandedLayout: expanded)
                         .contentShape(Rectangle())
@@ -377,7 +406,7 @@ struct LibraryView: View {
             #if os(macOS)
             path.append(game)
             #else
-            selectedGame = game
+            openDetail(game)
             #endif
         } label: {
             GameCardView(game: game, shape: shape)
@@ -400,7 +429,7 @@ struct LibraryView: View {
             #if os(macOS)
             path.append(game)
             #else
-            selectedGame = game
+            openDetail(game)
             #endif
         } label: {
             GameRowView(game: game)
@@ -540,12 +569,12 @@ struct LibraryView: View {
             #if DEBUG
             if AdaptivePreviewLibrary.isEnabled,
                (ProcessInfo.processInfo.arguments.contains("--gamelog-preview-detail") || AdaptivePreviewLibrary.page == "detail"),
-               selectedGame == nil {
+               selectedGame == nil && highlightedGameID == nil {
                 if let game = liveGames.first(where: { $0.name.hasPrefix("The Legend of Zelda") }) {
                     #if os(macOS)
                     if path.isEmpty { path.append(game) }
                     #else
-                    selectedGame = game
+                    openDetail(game)
                     #endif
                 }
             }
@@ -672,7 +701,23 @@ struct LibraryView: View {
     /// 库内容（不含 NavigationStack；macOS 由本视图自己的栈包装，iOS 复用外层栈）。
     private var libraryContent: some View {
         Group {
-            if let group = groupFilter {
+            if presentsAsSidebar && groupFilter == nil && !favoritesOnly {
+                List {
+                    ForEach(visibleGames) { game in
+                        if game.isLive {
+                            Button { openDetail(game) } label: {
+                                LibrarySidebarRow(game: game)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { cardMenu(for: game) }
+                            .listRowBackground(highlightedGameID == game.persistentModelID
+                                ? Color.accentColor.opacity(0.12) : Color.clear)
+                            .accessibilityAddTraits(highlightedGameID == game.persistentModelID ? .isSelected : [])
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+            } else if let group = groupFilter {
                 groupContent(group: group)
             } else if favoritesOnly {
                 favoritesContent
@@ -785,13 +830,18 @@ struct LibraryView: View {
             GameDetailView(game: game)
         }
         #endif
+        #if os(macOS)
         .searchable(text: $searchText, placement: .toolbar, prompt: L10n.tr("library.search", lang: language))
+        #else
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: L10n.tr("library.search", lang: language))
+        #endif
         #if os(macOS)
         .navigationTitle(hideToolbarGlass ? "" : navigationTitleText)
         #else
-        // iOS 起始页（轮播页）标题内联到轮播下方（showsInlineHomeTitle），导航标题置空；
-        // 空库 / 搜索无结果 / 其他筛选态仍走系统大标题。
-        .navigationTitle(showsInlineHomeTitle ? "" : navigationTitleText)
+        // Compact home uses the native library title; expanded master columns use inline titles.
+        .navigationTitle(showsInlineHomeTitle ? L10n.tr("library.homeTitle", lang: language) : navigationTitleText)
+        .navigationBarTitleDisplayMode(presentsAsSidebar ? .inline : .large)
         #endif
         // 全屏毛玻璃下推 + 「隐藏上方毛玻璃」开关由全局 appToolbar() 统一处理（库/详情/统计一致）。
         .appToolbar()
@@ -899,7 +949,13 @@ struct LibraryView: View {
                 .help(L10n.tr("library.addGame", lang: language))
             }
             .keepsVisibleWhenPossible()
-            if #available(iOS 27.0, *) {
+            if presentsAsSidebar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { libraryOptions } label: {
+                        Label(L10n.tr("library.browseOptions", lang: language), systemImage: "slider.horizontal.3")
+                    }
+                }
+            } else if #available(iOS 27.0, *) {
                 ToolbarOverflowMenu { libraryOptions }
             } else {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -920,16 +976,18 @@ struct LibraryView: View {
         // 候选取自 `LibraryViewMode.available`（本平台可用集合：这里不含 `.squareGrid`）。
         // 此前这里还套了一层 `#if os(iOS) … #else`——本分支整体已在 `#if os(macOS)` 的
         // `#else` 里，那个内层判断恒真，`#else` 的旧视图开关永远不可达，已删。
-        Picker(selection: Binding(
-            get: { viewMode },
-            set: { viewModeRaw = $0.rawValue }
-        )) {
-            ForEach(LibraryViewMode.available) { m in
-                Label(L10n.tr(m.labelKey, lang: language), systemImage: m.systemImage)
-                    .tag(m)
+        if !presentsAsSidebar {
+            Picker(selection: Binding(
+                get: { viewMode },
+                set: { viewModeRaw = $0.rawValue }
+            )) {
+                ForEach(LibraryViewMode.available) { m in
+                    Label(L10n.tr(m.labelKey, lang: language), systemImage: m.systemImage)
+                        .tag(m)
+                }
+            } label: {
+                Label(L10n.tr("library.viewMode", lang: language), systemImage: "rectangle.grid.1x2")
             }
-        } label: {
-            Label(L10n.tr("library.viewMode", lang: language), systemImage: "rectangle.grid.1x2")
         }
         Button {
             showingShare = true

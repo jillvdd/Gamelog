@@ -39,6 +39,11 @@ enum AdaptiveLayout {
         return Int(min(3, max(1, budget)))
     }
 
+    static func editorialHeroHeight(width: CGFloat, compactHeight: Bool) -> CGFloat {
+        guard width.isFinite else { return compactHeight ? 120 : 180 }
+        return min(compactHeight ? 180 : 300, max(compactHeight ? 120 : 180, width * 0.48))
+    }
+
     static func columnWidth(in width: CGFloat) -> CGFloat {
         max(0, (width - cardSpacing) / 2)
     }

@@ -708,3 +708,11 @@
 "backup.importRolledBack" = "Import didn’t complete. Your previous data has been restored. Please try again.";
 
 "backup.emptyRestoreOtherData" = "Your library is empty, but the local auto-backup contains saved groups, accounts or source records. Restore from backup?";
+
+/* Editorial library and adaptive browsing */
+"home.continuePlaying" = "Continue Playing";
+"library.selectGame" = "Choose a Game";
+"library.selectGameHint" = "Select a game to explore your review and play history.";
+"detail.gameInformation" = "Game Information";
+"library.homeTitle" = "Library";
+"library.browseOptions" = "Browsing Options";

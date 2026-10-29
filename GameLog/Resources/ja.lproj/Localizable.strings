@@ -708,3 +708,11 @@
 "backup.importRolledBack" = "読み込みを完了できませんでした。読み込み前のデータに復元しました。再試行してください。";
 
 "backup.emptyRestoreOtherData" = "ライブラリは空ですが、ローカル自動バックアップにグループ、アカウント、または連携記録が保存されています。復元しますか？";
+
+/* Editorial library and adaptive browsing */
+"home.continuePlaying" = "プレイ中";
+"library.selectGame" = "ゲームを選択";
+"library.selectGameHint" = "ライブラリからゲームを選び、評価やプレイ記録を見ましょう。";
+"detail.gameInformation" = "ゲーム情報";
+"library.homeTitle" = "ライブラリ";
+"library.browseOptions" = "表示オプション";
