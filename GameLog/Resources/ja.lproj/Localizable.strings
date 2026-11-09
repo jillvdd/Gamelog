@@ -718,3 +718,7 @@
 "library.browseOptions" = "表示オプション";
 
 "library.clearFilter" = "フィルタを解除";
+
+"score.dimensions" = "6項目のスコア";
+"completion.summaryCount" = "クリア記録 %d 件";
+"completion.latest" = "最新";

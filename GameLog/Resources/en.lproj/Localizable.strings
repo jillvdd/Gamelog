@@ -718,3 +718,7 @@
 "library.browseOptions" = "Browsing Options";
 
 "library.clearFilter" = "Clear Filter";
+
+"score.dimensions" = "Dimension Scores";
+"completion.summaryCount" = "%d completion records";
+"completion.latest" = "Latest";

@@ -719,3 +719,7 @@
 "library.browseOptions" = "浏览选项";
 
 "library.clearFilter" = "清除筛选";
+
+"score.dimensions" = "六维评分";
+"completion.summaryCount" = "%d 次通关记录";
+"completion.latest" = "最近";

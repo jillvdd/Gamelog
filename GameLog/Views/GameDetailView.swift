@@ -1032,12 +1032,13 @@ struct GameDetailView: View {
                     editorialHeader(width: geo.size.width)
                     VStack(alignment: .leading, spacing: 24) {
                         editorialSummary
+                        completionSummary
                         if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
                             reviewSection.id("reading-review")
                             if game.libraryScore != nil {
                                 VStack(alignment: .leading, spacing: 14) {
-                                    LText("score.average").font(.headline)
+                                    LText("score.dimensions").font(.headline)
                                     DimensionScoreBars(game: game)
                                         .adaptivePreviewAnchor("scores")
                                 }
@@ -1397,6 +1398,22 @@ struct GameDetailView: View {
                 editorialStatus
             }
         }
+    }
+
+    private var completionSummary: some View {
+        let records = game.sortedCompletions.filter(\.isLive)
+        let count = records.count
+        let latest = records.compactMap(\.date).max()
+        return HStack(spacing: 5) {
+            Text(verbatim: String(format: L10n.tr("completion.summaryCount", lang: language), count))
+            if let latest {
+                Text(verbatim: "·")
+                Text(verbatim: L10n.tr("completion.latest", lang: language))
+                Text(latest, style: .date)
+            }
+        }
+        .font(.subheadline).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var editorialScore: some View {
