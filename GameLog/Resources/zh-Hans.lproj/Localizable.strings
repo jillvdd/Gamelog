@@ -717,3 +717,5 @@
 "detail.gameInformation" = "游戏资料";
 "library.homeTitle" = "游戏库";
 "library.browseOptions" = "浏览选项";
+
+"library.clearFilter" = "清除筛选";

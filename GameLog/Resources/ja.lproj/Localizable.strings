@@ -716,3 +716,5 @@
 "detail.gameInformation" = "ゲーム情報";
 "library.homeTitle" = "ライブラリ";
 "library.browseOptions" = "表示オプション";
+
+"library.clearFilter" = "フィルタを解除";

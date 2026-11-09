@@ -716,3 +716,5 @@
 "detail.gameInformation" = "Game Information";
 "library.homeTitle" = "Library";
 "library.browseOptions" = "Browsing Options";
+
+"library.clearFilter" = "Clear Filter";

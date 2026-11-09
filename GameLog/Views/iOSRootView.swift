@@ -141,11 +141,14 @@ struct iOSLibraryTab: View {
                 onSelect: selectLibraryGame,
                 highlightedGameID: selectedLibraryGame?.isLive == true
                     ? selectedLibraryGame?.persistentModelID : nil,
-                navigationViewport: navigationViewport)
+                navigationViewport: navigationViewport, filterContents: AnyView(filterMenuContents),
+                resetFilter: resetFilter)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { filterMenu }
-                        .keepsVisibleWhenPossible()
+                    if horizontalSizeClass != .regular {
+                        ToolbarItem(placement: .topBarLeading) { filterMenu }
+                            .keepsVisibleWhenPossible()
+                    }
                 }
         } detail: {
             if !libraryReplacing, let game = selectedLibraryGame, game.isLive {
@@ -206,13 +209,22 @@ struct iOSLibraryTab: View {
 
     /// 整合的筛选菜单：状态 / 分组 / 平台 / 全部游戏互斥单选（与 macOS 侧边栏的导航一致）。
     /// 选中任一维度会清掉其他维度，不会同时生效，始终只有一个勾选。
+    private func resetFilter() {
+        statusFilter = nil
+        groupFilter = nil
+        platformFilter = nil
+        favoritesOnly = false
+    }
+
     private var filterMenu: some View {
-        Menu {
+        Menu { filterMenuContents } label: {
+            Label(L10n.tr("library.filter", lang: language), systemImage: "line.3.horizontal.decrease")
+        }
+    }
+
+    @ViewBuilder private var filterMenuContents: some View {
             Button {
-                statusFilter = nil
-                groupFilter = nil
-                platformFilter = nil
-                favoritesOnly = false
+                resetFilter()
             } label: {
                 if statusFilter == nil && groupFilter == nil && platformFilter == nil && !favoritesOnly {
                     Label(L10n.tr("library.all", lang: language), systemImage: "checkmark")
@@ -295,9 +307,6 @@ struct iOSLibraryTab: View {
             } label: {
                 Label(L10n.tr("group.manage", lang: language), systemImage: "slider.horizontal.3")
             }
-        } label: {
-            Label(L10n.tr("library.filter", lang: language), systemImage: "line.3.horizontal.decrease")
-        }
     }
 }
 

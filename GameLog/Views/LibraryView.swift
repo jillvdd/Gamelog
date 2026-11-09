@@ -40,6 +40,8 @@ struct LibraryView: View {
     var onSelect: ((Game) -> Void)? = nil
     var highlightedGameID: PersistentIdentifier? = nil
     var navigationViewport: CGSize = .zero
+    var filterContents: AnyView? = nil
+    var resetFilter: (() -> Void)? = nil
 
     @State private var searchText = ""
     @State private var sidebarViewport: CGSize = .zero
@@ -721,8 +723,18 @@ struct LibraryView: View {
 
     private var sidebarHeading: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(verbatim: navigationTitleText).font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
+            if let filterContents {
+                Menu { filterContents } label: {
+                    HStack {
+                        Text(verbatim: navigationTitleText).font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                }
+            } else {
+                Text(verbatim: navigationTitleText).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 8)
             Text(verbatim: "\(visibleGames.count)")
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -871,6 +883,20 @@ struct LibraryView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if presentsAsSidebar { sidebarHeading }
+            else if let resetFilter, groupFilter != nil || platform != nil || statusFilter != nil || favoritesOnly {
+                HStack {
+                    if let filterContents {
+                        Menu { filterContents } label: {
+                            Label("\(navigationTitleText) · \(visibleGames.count)", systemImage: "line.3.horizontal.decrease")
+                        }
+                    }
+                    Spacer()
+                    Button(L10n.tr("library.clearFilter", lang: language), action: resetFilter)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(Color.semantic(.textBackground))
+            }
         }
         #if os(macOS)
         .navigationDestination(for: Game.self) { game in
