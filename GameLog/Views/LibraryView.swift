@@ -59,6 +59,10 @@ struct LibraryView: View {
     @AppStorage(UserCustomization.libraryViewModeKey) private var viewModeRaw = ""
     /// 旧键一次性迁移守卫（`onAppear` 里跑，各平台读各自的历史键）。跨平台，故不在 `#if os(iOS)` 内。
     @State private var didMigrateLibraryViewMode = false
+    #if os(macOS)
+    @AppStorage(UserCustomization.minimalGridKey) private var minimalGrid = false
+    @AppStorage(UserCustomization.macCardDensityKey) private var macCardDensity = "detailed"
+    #endif
     #if os(iOS)
     /// Live content width, including narrower Split View windows.
     @State private var wideCardGridWidth: CGFloat = 0
@@ -986,6 +990,21 @@ struct LibraryView: View {
                                 Label(L10n.tr(mode.labelKey, lang: language), systemImage: "checkmark")
                             } else {
                                 Text(verbatim: L10n.tr(mode.labelKey, lang: language))
+                            }
+                        }
+                    }
+                    Divider()
+                    ForEach(["cover", "compact", "detailed"], id: \.self) { density in
+                        Button {
+                            minimalGrid = density == "cover"
+                            if density != "cover" { macCardDensity = density }
+                        } label: {
+                            let selected = minimalGrid ? density == "cover" :
+                                (density == (macCardDensity == "compact" ? "compact" : "detailed"))
+                            if selected {
+                                Label(L10n.tr("library.density.\(density)", lang: language), systemImage: "checkmark")
+                            } else {
+                                Text(verbatim: L10n.tr("library.density.\(density)", lang: language))
                             }
                         }
                     }

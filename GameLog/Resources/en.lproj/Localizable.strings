@@ -722,3 +722,7 @@
 "score.dimensions" = "Dimension Scores";
 "completion.summaryCount" = "%d completion records";
 "completion.latest" = "Latest";
+
+"library.density.cover" = "Cover Only";
+"library.density.compact" = "Compact Information";
+"library.density.detailed" = "Detailed Information";

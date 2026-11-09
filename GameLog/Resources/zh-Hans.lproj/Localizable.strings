@@ -723,3 +723,7 @@
 "score.dimensions" = "六维评分";
 "completion.summaryCount" = "%d 次通关记录";
 "completion.latest" = "最近";
+
+"library.density.cover" = "仅封面";
+"library.density.compact" = "简洁信息";
+"library.density.detailed" = "详细资料";

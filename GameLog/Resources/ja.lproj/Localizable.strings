@@ -722,3 +722,7 @@
 "score.dimensions" = "6項目のスコア";
 "completion.summaryCount" = "クリア記録 %d 件";
 "completion.latest" = "最新";
+
+"library.density.cover" = "カバーのみ";
+"library.density.compact" = "簡潔な情報";
+"library.density.detailed" = "詳細情報";

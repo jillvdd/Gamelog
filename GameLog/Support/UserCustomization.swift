@@ -94,6 +94,7 @@ enum UserCustomization {
     /// 网格极简模式（默认关闭；开启后网格卡仅显示封面 + 右上角胶囊 + 爱心角标，
     /// 封面下方名称/平台/日期等信息全部隐藏）。全平台生效。
     static let minimalGridKey = "customization.minimalGrid"
+    static let macCardDensityKey = "customization.macCardDensity"
 
     /// 用户图（横幅背景/头像）变更通知：HomeCarousel 监听并重载 @State 缓存
     /// （轮播不再每次 body 求值都读磁盘，改图后靠此通知刷新）。

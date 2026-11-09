@@ -102,6 +102,16 @@ struct GameCardView: View {
     @Environment(\.appLanguageCode) private var language
     /// 网格极简模式开关（UserCustomization.minimalGridKey，默认关闭）。
     @AppStorage(UserCustomization.minimalGridKey) private var minimalGrid = false
+    #if os(macOS)
+    @AppStorage(UserCustomization.macCardDensityKey) private var macCardDensity = "detailed"
+    #endif
+    private var showsCardDates: Bool {
+        #if os(macOS)
+        macCardDensity != "compact"
+        #else
+        true
+        #endif
+    }
     let game: Game
     /// 格子形状。默认竖版 = 既有全部调用点零改动。
     var shape: CardShape = .portrait
@@ -298,12 +308,12 @@ struct GameCardView: View {
                     .lineLimit(1)
             }
             // 发售日期在上(有才显示),通关日期在下——按时间先后自然排列。
-            if let releaseDateText {
+            if showsCardDates, let releaseDateText {
                 Text(verbatim: releaseDateText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            if let clearDateText {
+            if showsCardDates, let clearDateText {
                 Text(verbatim: clearDateText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
