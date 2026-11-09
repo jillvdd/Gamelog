@@ -88,7 +88,8 @@ struct HomeCarousel: View {
         // Short windows need room for the library below all five carousel pages.
         if verticalSizeClass == .compact { return 3.0 }
         if AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: pageWidth), width: pageWidth) { return 3.0 }
-        return 2.1
+        // Keep accessibility text at the established height.
+        return dynamicTypeSize.isAccessibilitySize ? 2.1 : 2.625
         #endif
     }
 
