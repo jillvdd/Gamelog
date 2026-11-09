@@ -734,6 +734,8 @@ struct LibraryView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Image(systemName: "chevron.down").font(.caption)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
             } else {
                 Text(verbatim: navigationTitleText).font(.headline)
@@ -743,7 +745,11 @@ struct LibraryView: View {
             Text(verbatim: "\(visibleGames.count)")
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             if let resetFilter, groupFilter != nil || platform != nil || statusFilter != nil || favoritesOnly {
-                Button(action: resetFilter) { Image(systemName: "xmark.circle.fill") }
+                Button(action: resetFilter) {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
                     .accessibilityLabel(L10n.tr("library.clearFilter", lang: language))
             }
         }
@@ -896,10 +902,14 @@ struct LibraryView: View {
                     if let filterContents {
                         Menu { filterContents } label: {
                             Label("\(navigationTitleText) · \(visibleGames.count)", systemImage: "line.3.horizontal.decrease")
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }
                     }
                     Spacer()
-                    Button(L10n.tr("library.clearFilter", lang: language), action: resetFilter)
+                    Button(action: resetFilter) {
+                        Text(verbatim: L10n.tr("library.clearFilter", lang: language))
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
                 }
                 .font(.subheadline)
                 .padding(.horizontal, 20).padding(.vertical, 8)
