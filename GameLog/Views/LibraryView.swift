@@ -42,6 +42,7 @@ struct LibraryView: View {
     var navigationViewport: CGSize = .zero
     var filterContents: AnyView? = nil
     var resetFilter: (() -> Void)? = nil
+    var onSearchChange: ((String) -> Void)? = nil
 
     @State private var searchText = ""
     @State private var sidebarViewport: CGSize = .zero
@@ -930,6 +931,7 @@ struct LibraryView: View {
         #else
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
             prompt: L10n.tr("library.search", lang: language))
+        .onChange(of: searchText) { _, value in onSearchChange?(value) }
         #endif
         #if os(macOS)
         .navigationTitle(hideToolbarGlass ? "" : navigationTitleText)

@@ -111,6 +111,7 @@ struct iOSLibraryTab: View {
     @State private var selectedLibraryGame: Game?
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @State private var navigationViewport: CGSize = .zero
+    @State private var librarySearch = ""
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
@@ -142,7 +143,7 @@ struct iOSLibraryTab: View {
                 highlightedGameID: selectedLibraryGame?.isLive == true
                     ? selectedLibraryGame?.persistentModelID : nil,
                 navigationViewport: navigationViewport, filterContents: AnyView(filterMenuContents),
-                resetFilter: resetFilter)
+                resetFilter: resetFilter, onSearchChange: updateSearch)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
                 .toolbar {
                     if horizontalSizeClass != .regular {
@@ -201,8 +202,19 @@ struct iOSLibraryTab: View {
         compactColumn = .sidebar
     }
 
+    private func updateSearch(_ value: String) {
+        librarySearch = value
+        let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let selectedLibraryGame, selectedLibraryGame.isLive,
+           !query.isEmpty, !selectedLibraryGame.matches(search: query) {
+            clearLibrarySelection()
+        }
+    }
+
     private func selectFirstGameIfExpanded() {
         guard horizontalSizeClass == .regular, selectedLibraryGame == nil,
+              librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              groupFilter == nil, platformFilter == nil, statusFilter == nil, !favoritesOnly,
               !libraryReplacing, let first = liveGames.first else { return }
         selectLibraryGame(first)
     }
