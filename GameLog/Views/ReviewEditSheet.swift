@@ -18,6 +18,7 @@ struct ReviewEditSheet: View {
 
     @State private var reviewTitle = ""
     @State private var reviewBody = ""
+    @State private var loadedGameID: PersistentIdentifier?
 
     var body: some View {
         NavigationStack {
@@ -47,6 +48,8 @@ struct ReviewEditSheet: View {
             }
         }
         .onAppear {
+            guard game.isLive, loadedGameID != game.persistentModelID else { return }
+            loadedGameID = game.persistentModelID
             reviewTitle = game.reviewTitle
             reviewBody = game.reviewBody
         }
@@ -55,10 +58,11 @@ struct ReviewEditSheet: View {
     }
 
     private func save() {
-        guard !isSaving else { return }
+        guard !isSaving, game.isLive else { return }
         isSaving = true
             Persistence.perform {
                 defer { isSaving = false }
+                guard game.isLive else { return }
                 game.reviewTitle = reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 game.reviewBody = reviewBody
                 guard Persistence.commit(context) else { return }

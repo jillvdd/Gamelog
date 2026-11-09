@@ -534,6 +534,9 @@ struct GameDetailView: View {
     #else
     /// iOS 评价编辑 sheet 开关。
     @State private var showingReviewEditor = false
+    #if os(iOS)
+    @State private var readingAnchor: String?
+    #endif
     #endif
 
     private var platforms: [String] {
@@ -1031,7 +1034,7 @@ struct GameDetailView: View {
                         editorialSummary
                         if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
-                            reviewSection
+                            reviewSection.id("reading-review")
                             if game.libraryScore != nil {
                                 VStack(alignment: .leading, spacing: 14) {
                                     LText("score.average").font(.headline)
@@ -1045,6 +1048,7 @@ struct GameDetailView: View {
                             externalRecordsSection(width: max(0, geo.size.width - 40))
                                 .adaptivePreviewAnchor("external-records")
                             completionsSection(twoColumn: usesExpandedLayout(width: geo.size.width))
+                                .id("reading-completions")
                         }
                         if collectorMode && detailTab == .holdings {
                             HoldingsView(game: game)
@@ -1062,6 +1066,7 @@ struct GameDetailView: View {
                         .appPanelSurface()
                         .adaptivePreviewAnchor("details")
                     }
+                    .scrollTargetLayout()
                     .padding(.horizontal, 20)
                     .padding(.bottom, 28)
                 }
@@ -1069,6 +1074,9 @@ struct GameDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .top)
                 #endif
             }
+            #if os(iOS)
+            .scrollPosition(id: $readingAnchor)
+            #endif
         }
         #if DEBUG
         .modifier(AdaptivePreviewScroll())
