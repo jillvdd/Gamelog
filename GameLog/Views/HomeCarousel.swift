@@ -89,7 +89,7 @@ struct HomeCarousel: View {
         if verticalSizeClass == .compact { return 3.0 }
         if AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: pageWidth), width: pageWidth) { return 3.0 }
         // Keep accessibility text at the established height.
-        return dynamicTypeSize.isAccessibilitySize ? 2.1 : 2.625
+        return dynamicTypeSize > .large ? 2.1 : 2.625
         #endif
     }
 

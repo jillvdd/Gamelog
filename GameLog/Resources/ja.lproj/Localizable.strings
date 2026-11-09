@@ -726,3 +726,4 @@
 "library.density.cover" = "カバーのみ";
 "library.density.compact" = "簡潔な情報";
 "library.density.detailed" = "詳細情報";
+"library.density.title" = "グリッドの情報量";

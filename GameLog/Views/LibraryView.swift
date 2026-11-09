@@ -742,6 +742,10 @@ struct LibraryView: View {
             Spacer(minLength: 8)
             Text(verbatim: "\(visibleGames.count)")
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            if let resetFilter, groupFilter != nil || platform != nil || statusFilter != nil || favoritesOnly {
+                Button(action: resetFilter) { Image(systemName: "xmark.circle.fill") }
+                    .accessibilityLabel(L10n.tr("library.clearFilter", lang: language))
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -993,7 +997,8 @@ struct LibraryView: View {
                             }
                         }
                     }
-                    Divider()
+                    if viewMode == .grid || viewMode == .squareGrid {
+                    Section(L10n.tr("library.density.title", lang: language)) {
                     ForEach(["cover", "compact", "detailed"], id: \.self) { density in
                         Button {
                             minimalGrid = density == "cover"
@@ -1007,6 +1012,8 @@ struct LibraryView: View {
                                 Text(verbatim: L10n.tr("library.density.\(density)", lang: language))
                             }
                         }
+                    }
+                    }
                     }
                 } label: {
                     Image(systemName: viewMode.systemImage)

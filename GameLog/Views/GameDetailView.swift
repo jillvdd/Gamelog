@@ -1401,19 +1401,14 @@ struct GameDetailView: View {
     }
 
     private var completionSummary: some View {
-        let records = game.sortedCompletions.filter(\.isLive)
+        let records = game.completions.filter(\.isLive)
         let count = records.count
         let latest = records.compactMap(\.date).max()
-        return HStack(spacing: 5) {
-            Text(verbatim: String(format: L10n.tr("completion.summaryCount", lang: language), count))
-            if let latest {
-                Text(verbatim: "·")
-                Text(verbatim: L10n.tr("completion.latest", lang: language))
-                Text(latest, style: .date)
-            }
-        }
-        .font(.subheadline).foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+        let countText = String(format: L10n.tr("completion.summaryCount", lang: language), count)
+        let dateText = latest.map { " · " + L10n.tr("completion.latest", lang: language) + " " + GameCardView.cardDate($0, language: language) } ?? ""
+        return Text(verbatim: countText + dateText)
+            .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var editorialScore: some View {

@@ -726,3 +726,4 @@
 "library.density.cover" = "Cover Only";
 "library.density.compact" = "Compact Information";
 "library.density.detailed" = "Detailed Information";
+"library.density.title" = "Grid Information Density";
