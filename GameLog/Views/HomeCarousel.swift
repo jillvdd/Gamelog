@@ -89,7 +89,7 @@ struct HomeCarousel: View {
         if verticalSizeClass == .compact { return 3.0 }
         if AdaptiveLayout.usesWideBanner(expanded: usesExpandedLayout(width: pageWidth), width: pageWidth) { return 3.0 }
         // Keep accessibility text at the established height.
-        return dynamicTypeSize > .large || page == 4 ? 2.1 : 2.625
+        return dynamicTypeSize > .large ? 2.1 : 2.4
         #endif
     }
 
@@ -665,7 +665,8 @@ struct HomeCarousel: View {
     // MARK: - ⑤ 收藏家速览
 
     private var holdingsPage: some View {
-        carouselCard(icon: "shippingbox.fill", titleKey: "home.holdingsTitle") {
+        carouselCard(icon: "shippingbox.fill", titleKey: "home.holdingsTitle",
+                     compactContents: usesTightHoldingsSpacing) {
             let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), language: language)
             if totals.editionCount == 0 {
                 emptyHint("home.holdingsHint")
@@ -868,7 +869,11 @@ struct HomeCarousel: View {
         let boost = spotlightExpandedLayout
         let tScale: CGFloat = boost ? 1.4 : 1
         let innerH = max(pageHeight - 32 * contentUnit, 150)
-        let posterBox: CGSize? = boost ? CGSize(width: innerH * Self.posterAspect, height: innerH) : nil
+        let compactPosterHeight = min(Self.posterSize.height * contentUnit,
+                                      max(pageHeight - 32 * contentUnit, 0))
+        let posterBox: CGSize? = boost
+            ? CGSize(width: innerH * Self.posterAspect, height: innerH)
+            : (usesTightHoldingsSpacing ? CGSize(width: compactPosterHeight * Self.posterAspect, height: compactPosterHeight) : nil)
         Button(action: { onSelect(game) }) {
             HStack(spacing: (boost ? 28 : 16) * contentUnit) {
                 posterCover(game, box: posterBox)
@@ -887,6 +892,7 @@ struct HomeCarousel: View {
                             GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit * tScale)
                         }
                     }
+                    .padding(.trailing, usesTightHoldingsSpacing ? 36 * contentUnit : 0)
                     #else
                     Text(verbatim: game.displayName(for: language))
                         .font(.system(size: 20 * contentUnit, weight: .bold))
@@ -924,6 +930,7 @@ struct HomeCarousel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedbackButtonStyle())
+        .frame(height: usesTightHoldingsSpacing ? pageHeight : nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: boost ? .center : .leading)
         .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
         .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
@@ -1087,8 +1094,9 @@ struct HomeCarousel: View {
 
     /// 通用卡片容器：图标 + 标题头 + 内容区（内容填满剩余高度，列表页内滚）。
     private func carouselCard<Content: View>(icon: String, titleKey: String,
+                                             compactContents: Bool = false,
                                              @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10 * contentUnit) {
+        VStack(alignment: .leading, spacing: (compactContents ? 6 : 10) * contentUnit) {
             HStack(spacing: 6 * contentUnit) {
                 Image(systemName: icon)
                     .font(.system(size: 14 * contentUnit))
@@ -1098,7 +1106,8 @@ struct HomeCarousel: View {
             }
             content()
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, compactContents ? 12 : 16)
         // 宽度走弹性（内容本就撑满页面宽），**高度必须硬性定值**——§46 口径：只有定值 frame
         // 才钳制布局。用 `maxHeight: .infinity` 时，内容自然高超过页面盒的页（④⑤ 速览页：
         // 2×2 瓦片 + 六状态分布实测 ~145pt > 可用 ~119pt）会把卡片撑破页面盒，超出的部分被
@@ -1122,6 +1131,14 @@ struct HomeCarousel: View {
     /// 恰好把 §51 修掉的撑破裁圆角 bug 放回来）。
     private var usesCompactStatTiles: Bool { pageWidth / aspectRatio < 260 }
 
+    private var usesTightHoldingsSpacing: Bool {
+        #if os(macOS)
+        false
+        #else
+        usesCompactStatTiles && dynamicTypeSize <= .large
+        #endif
+    }
+
     /// 四个统计瓦片（版式按卡片高度自适应，见 usesCompactStatTiles）。
     private func statTiles(_ items: [(value: String, label: String)], preferGrid: Bool = false) -> some View {
         Group {
@@ -1132,9 +1149,11 @@ struct HomeCarousel: View {
                     }
                 }
             } else {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
+                          spacing: preferGrid && usesTightHoldingsSpacing ? 6 : 10) {
                     ForEach(items.indices, id: \.self) { i in
-                        statTile(value: items[i].value, label: items[i].label)
+                        statTile(value: items[i].value, label: items[i].label,
+                                 compactVerticalPadding: preferGrid && usesTightHoldingsSpacing)
                     }
                 }
             }
@@ -1142,7 +1161,7 @@ struct HomeCarousel: View {
     }
 
     /// 统计小瓦片：大数值 + 次要小标签（随卡片缩放）。
-    private func statTile(value: String, label: String) -> some View {
+    private func statTile(value: String, label: String, compactVerticalPadding: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2 * contentUnit) {
             Text(verbatim: value)
                 .font(.system(size: 24 * contentUnit, weight: .bold))
@@ -1156,7 +1175,8 @@ struct HomeCarousel: View {
                 .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10 * contentUnit)
+        .padding(.horizontal, 10 * contentUnit)
+        .padding(.vertical, (compactVerticalPadding ? 6 : 10) * contentUnit)
         .background(
             RoundedRectangle(cornerRadius: 10)
                 .fill(Color.semantic(.quaternarySystemFill))
