@@ -283,6 +283,32 @@ struct GameCardView: View {
                         .padding(8)
                 }
             }
+            #if os(macOS)
+            Text(verbatim: game.displayName(for: language))
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            HStack(spacing: 4) {
+                GamePlatformIcons(platforms: game.platformList, maxCount: 3, iconSize: 12)
+                    .accessibilityHidden(true)
+                Text(verbatim: platformText)
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 15, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: game.platformList.map {
+                Presets.display($0, category: .platform, language: language)
+            }.joined(separator: ", ")))
+            .accessibilityHidden(platformText.isEmpty)
+            if showsCardDates {
+                Text(verbatim: releaseDateText ?? " ")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityHidden(releaseDateText == nil)
+                Text(verbatim: clearDateText ?? " ")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityHidden(clearDateText == nil)
+            }
+            #else
             // 名字 + 平台图标：一行放得下就并排；放不下（多平台/超宽字标）图标换到名字下方一行，名字不被挤压省略。
             // 图标行与名字中轴对齐（各平台放大系数不同，基线/底对齐会顶部参差）。
             ViewThatFits(in: .horizontal) {
@@ -318,6 +344,7 @@ struct GameCardView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
