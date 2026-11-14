@@ -9,7 +9,9 @@ struct GameLogApp: App {
     #endif
 
     /// 各场景共享同一个容器实例。
-    private let container: ModelContainer = {
+    @StateObject private var startup = StartupContainer()
+
+    fileprivate static func makeContainer() throws -> ModelContainer {
         // 外部账号同步（beta 3.1）新增 LinkedAccount / ExternalGameRecord 两个实体，
         // 并在 Game 上加了一条 .nullify 反向关系。纯增量 + 全部声明处带默认值 →
         // SwiftData 轻量迁移可覆盖，无需 VersionedSchema / MigrationStage，不删字段不重建库。
@@ -54,14 +56,15 @@ struct GameLogApp: App {
             }
             return container
         } catch {
-            fatalError("无法创建数据容器: \(error)")
+            throw error
         }
-    }()
+    }
 
     var body: some Scene {
         WindowGroup {
             // LaunchGate：开屏界面（品牌图标 + app 名 + 进度条），主界面就绪后淡出接管。
             // iOS 另有系统 UILaunchScreen 静态开屏（点图标瞬间显示，底色一致无缝衔接）。
+            StartupContainerView(startup: startup) {
             LaunchGate {
                 // AutoBackupContainer：启动时执行自动备份的启动检查（启动备份/版本快照/空库检测恢复）。
                 AutoBackupContainer {
@@ -81,8 +84,8 @@ struct GameLogApp: App {
             }
             .environment(\.appLanguageCode, languageCode)
             .environment(\.locale, Locale(identifier: languageCode))
+            }
         }
-        .modelContainer(container)
         #if os(macOS)
         // 尺寸契约与内容对齐：`RootView` 自己声明了 `minWidth: 980, minHeight: 600`，
         // 但 scene 侧此前什么也没说 —— 首启窗口按系统默认尺寸开出，比内容下限还小，
@@ -113,11 +116,12 @@ struct GameLogApp: App {
 
         #if os(macOS)
         Settings {
+            StartupContainerView(startup: startup) {
             AutoBackupContainer { SettingsView() }
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
+            }
         }
-        .modelContainer(container)
 
         Window(L10n.tr("app.menu", lang: languageCode), id: "about") {
             AboutView()
@@ -132,24 +136,58 @@ struct GameLogApp: App {
         // ⚠️ 窗口标题由这里给，页面自己也**不**设 `navigationTitle` —— 否则「隐藏上方毛玻璃」
         // 会把标题置空，独立窗口就变成无名窗口。
         Window(L10n.tr("links.title", lang: languageCode), id: "linkSettings") {
+            StartupContainerView(startup: startup) {
             AutoBackupContainer { LinkSettingsView() }
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
+            }
         }
-        .modelContainer(container)
         .defaultSize(width: 560, height: 780)
 
         // 评价编辑独立窗口（macOS 专属「写字台」）：详情页点「编辑评价」打开，
         // 保存才写回 reviewTitle/reviewBody。当前编辑目标经 ReviewEditorSession 共享。
         Window(L10n.tr("review.editor", lang: languageCode), id: "reviewEditor") {
+            StartupContainerView(startup: startup) {
             AutoBackupContainer { ReviewEditorView() }
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
+            }
         }
-        .modelContainer(container)
         // 这一整块已经在 `#if os(macOS)` 里（见上），不必再套一层 —— 此前多包的那层
         // 让「哪些 scene 是 macOS 专属」读起来比实际更绕。
         .defaultSize(width: 760, height: 520)
         #endif
+    }
+}
+
+@MainActor
+final class StartupContainer: ObservableObject {
+    @Published private(set) var result: Result<ModelContainer, Error>
+    init(factory: () throws -> ModelContainer = GameLogApp.makeContainer) {
+        result = Result { try factory() }
+    }
+    func retry() { result = Result { try GameLogApp.makeContainer() } }
+}
+
+private struct StartupContainerView<Content: View>: View {
+    @ObservedObject var startup: StartupContainer
+    @AppStorage("appLanguage") private var languageCode = AppLanguage.chinese.localeCode
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        switch startup.result {
+        case .success(let container):
+            content().modelContainer(container)
+        case .failure(let error):
+            VStack(spacing: 16) {
+                Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle)
+                Text(languageCode.hasPrefix("zh") ? "无法打开游戏资料库" : "Unable to open your library").font(.title2.bold())
+                Text(languageCode.hasPrefix("zh") ? "资料库未能打开。原有文件仍保留，请检查存储空间或重新启动后重试。" : "Your library could not be opened. Its files remain in place. Check available storage and try again.")
+                    .multilineTextAlignment(.center)
+                Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Button(languageCode.hasPrefix("zh") ? "重试" : "Try Again") { startup.retry() }
+            }
+            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
