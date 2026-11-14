@@ -195,10 +195,6 @@ struct LibraryView: View {
                     LibraryDiscoveryShelf(title: L10n.tr("home.continuePlaying", lang: language),
                         games: playing, landscape: true, onSelect: openDetail)
                 }
-                if !allFavorites.isEmpty {
-                    LibraryDiscoveryShelf(title: L10n.tr("game.favorites", lang: language),
-                        games: allFavorites, landscape: false, onSelect: openDetail)
-                }
             }
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: L10n.tr("library.all", lang: language))
@@ -247,7 +243,7 @@ struct LibraryView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 48))
                     } description: {
-                        LText("library.noResult")
+                        LText(group.games.filter(\.isLive).isEmpty ? "group.noGames" : "library.noResult")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
@@ -802,6 +798,8 @@ struct LibraryView: View {
                         .font(.system(size: 48))
                 } description: {
                     LText("library.noGames")
+                } actions: {
+                    Button(L10n.tr("library.addGame", lang: language)) { showingNewGame = true }
                 }
             } else if visibleGames.isEmpty {
                 ContentUnavailableView {

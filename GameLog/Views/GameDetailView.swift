@@ -402,7 +402,6 @@ private struct DetailStatusPicker: View {
             if !compact {
                 Text(verbatim: L10n.tr(s.labelKey, lang: language))
                     .font(.caption2.weight(status == s ? .bold : .medium))
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -1034,7 +1033,6 @@ struct GameDetailView: View {
                     editorialHeader(width: geo.size.width)
                     VStack(alignment: .leading, spacing: 24) {
                         editorialSummary
-                        completionSummary
                         if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
                             reviewSection.id("reading-review")
@@ -1392,11 +1390,13 @@ struct GameDetailView: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline) {
                 editorialScore
+                completionSummary
                 Spacer(minLength: 16)
                 editorialStatus
             }
             VStack(alignment: .leading, spacing: 12) {
                 editorialScore
+                completionSummary
                 editorialStatus
             }
         }
@@ -1990,8 +1990,7 @@ struct GameDetailView: View {
                         } label: {
                             Text(verbatim: L10n.tr(tab == .details ? "detail.details" : "detail.holdings", lang: language))
                                 .font(.subheadline.weight(detailTab == tab ? .semibold : .regular))
-                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                                .foregroundStyle(detailTab == tab ? Color.accentColor : Color.secondary)
+                                            .foregroundStyle(detailTab == tab ? Color.accentColor : Color.secondary)
                                 .frame(width: cellWidth, height: geo.size.height)
                                 .contentShape(Rectangle())
                         }
