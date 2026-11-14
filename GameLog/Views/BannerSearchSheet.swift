@@ -45,9 +45,12 @@ struct BannerSearchSheet: View {
                 }
 
             if let errorMessage {
-                Text(verbatim: errorMessage)
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                HStack {
+                    Text(verbatim: errorMessage)
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                    Button(L10n.tr("common.retry", lang: language)) { searchNow() }
+                }
             }
 
             if isLoading {

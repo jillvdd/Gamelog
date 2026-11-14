@@ -440,7 +440,7 @@ struct StatsView: View {
                 .font(.title3.bold())
 
             if platformCounts.isEmpty {
-                LText("stats.noData")
+                LText("stats.noPlatforms")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(14)
@@ -492,7 +492,7 @@ struct StatsView: View {
                 .font(.title3.bold())
 
             if topDevs.isEmpty {
-                LText("stats.noData")
+                LText("stats.noDevelopers")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(14)

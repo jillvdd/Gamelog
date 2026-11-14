@@ -334,6 +334,11 @@ struct GameEditView: View {
                     // Seven translated states exceed a standard macOS sheet width.
                     .pickerStyle(.menu)
                 }
+                if isCreating && (status == .completed || status == .longRunning) {
+                    LText("validation.completedRequirements")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 // 游戏主平台：对所有状态都设置（想玩/在玩等轻量状态没有通关记录，平台挂在游戏上）。
                 PresetOrCustomPicker(
                     title: L10n.tr("completion.platform", lang: language),
