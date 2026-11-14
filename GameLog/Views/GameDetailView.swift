@@ -383,6 +383,7 @@ private struct LocalizedNamesSubtitle: View {
 /// 滑块位置由内部独立 @State 驱动——点击立即在本视图内动画，不依赖父视图重算（保证流畅）。
 private struct DetailStatusPicker: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var status: GameStatus
     /// 紧凑模式（只图标，窄屏如 iPhone 用）；macOS 显示图标 + 小字。
     var compact: Bool = false
@@ -413,6 +414,16 @@ private struct DetailStatusPicker: View {
 
     var body: some View {
         GeometryReader { geo in
+            if dynamicTypeSize.isAccessibilitySize {
+                Picker(L10n.tr("game.status", lang: language), selection: $status) {
+                    ForEach(GameStatus.allCases) { item in
+                        Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
+                            .tag(item)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else {
             #if os(macOS)
             // Keep full names readable instead of shrinking long translations to 6 pt.
             if !compact && geo.size.width < CGFloat(GameStatus.allCases.count) * 80 {
@@ -431,8 +442,9 @@ private struct DetailStatusPicker: View {
             #else
             statusTrack(width: geo.size.width, height: geo.size.height)
             #endif
+            }
         }
-        .frame(height: compact ? 42 : 56)
+        .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? 72 : (compact ? 42 : 56))
         .background {
             RoundedRectangle(cornerRadius: 12)
                 .fill(.thinMaterial)

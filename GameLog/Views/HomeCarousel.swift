@@ -53,6 +53,7 @@ struct HomeCarousel: View {
     /// 观感像素级守恒**；只增不减（小字档不缩字），上限 1.25（横向宽度不随字体变，
     /// 封顶过高会把 `lineLimit(1)` 行推成省略号）。macOS 26 之前无系统文字大小设置，恒 1.0。
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var accessibilityScale: CGFloat = 1
     private var dynScale: CGFloat {
         #if os(macOS)
         if #unavailable(macOS 26) { return 1 }
@@ -62,7 +63,7 @@ struct HomeCarousel: View {
         if size == .xLarge { return 1.08 }
         if size == .xxLarge { return 1.15 }
         if size == .xxxLarge { return 1.2 }
-        return 1.25  // accessibility1…5 封顶（AX 顶档相对 body 是 3 倍，全放进来必破版）
+        return accessibilityScale
     }
     /// 内容缩放 = 布局因子 × 字体因子。全文件 45 处消费点仍读这个名字。
     private var contentUnit: CGFloat { layoutUnit * dynScale }
@@ -223,7 +224,7 @@ struct HomeCarousel: View {
         ScrollView(.horizontal) {
             HStack(spacing: 18) {
                 ForEach(0..<5, id: \.self) { i in
-                    pageView(at: i)
+                    carouselPage(at: i)
                         .frame(width: pageWidth, height: pageHeight)
                         .clipped()
                 }
@@ -237,7 +238,7 @@ struct HomeCarousel: View {
         // iOS：TabView 分页自身把每页钳到视口宽；高度用同一实测值，比例恒定。
         TabView(selection: $page) {
             ForEach(0..<5, id: \.self) { i in
-                pageView(at: i)
+                carouselPage(at: i)
                     .frame(height: max(pageHeight, 80))
                     .clipped()
                     .tag(i)
@@ -245,6 +246,18 @@ struct HomeCarousel: View {
         }
         .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
         #endif
+    }
+
+    @ViewBuilder
+    private func carouselPage(at index: Int) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ScrollView(.horizontal) {
+                pageView(at: index)
+                    .frame(width: pageWidth * dynScale, height: pageHeight)
+            }
+        } else {
+            pageView(at: index)
+        }
     }
 
     @ViewBuilder
