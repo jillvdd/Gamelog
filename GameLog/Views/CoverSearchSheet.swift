@@ -56,7 +56,7 @@ struct CoverSearchSheet: View {
                     Text(verbatim: errorMessage)
                         .font(.callout)
                         .foregroundStyle(.red)
-                    Button(L10n.tr("common.retry", lang: language)) { searchNow() }
+                    Button(L10n.tr("common.retry", lang: language)) { scheduleSearch(searchText) }
                 }
             }
 
