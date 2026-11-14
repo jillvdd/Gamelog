@@ -745,3 +745,5 @@
 "stats.noPlatforms" = "Add platforms to games to see their distribution.";
 "stats.noDevelopers" = "Add developers to games to see this ranking.";
 "validation.completedRequirements" = "A review title and at least one score are required for this status.";
+
+"home.shuffle" = "Pick another game";

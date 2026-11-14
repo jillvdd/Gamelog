@@ -746,3 +746,5 @@
 "stats.noPlatforms" = "为游戏填写平台后可查看分布。";
 "stats.noDevelopers" = "为游戏填写开发商后可查看排名。";
 "validation.completedRequirements" = "此状态需要填写评价标题并至少评一个维度。";
+
+"home.shuffle" = "换一款";

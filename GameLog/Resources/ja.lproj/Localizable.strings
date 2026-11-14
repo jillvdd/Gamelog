@@ -745,3 +745,5 @@
 "stats.noPlatforms" = "ゲームにプラットフォームを設定すると分布が表示されます。";
 "stats.noDevelopers" = "ゲームに開発元を設定するとランキングが表示されます。";
 "validation.completedRequirements" = "この状態にはレビューのタイトルと少なくとも一つの評価が必要です。";
+
+"home.shuffle" = "別のゲームを選ぶ";

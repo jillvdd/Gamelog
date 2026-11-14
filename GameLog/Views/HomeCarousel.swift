@@ -279,8 +279,14 @@ struct HomeCarousel: View {
                 Text(verbatim: bannerSubtitle).font(.body)
             case 1:
                 LText("home.page.spotlight").font(.title.bold())
-                if let game = spotlight { accessibilityGame(game) }
-                else { LText("stats.noData") }
+                if let game = spotlight, game.isLive {
+                    accessibilityGame(game)
+                    Button(L10n.tr("home.shuffle", lang: language)) {
+                        guard game.isLive else { return }
+                        spotlightID = Self.randomSpotlightID(games: liveGames, avoiding: game.persistentModelID)
+                    }
+                    .frame(minHeight: 44)
+                } else { LText("stats.noData") }
             case 2:
                 LText("game.favorites").font(.title.bold())
                 if favorites.isEmpty { LText("home.favoritesHint") }
@@ -310,18 +316,31 @@ struct HomeCarousel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
     private func accessibilityGame(_ game: Game) -> some View {
-        Button { onSelect(game) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: game.displayName(for: language)).font(.headline)
-                if !game.reviewTitle.isEmpty { Text(verbatim: game.reviewTitle).font(.body) }
-                if let score = game.libraryScore { Text(verbatim: GameCardView.formatScore(score)).font(.body) }
+        if game.isLive {
+            Button {
+                guard game.isLive else { return }
+                onSelect(game)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: game.displayName(for: language)).font(.headline)
+                    if !game.platformList.isEmpty {
+                        Text(verbatim: game.platformList.map {
+                            Presets.display($0, category: .platform, language: language)
+                        }.joined(separator: " · ")).font(.body)
+                    }
+                    if !game.reviewTitle.isEmpty { Text(verbatim: game.reviewTitle).font(.body) }
+                    if let score = game.libraryScore {
+                        Text(verbatim: L10n.tr("score.average", lang: language) + ": " + GameCardView.formatScore(score)).font(.body)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Self.cardShape.fill(Color.semantic(.quaternarySystemFill)))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Self.cardShape.fill(Color.semantic(.quaternarySystemFill)))
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
     private func accessibilityStat(_ label: String, _ value: String) -> some View {
