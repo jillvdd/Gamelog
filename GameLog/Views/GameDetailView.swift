@@ -413,7 +413,7 @@ private struct DetailStatusPicker: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        Group {
             if dynamicTypeSize.isAccessibilitySize {
                 Picker(L10n.tr("game.status", lang: language), selection: $status) {
                     ForEach(GameStatus.allCases) { item in
@@ -422,32 +422,33 @@ private struct DetailStatusPicker: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(12)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             } else {
-            #if os(macOS)
-            // Keep full names readable instead of shrinking long translations to 6 pt.
-            if !compact && geo.size.width < CGFloat(GameStatus.allCases.count) * 80 {
-                Picker(L10n.tr("game.status", lang: language), selection: $status) {
-                    ForEach(GameStatus.allCases) { item in
-                        Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
-                            .tag(item)
+                GeometryReader { geo in
+                    #if os(macOS)
+                    if !compact && geo.size.width < CGFloat(GameStatus.allCases.count) * 80 {
+                        Picker(L10n.tr("game.status", lang: language), selection: $status) {
+                            ForEach(GameStatus.allCases) { item in
+                                Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
+                                    .tag(item)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    } else {
+                        statusTrack(width: geo.size.width, height: geo.size.height)
                     }
+                    #else
+                    statusTrack(width: geo.size.width, height: geo.size.height)
+                    #endif
                 }
-                .pickerStyle(.menu)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            } else {
-                statusTrack(width: geo.size.width, height: geo.size.height)
-            }
-            #else
-            statusTrack(width: geo.size.width, height: geo.size.height)
-            #endif
+                .frame(height: compact ? 42 : 56)
             }
         }
-        .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? 72 : (compact ? 42 : 56))
         .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.thinMaterial)
+            RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
         }
     }
 

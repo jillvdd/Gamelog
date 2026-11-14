@@ -156,7 +156,9 @@ struct HomeCarousel: View {
     @State private var pageWidth: CGFloat = 0
     /// 卡片盒高 = 基准高 × 字体因子：盒与盒内内容同源等比，任意字体档下的适配关系互同比。
     /// （版式判据不吃这一缩放，见 `usesCompactStatTiles`。）
-    private var pageHeight: CGFloat { pageWidth / aspectRatio * dynScale }
+    private var pageHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? max(pageWidth / aspectRatio, 240) : pageWidth / aspectRatio * dynScale
+    }
 
     // MARK: - 随机对象解析（ID → Game，已删自愈）
 
@@ -251,13 +253,83 @@ struct HomeCarousel: View {
     @ViewBuilder
     private func carouselPage(at index: Int) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
-            ScrollView(.horizontal) {
-                pageView(at: index)
-                    .frame(width: pageWidth * dynScale, height: pageHeight)
+            ScrollView(.vertical) {
+                accessibilityPage(at: index)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
+            .clipShape(Self.cardShape)
         } else {
             pageView(at: index)
         }
+    }
+
+    @ViewBuilder
+    private func accessibilityPage(at index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch index {
+            case 0:
+                if let image = avatarImage {
+                    Image(appImage: image).resizable().scaledToFill()
+                        .frame(width: 64, height: 64).clipShape(Circle())
+                } else {
+                    Image(systemName: "person.crop.circle.fill").font(.largeTitle)
+                }
+                Text(verbatim: bannerTitle).font(.largeTitle.bold())
+                Text(verbatim: bannerSubtitle).font(.body)
+            case 1:
+                LText("home.page.spotlight").font(.title.bold())
+                if let game = spotlight { accessibilityGame(game) }
+                else { LText("stats.noData") }
+            case 2:
+                LText("game.favorites").font(.title.bold())
+                if favorites.isEmpty { LText("home.favoritesHint") }
+                else { ForEach(favorites) { game in accessibilityGame(game) } }
+            case 3:
+                LText("home.statsTitle").font(.title.bold())
+                accessibilityStat(L10n.tr("group.gameCount", lang: language), "\(liveGames.count)")
+                accessibilityStat(L10n.tr("stats.avgScore", lang: language), averageScore.map { String(format: "%.1f", $0) } ?? "—")
+                accessibilityStat(L10n.tr("stats.backlogCount", lang: language), "\(backlogCount)")
+                accessibilityStat(L10n.tr(GameStatus.completed.labelKey, lang: language), "\(completedCount)")
+                ForEach(GameStatus.allCases) { status in
+                    accessibilityStat(L10n.tr(status.labelKey, lang: language), "\(liveGames.filter { $0.statusValue == status }.count)")
+                }
+            default:
+                LText("home.holdingsTitle").font(.title.bold())
+                let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), language: language)
+                if totals.editionCount == 0 { LText("home.holdingsHint") }
+                else {
+                    accessibilityStat(L10n.tr("copy.overviewEditions", lang: language), "\(totals.editionCount)")
+                    accessibilityStat(L10n.tr("copy.overviewQuantity", lang: language), "\(totals.totalQuantity)")
+                    accessibilityStat(L10n.tr("copy.overviewSpent", lang: language), PriceFormat.string(totals.totalSpent, language: language) ?? "—")
+                    accessibilityStat(L10n.tr("copy.overviewEstimate", lang: language), PriceFormat.string(totals.totalEstimate, language: language) ?? "—")
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func accessibilityGame(_ game: Game) -> some View {
+        Button { onSelect(game) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: game.displayName(for: language)).font(.headline)
+                if !game.reviewTitle.isEmpty { Text(verbatim: game.reviewTitle).font(.body) }
+                if let score = game.libraryScore { Text(verbatim: GameCardView.formatScore(score)).font(.body) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Self.cardShape.fill(Color.semantic(.quaternarySystemFill)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func accessibilityStat(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: label).font(.body)
+            Text(verbatim: value).font(.title2.bold()).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
