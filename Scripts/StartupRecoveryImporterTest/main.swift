@@ -44,4 +44,16 @@ do {
 } catch { }
 guard try recovery.active()?.store == old.appendingPathComponent("GameLog.store"),
       try Data(contentsOf: original) == originalBytes else { fatalError("failed import changed previous data") }
+try recovery.publish(prepared.workspace) { _ in
+    guard case .nonEmpty = LibraryIntegrity.probe(ModelContext(prepared.container)) else { throw ImportError.emptyBackup }
+}
+let selected = try recovery.active()!
+guard selected.backupDirectory == prepared.workspace.appendingPathComponent("Backups", isDirectory: true),
+      selected.store == prepared.workspace.appendingPathComponent("GameLog.store") else { fatalError("wrong active selection") }
+let schema = Schema([Game.self, Completion.self, GameGroup.self, LinkedAccount.self, ExternalGameRecord.self])
+let reopened = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: selected.store)])
+let restored = try ModelContext(reopened).fetch(FetchDescriptor<Game>())
+guard restored.count == 1, restored[0].coverData == cover,
+      restored[0].completions.count == 1, restored[0].groups.count == 1,
+      try Data(contentsOf: original) == originalBytes else { fatalError("published store did not reopen intact") }
 print("PASS isolated startup recovery import")

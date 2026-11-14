@@ -104,7 +104,10 @@ final class AutoBackup: ObservableObject {
     // MARK: - 文件位置
 
     /// 备份目录（macOS 私有 / iOS Documents 可见）。
+    static var recoveredBackupDirectory: URL?
+
     static var backupDir: URL {
+        if let recoveredBackupDirectory { return recoveredBackupDirectory }
         #if os(macOS)
         return UserCustomization.supportDirectory
         #else
