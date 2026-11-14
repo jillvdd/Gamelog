@@ -33,6 +33,7 @@ struct HomeCarousel: View {
     }
 
     @Environment(\.appLanguageCode) private var language
+    @State private var showingCoverage = false
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 全库游戏（统计与榜单的唯一依据）。
@@ -783,9 +784,9 @@ struct HomeCarousel: View {
                     (value: "\(totals.totalQuantity)",
                      label: L10n.tr("copy.overviewQuantity", lang: language)),
                     (value: PriceFormat.string(totals.totalSpent, currency: currency) ?? "—",
-                     label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(totals.pricedCount)/\(totals.editionCount))"),
+                     label: L10n.tr("copy.overviewSpent", lang: language)),
                     (value: PriceFormat.string(totals.totalEstimate, currency: currency) ?? "—",
-                     label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(totals.estimatedCount)/\(totals.editionCount))"),
+                     label: L10n.tr("copy.overviewEstimate", lang: language)),
                 ], preferGrid: true)
             }
         }
@@ -1209,6 +1210,16 @@ struct HomeCarousel: View {
                     .foregroundStyle(Color.accentColor)
                 LText(titleKey)
                     .font(.system(size: 17 * contentUnit, weight: .semibold))
+                if titleKey == "home.holdingsTitle" {
+                    let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), currency: currency)
+                    Button { showingCoverage = true } label: { Image(systemName: "info.circle") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(currency.coverageText(language: language, priced: totals.pricedCount, estimated: totals.estimatedCount, total: totals.editionCount))
+                        .popover(isPresented: $showingCoverage) {
+                            Text(verbatim: currency.coverageText(language: language, priced: totals.pricedCount, estimated: totals.estimatedCount, total: totals.editionCount))
+                                .padding().frame(maxWidth: 320)
+                        }
+                }
             }
             content()
         }

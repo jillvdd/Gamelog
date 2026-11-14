@@ -91,16 +91,59 @@ enum LibraryQuery {
     /// 分组关系数组顺序也不保证，并列条目每次重算可能互换跳动（此裁决曾是修过的 bug，
     /// 全部排序消费方必须经此入口，不得自带 sort）。
     static func sorted(_ games: [Game], by option: LibrarySort, language: String, currency: CollectorCurrency? = nil) -> [Game] {
-        var result = games
-        result.sort { a, b in
-            if option.areInOrder(a, b, language: language, currency: currency) { return true }
-            if option.areInOrder(b, a, language: language, currency: currency) { return false }
-            let an = a.displayName(for: language), bn = b.displayName(for: language)
-            if an.caseInsensitiveCompare(bn) == .orderedAscending { return true }
-            if bn.caseInsensitiveCompare(an) == .orderedAscending { return false }
-            return a.createdAt < b.createdAt
+        // Recent-edit keys are normally unique; computing every display name is slower.
+        if option == .recentEdit {
+            return games.sorted { a, b in
+                if a.lastEditedAt != b.lastEditedAt { return a.lastEditedAt > b.lastEditedAt }
+                let an = a.displayName(for: language), bn = b.displayName(for: language)
+                if an.caseInsensitiveCompare(bn) == .orderedAscending { return true }
+                if bn.caseInsensitiveCompare(an) == .orderedAscending { return false }
+                return a.createdAt < b.createdAt
+            }
         }
-        return result
+        // Derive SwiftData-backed values once per game instead of on every comparison.
+        struct SortKey {
+            let game: Game
+            let name: String
+            let created: Date
+            let number: Double
+            let date: Date
+        }
+        let keys = games.map { game -> SortKey in
+            let number: Double
+            let date: Date
+            switch option {
+            case .scoreAscending: number = game.rawLibraryScore(platform: nil) ?? .greatestFiniteMagnitude
+            case .scoreDescending: number = game.rawLibraryScore(platform: nil) ?? -1
+            case .valueDescending: number = game.totalEstimate(for: currency?.legacyLanguage ?? language) ?? -1
+            default: number = 0
+            }
+            switch option {
+            case .releaseDate: date = game.releaseDate ?? .distantPast
+            case .completionDate: date = game.latestCompletionDate ?? .distantPast
+            case .recentEdit: date = game.lastEditedAt
+            default: date = .distantPast
+            }
+            return SortKey(game: game, name: game.displayName(for: language), created: game.createdAt, number: number, date: date)
+        }
+        return keys.sorted { a, b in
+            switch option {
+            case .name:
+                let cmp = a.name.localizedCaseInsensitiveCompare(b.name)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+            case .scoreAscending:
+                if a.number < b.number { return true }
+                if b.number < a.number { return false }
+            case .scoreDescending, .valueDescending:
+                if a.number > b.number { return true }
+                if b.number > a.number { return false }
+            case .releaseDate, .completionDate, .recentEdit:
+                if a.date != b.date { return a.date > b.date }
+            }
+            let cmp = a.name.caseInsensitiveCompare(b.name)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return a.created < b.created
+        }.map(\.game)
     }
 }
 

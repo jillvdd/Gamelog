@@ -605,20 +605,24 @@ struct StatsView: View {
     @ViewBuilder
     private func collectorTilesGrid(width: CGFloat) -> some View {
         let isWide = width >= 620
+        VStack(alignment: .leading, spacing: 8) {
         if isWide {
             HStack(spacing: 16) {
                 collectorTile(value: "\(totalCopyCount)", label: L10n.tr("copy.overviewEditions", lang: language))
                 collectorTile(value: "\(totalCopyQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
-                collectorTile(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(collectorTotals.pricedCount)/\(totalCopyCount))")
-                collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(collectorTotals.estimatedCount)/\(totalCopyCount))")
+                collectorTile(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
+                collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
             }
         } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 collectorTile(value: "\(totalCopyCount)", label: L10n.tr("copy.overviewEditions", lang: language))
                 collectorTile(value: "\(totalCopyQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
-                collectorTile(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(collectorTotals.pricedCount)/\(totalCopyCount))")
-                collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(collectorTotals.estimatedCount)/\(totalCopyCount))")
+                collectorTile(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
+                collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
             }
+        }
+        Text(verbatim: currency.coverageText(language: language, priced: collectorTotals.pricedCount, estimated: collectorTotals.estimatedCount, total: totalCopyCount))
+            .font(.caption).foregroundStyle(.secondary)
         }
     }
 

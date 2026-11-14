@@ -311,6 +311,7 @@ struct GameEditView: View {
     private var steamGridDBKey: String { artworkCredentials.value }
     @AppStorage(UserCustomization.autoMatchCoverKey) private var autoMatchCover = false
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
+    @State private var holdingCurrency = CollectorCurrency.initialize(language: UserDefaults.standard.string(forKey: "appLanguage") ?? "zh-Hans")
 
     @State private var didFinishLoading = false
     /// 加载时的游戏名：自动匹配只在名字被用户改动后才触发（避免编辑打开时误匹配）。
@@ -532,7 +533,7 @@ struct GameEditView: View {
                             collapsible: true,
                             value: $holdingPlatform
                         )
-                        LabeledContent(L10n.tr("copy.price", lang: language)) {
+                        LabeledContent("\(L10n.tr("copy.price", lang: language)) (\(holdingCurrency.rawValue))") {
                             BorderedTextField(text: $holdingPriceText, placeholder: "0")
                                 .id("validation.price")
                                 #if os(macOS)
@@ -541,7 +542,7 @@ struct GameEditView: View {
                                 .frame(maxWidth: .infinity)
                                 #endif
                         }
-                        LabeledContent(L10n.tr("copy.estValue", lang: language)) {
+                        LabeledContent("\(L10n.tr("copy.estValue", lang: language)) (\(holdingCurrency.rawValue))") {
                             BorderedTextField(text: $holdingEstText, placeholder: "0")
                                 .id("validation.estimate")
                                 #if os(macOS)
@@ -948,12 +949,12 @@ struct GameEditView: View {
                         condition: holdingCondition,
                         acquisition: holdingAcquisition,
                         platform: holdingPlatform.trimmingCharacters(in: .whitespaces),
-                        priceZh: language == "zh-Hans" ? NumericInput.parse(trimmedPrice) : nil,
-                        priceJa: language == "ja" ? NumericInput.parse(trimmedPrice) : nil,
-                        priceEn: language == "en" ? NumericInput.parse(trimmedPrice) : nil,
-                        estValueZh: language == "zh-Hans" ? NumericInput.parse(trimmedEst) : nil,
-                        estValueJa: language == "ja" ? NumericInput.parse(trimmedEst) : nil,
-                        estValueEn: language == "en" ? NumericInput.parse(trimmedEst) : nil,
+                        priceZh: holdingCurrency == .cny ? NumericInput.parse(trimmedPrice) : nil,
+                        priceJa: holdingCurrency == .jpy ? NumericInput.parse(trimmedPrice) : nil,
+                        priceEn: holdingCurrency == .usd ? NumericInput.parse(trimmedPrice) : nil,
+                        estValueZh: holdingCurrency == .cny ? NumericInput.parse(trimmedEst) : nil,
+                        estValueJa: holdingCurrency == .jpy ? NumericInput.parse(trimmedEst) : nil,
+                        estValueEn: holdingCurrency == .usd ? NumericInput.parse(trimmedEst) : nil,
                         purchaseDate: holdingHasDate ? holdingDate : nil,
                         notes: holdingNotes.trimmingCharacters(in: .whitespaces)
                     )

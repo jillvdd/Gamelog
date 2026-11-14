@@ -263,11 +263,15 @@ struct HoldingsView: View {
     /// 顶部总览条：版本数 / 总数量 / 总花费 / 总估值四格。
     private var overviewBar: some View {
         // 四项统计用 spacing 区隔，不画分割条。
+        VStack(alignment: .leading, spacing: 8) {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
             overviewCell(value: "\(editionCount)", label: L10n.tr("copy.overviewEditions", lang: language))
             overviewCell(value: "\(totalQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
-            overviewCell(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(collectorTotals.pricedCount)/\(editionCount))")
-            overviewCell(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(collectorTotals.estimatedCount)/\(editionCount))")
+            overviewCell(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
+            overviewCell(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
+        }
+        Text(verbatim: currency.coverageText(language: language, priced: collectorTotals.pricedCount, estimated: collectorTotals.estimatedCount, total: editionCount))
+            .font(.caption).foregroundStyle(.secondary)
         }
         .padding(14)
         .appCardSurface()

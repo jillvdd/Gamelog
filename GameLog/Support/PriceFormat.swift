@@ -25,7 +25,7 @@ enum PriceFormat {
     }
 
     static func string(_ value: Double?, currency: CollectorCurrency) -> String? {
-        string(value, language: currency.legacyLanguage)
+        string(value, language: currency.legacyLanguage).map { "\(currency.rawValue) \($0)" }
     }
 
     /// 格式化金额（nil 时返回 nil，调用方显示「—」）。

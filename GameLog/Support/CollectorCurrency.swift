@@ -22,6 +22,14 @@ enum CollectorCurrency: String, CaseIterable, Identifiable {
         }
     }
 
+    func coverageText(language: String, priced: Int, estimated: Int, total: Int) -> String {
+        switch language {
+        case "zh-Hans": "\(rawValue) · 花费已填 \(priced)/\(total) 项 · 估值已填 \(estimated)/\(total) 项；未填写金额不计入"
+        case "ja": "\(rawValue) · 支出入力 \(priced)/\(total) 件 · 評価額入力 \(estimated)/\(total) 件。未入力額は含みません"
+        default: "\(rawValue) · Cost entered \(priced)/\(total) · Value entered \(estimated)/\(total). Missing amounts are excluded."
+        }
+    }
+
     /// Called at startup, before changing language. Existing choices are never overwritten.
     @discardableResult
     static func initialize(language: String, defaults: UserDefaults = .standard) -> Self {

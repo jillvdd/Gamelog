@@ -35,6 +35,15 @@ for size in [1000, 10000] {
         (0..<10).reduce(0) { $0 + LibraryQuery.filter(games: games, search: String(format: "Game %02d", $1)).count }
     }
     for option in LibrarySort.allCases {
+        let baseline = games.sorted { a, b in
+            if option.areInOrder(a, b, language: "en") { return true }
+            if option.areInOrder(b, a, language: "en") { return false }
+            let an = a.displayName(for: "en"), bn = b.displayName(for: "en")
+            if an.caseInsensitiveCompare(bn) == .orderedAscending { return true }
+            if bn.caseInsensitiveCompare(an) == .orderedAscending { return false }
+            return a.createdAt < b.createdAt
+        }
+        precondition(baseline.map(\.persistentModelID) == LibraryQuery.sorted(games, by: option, language: "en").map(\.persistentModelID), "Sort mismatch: \(option)")
         measure("\(size) \(option.rawValue)") { LibraryQuery.sorted(games, by: option, language: "en").count }
     }
     for game in games { context.delete(game) }
