@@ -12,10 +12,10 @@ import Foundation
 ///    直接跳过。自动流程覆盖用户的选择是不可接受的 —— 而封面是库首页最显眼的字段。
 /// 2. **失败静默**。下载失败（离线 / CDN 挂了 / 图被删）绝不让整次导入失败，甚至不该让
 ///    那一条记录算失败。封面是**装饰**，来源记录才是数据。
-/// 3. **只认 https 且必须真的像图片**。URL 来自服务端响应，不是我们写死的常量。
+/// 3. **只认 https 且必须可解码为图片**。URL 来自服务端响应，不是我们写死的常量。
 ///    `URL(string:)` 会把 `file:///…` 也解析成合法 URL，`URLSession` 会老老实实去读本地文件；
 ///    而一个 404 HTML 页或 JSON 错误体会被原样存成"封面"。所以两道闸：scheme 必须是 https，
-///    字节头必须是已知图片格式。这两道闸都不贵。
+///    下载限大小并验证实际图片尺寸和解码，防止错误体与超大图片落库。
 struct ArtworkFetcher {
     private let http: ExternalHTTPClient
 
@@ -49,11 +49,8 @@ struct ArtworkFetcher {
         return url
     }
 
-    /// 字节头是不是已知图片格式。
-    ///
-    /// 用魔数而不是解码：解码要引入平台图像框架（`AppImage` 在 macOS/iOS 各是一套），
-    /// 而这里只需要回答「这是不是一张图」。认不出来就返回 false ——
-    /// 后果只是没有封面（UI 本来就支持无封面），而不是把一段 HTML 存成封面。
+    /// Legacy format sniff used by callers and regression checks; this alone does not validate an image.
+    /// Downloads use BoundedImageDownload for complete decode and resource limits.
     static func looksLikeImage(_ data: Data) -> Bool {
         let bytes = [UInt8](data.prefix(12))
         guard bytes.count >= 4 else { return false }
