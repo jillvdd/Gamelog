@@ -48,6 +48,8 @@ private struct ShareButtonRectKey: PreferenceKey {
 struct SharePanelView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     #if !os(macOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -166,7 +168,7 @@ struct SharePanelView: View {
         .sorted { $0.score > $1.score }
         .prefix(3)
         let achievements = LibraryStats.unifiedAchievements(pool)
-        let collector = LibraryStats.collectorTotals(pool.flatMap(\.copies), language: renderLanguage)
+        let collector = LibraryStats.collectorTotals(pool.flatMap(\.copies), currency: currency)
         return ShareStatsContent(
             title: defaultOverviewTitle(),
             totalGames: pool.count,
@@ -178,7 +180,10 @@ struct SharePanelView: View {
             platinumCount: achievements.platinumCount,
             xboxGamerscore: achievements.xboxGamerscore,
             spentTotal: collector.totalSpent,
-            estimateTotal: collector.totalEstimate
+            estimateTotal: collector.totalEstimate,
+            pricedCount: collector.pricedCount,
+            estimatedCount: collector.estimatedCount,
+            copyCount: collector.editionCount
         )
     }
 

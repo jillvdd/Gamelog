@@ -98,6 +98,9 @@ struct ShareStatsContent {
     var xboxGamerscore: Int = 0
     var spentTotal: Double?
     var estimateTotal: Double?
+    var pricedCount: Int? = nil
+    var estimatedCount: Int? = nil
+    var copyCount: Int? = nil
 }
 
 enum ShareCardContent {
@@ -1130,6 +1133,8 @@ private struct OverviewCard: View {
     let size: ShareSize
     let theme: ShareTheme
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: UserDefaults.standard.string(forKey: "appLanguage") ?? "zh-Hans") }
     @AppStorage(UserCustomization.avatarFileKey) private var avatarFile = ""
     @AppStorage(UserCustomization.usernameKey) private var username = ""
     @AppStorage(UserCustomization.shareWatermarkStyleKey) private var watermarkStyleRaw = ShareWatermarkStyle.full.rawValue
@@ -1164,14 +1169,14 @@ private struct OverviewCard: View {
     /// 收藏价值段文本（花费/估值，有其一即显示）。
     private var collectionValueText: String? {
         let copies = games.flatMap(\.copies)
-        let spent = copies.compactMap { $0.price(for: language) }
-        let estimate = copies.compactMap { $0.estValue(for: language) }
-        let s = spent.isEmpty ? nil : PriceFormat.string(spent.reduce(0, +), language: language)
-        let e = estimate.isEmpty ? nil : PriceFormat.string(estimate.reduce(0, +), language: language)
+        let spent = copies.compactMap { $0.price(for: currency) }
+        let estimate = copies.compactMap { $0.estValue(for: currency) }
+        let s = spent.isEmpty ? nil : PriceFormat.string(spent.reduce(0, +), currency: currency)
+        let e = estimate.isEmpty ? nil : PriceFormat.string(estimate.reduce(0, +), currency: currency)
         switch (s, e) {
-        case let (s?, e?): return "\(s) / \(e)"
-        case let (s?, nil): return s
-        case let (nil, e?): return e
+        case let (s?, e?): return "\(currency.rawValue) \(s) (\(spent.count)/\(copies.count)) / \(e) (\(estimate.count)/\(copies.count))"
+        case let (s?, nil): return "\(currency.rawValue) \(s) (\(spent.count)/\(copies.count))"
+        case let (nil, e?): return "\(currency.rawValue) \(e) (\(estimate.count)/\(copies.count))"
         default: return nil
         }
     }
@@ -1319,6 +1324,8 @@ private struct GroupShareCard: View {
     let size: ShareSize
     let theme: ShareTheme
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: UserDefaults.standard.string(forKey: "appLanguage") ?? "zh-Hans") }
 
     private var isPhone: Bool { size == .phone }
 
@@ -1363,11 +1370,11 @@ private struct GroupShareCard: View {
 
     /// 收藏价值（与统计页同口径：组内全部持有档案的价格/估值求和）。
     private var totalSpent: Double? {
-        let vals = games.flatMap(\.copies).compactMap { $0.price(for: language) }
+        let vals = games.flatMap(\.copies).compactMap { $0.price(for: currency) }
         return vals.isEmpty ? nil : vals.reduce(0, +)
     }
     private var totalEstimate: Double? {
-        let vals = games.flatMap(\.copies).compactMap { $0.estValue(for: language) }
+        let vals = games.flatMap(\.copies).compactMap { $0.estValue(for: currency) }
         return vals.isEmpty ? nil : vals.reduce(0, +)
     }
 
@@ -1441,9 +1448,12 @@ private struct GroupShareCard: View {
             ShareTopGameTile(game: topGame?.game, score: topGame?.score,
                              theme: theme, isPhone: isPhone)
         case .collectionValue:
-            ShareCollectionValueTile(spent: PriceFormat.string(totalSpent, language: language),
-                                    estimate: PriceFormat.string(totalEstimate, language: language),
-                                    theme: theme, isPhone: isPhone)
+            ShareCollectionValueTile(spent: PriceFormat.string(totalSpent, currency: currency),
+                                    estimate: PriceFormat.string(totalEstimate, currency: currency),
+                                    theme: theme, isPhone: isPhone,
+                                    pricedCount: games.flatMap(\.copies).filter { $0.price(for: currency) != nil }.count,
+                                    estimatedCount: games.flatMap(\.copies).filter { $0.estValue(for: currency) != nil }.count,
+                                    copyCount: games.flatMap(\.copies).count)
         }
     }
 
@@ -1828,12 +1838,17 @@ private struct ShareCollectionValueTile: View {
     let estimate: String?
     let theme: ShareTheme
     let isPhone: Bool
+    var pricedCount: Int? = nil
+    var estimatedCount: Int? = nil
+    var copyCount: Int? = nil
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: UserDefaults.standard.string(forKey: "appLanguage") ?? "zh-Hans") }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 36) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: L10n.tr("copy.overviewSpent", lang: language))
+                Text(verbatim: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue))" + (pricedCount.flatMap { n in copyCount.map { " \(n)/\($0)" } } ?? ""))
                     .font(.system(size: isPhone ? 25 : 21, weight: .medium))
                     .foregroundStyle(theme.secondary)
                 Text(verbatim: spent ?? "—")
@@ -1842,7 +1857,7 @@ private struct ShareCollectionValueTile: View {
                     .foregroundStyle(theme.text)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: L10n.tr("copy.overviewEstimate", lang: language))
+                Text(verbatim: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue))" + (estimatedCount.flatMap { n in copyCount.map { " \(n)/\($0)" } } ?? ""))
                     .font(.system(size: isPhone ? 25 : 21, weight: .medium))
                     .foregroundStyle(theme.secondary)
                 Text(verbatim: estimate ?? "—")
@@ -1897,6 +1912,8 @@ private struct StatsShareCard: View {
     let size: ShareSize
     let theme: ShareTheme
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: UserDefaults.standard.string(forKey: "appLanguage") ?? "zh-Hans") }
 
     private var k: CGFloat { ShareCardLayout.statsScale(size: size) }
     private var maxStatusCount: Int { stats.statusRows.map(\.count).max() ?? 1 }
@@ -1987,9 +2004,10 @@ private struct StatsShareCard: View {
 
             if stats.spentTotal != nil || stats.estimateTotal != nil {
                 ShareCollectionValueTile(
-                    spent: PriceFormat.string(stats.spentTotal, language: language),
-                    estimate: PriceFormat.string(stats.estimateTotal, language: language),
-                    theme: theme, isPhone: true
+                    spent: PriceFormat.string(stats.spentTotal, currency: currency),
+                    estimate: PriceFormat.string(stats.estimateTotal, currency: currency),
+                    theme: theme, isPhone: true,
+                    pricedCount: stats.pricedCount, estimatedCount: stats.estimatedCount, copyCount: stats.copyCount
                 )
                 .padding(.top, 12)
 

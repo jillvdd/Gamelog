@@ -33,6 +33,8 @@ struct HomeCarousel: View {
     }
 
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 全库游戏（统计与榜单的唯一依据）。
     let games: [Game]
     /// 点击游戏行（最爱 / 趣味榜）→ 父视图推详情。
@@ -302,13 +304,13 @@ struct HomeCarousel: View {
                 }
             default:
                 LText("home.holdingsTitle").font(.title.bold())
-                let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), language: language)
+                let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), currency: currency)
                 if totals.editionCount == 0 { LText("home.holdingsHint") }
                 else {
                     accessibilityStat(L10n.tr("copy.overviewEditions", lang: language), "\(totals.editionCount)")
                     accessibilityStat(L10n.tr("copy.overviewQuantity", lang: language), "\(totals.totalQuantity)")
-                    accessibilityStat(L10n.tr("copy.overviewSpent", lang: language), PriceFormat.string(totals.totalSpent, language: language) ?? "—")
-                    accessibilityStat(L10n.tr("copy.overviewEstimate", lang: language), PriceFormat.string(totals.totalEstimate, language: language) ?? "—")
+                    accessibilityStat("\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(totals.pricedCount)/\(totals.editionCount))", PriceFormat.string(totals.totalSpent, currency: currency) ?? "—")
+                    accessibilityStat("\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(totals.estimatedCount)/\(totals.editionCount))", PriceFormat.string(totals.totalEstimate, currency: currency) ?? "—")
                 }
             }
         }
@@ -771,7 +773,7 @@ struct HomeCarousel: View {
     private var holdingsPage: some View {
         carouselCard(icon: "shippingbox.fill", titleKey: "home.holdingsTitle",
                      compactContents: usesTightHoldingsSpacing) {
-            let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), language: language)
+            let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), currency: currency)
             if totals.editionCount == 0 {
                 emptyHint("home.holdingsHint")
             } else {
@@ -780,10 +782,10 @@ struct HomeCarousel: View {
                      label: L10n.tr("copy.overviewEditions", lang: language)),
                     (value: "\(totals.totalQuantity)",
                      label: L10n.tr("copy.overviewQuantity", lang: language)),
-                    (value: PriceFormat.string(totals.totalSpent, language: language) ?? "—",
-                     label: L10n.tr("copy.overviewSpent", lang: language)),
-                    (value: PriceFormat.string(totals.totalEstimate, language: language) ?? "—",
-                     label: L10n.tr("copy.overviewEstimate", lang: language)),
+                    (value: PriceFormat.string(totals.totalSpent, currency: currency) ?? "—",
+                     label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(totals.pricedCount)/\(totals.editionCount))"),
+                    (value: PriceFormat.string(totals.totalEstimate, currency: currency) ?? "—",
+                     label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(totals.estimatedCount)/\(totals.editionCount))"),
                 ], preferGrid: true)
             }
         }

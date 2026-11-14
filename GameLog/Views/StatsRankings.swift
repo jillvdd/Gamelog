@@ -238,14 +238,14 @@ struct ValueRankingEntry: Identifiable {
 enum ValueRankings {
 
     /// 按游戏价值：每个游戏的总估值排序（无持有/无估值排末）。
-    static func byGame(games: [Game], language: String) -> [ValueRankingEntry] {
+    static func byGame(games: [Game], language: String, currency: CollectorCurrency? = nil) -> [ValueRankingEntry] {
         games.map { game in
-            let v = game.totalEstimate(for: language)
+            let v = game.totalEstimate(for: currency?.legacyLanguage ?? language)
             return ValueRankingEntry(
                 id: "game:\(game.persistentModelID.hashValue)",
                 label: game.displayName(for: language),
                 value: v,
-                valueText: PriceFormat.string(v, language: language) ?? "—",
+                valueText: PriceFormat.string(v, language: currency?.legacyLanguage ?? language) ?? "—",
                 game: game
             )
         }
@@ -253,10 +253,10 @@ enum ValueRankings {
     }
 
     /// 按机器（平台）价值：平台下所有游戏的总估值求和排序。
-    static func byPlatform(games: [Game], language: String) -> [ValueRankingEntry] {
+    static func byPlatform(games: [Game], language: String, currency: CollectorCurrency? = nil) -> [ValueRankingEntry] {
         var byPlatform: [String: Double] = [:]
         for game in games {
-            guard let v = game.totalEstimate(for: language) else { continue }
+            guard let v = game.totalEstimate(for: currency?.legacyLanguage ?? language) else { continue }
             for p in game.platformList {
                 byPlatform[p, default: 0] += v
             }
@@ -266,7 +266,7 @@ enum ValueRankings {
                 id: "platform:\(platform)",
                 label: Presets.display(platform, category: .platform, language: language),
                 value: total,
-                valueText: PriceFormat.string(total, language: language) ?? "—",
+                valueText: PriceFormat.string(total, language: currency?.legacyLanguage ?? language) ?? "—",
                 game: nil
             )
         }
@@ -275,15 +275,15 @@ enum ValueRankings {
 
     /// 按分组价值：分组下所有游戏的总估值求和排序。
     /// 全组都无估值（含空分组）→ value = nil 显示「—」，与按游戏/按机器口径一致（此前空组显示 ¥0）。
-    static func byGroup(groups: [GameGroup], language: String) -> [ValueRankingEntry] {
+    static func byGroup(groups: [GameGroup], language: String, currency: CollectorCurrency? = nil) -> [ValueRankingEntry] {
         groups.map { group in
-            let vals = group.games.compactMap { $0.totalEstimate(for: language) }
+            let vals = group.games.compactMap { $0.totalEstimate(for: currency?.legacyLanguage ?? language) }
             let total: Double? = vals.isEmpty ? nil : vals.reduce(0, +)
             return ValueRankingEntry(
                 id: "group:\(group.persistentModelID.hashValue)",
                 label: group.name,
                 value: total,
-                valueText: PriceFormat.string(total, language: language) ?? "—",
+                valueText: PriceFormat.string(total, language: currency?.legacyLanguage ?? language) ?? "—",
                 game: nil
             )
         }
@@ -443,6 +443,8 @@ struct SegmentSlider: View {
 struct OverallRankingView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
     @Query(sort: \Game.createdAt) private var games: [Game]
     @State private var selectedPlatform: String?
@@ -510,9 +512,9 @@ struct OverallRankingView: View {
 
     private var valueEntries: [ValueRankingEntry] {
         switch valuePage {
-        case 0: return ValueRankings.byGame(games: liveGames, language: language)
-        case 1: return ValueRankings.byPlatform(games: liveGames, language: language)
-        default: return ValueRankings.byGroup(groups: liveGroups, language: language)
+        case 0: return ValueRankings.byGame(games: liveGames, language: language, currency: currency)
+        case 1: return ValueRankings.byPlatform(games: liveGames, language: language, currency: currency)
+        default: return ValueRankings.byGroup(groups: liveGroups, language: language, currency: currency)
         }
     }
 

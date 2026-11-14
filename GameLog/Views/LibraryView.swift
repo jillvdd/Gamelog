@@ -24,6 +24,8 @@ struct LibraryView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 整库替换锁定期（根容器经 environment 下传）：true 时只渲染静态占位，
     /// 不持有/不渲染任何 Game/Group——杜绝替换中的 detached 访问崩溃（2026-09-08）。
     @Environment(\.libraryReplacing) private var libraryReplacing
@@ -130,7 +132,7 @@ struct LibraryView: View {
             result = result.filter { $0.platformList.contains(groupPlatformFilter) }
         }
         #endif
-        return LibraryQuery.sorted(result, by: sortOption, language: language)
+        return LibraryQuery.sorted(result, by: sortOption, language: language, currency: currency)
     }
 
     /// 虚拟分组「我的最爱」的全体成员（统计区块依据——不受搜索/排序影响）。

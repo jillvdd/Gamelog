@@ -7,6 +7,8 @@ import Charts
 struct StatsView: View {
     @Query private var games: [Game]
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var metricTitleHeight = 36
     @ScaledMetric(relativeTo: .title) private var metricValueSize = 28
@@ -61,7 +63,7 @@ struct StatsView: View {
     // MARK: - 收藏家派生
 
     private var collectorTotals: LibraryStats.CollectorTotals {
-        LibraryStats.collectorTotals(liveGames.flatMap(\.copies), language: language)
+        LibraryStats.collectorTotals(liveGames.flatMap(\.copies), currency: currency)
     }
     private var totalCopyCount: Int { collectorTotals.editionCount }
     private var totalCopyQuantity: Int { collectorTotals.totalQuantity }
@@ -69,7 +71,7 @@ struct StatsView: View {
     private var totalEstimate: Double? { collectorTotals.totalEstimate }
 
     private var topCopies: [(copy: PhysicalCopy, value: Double)] {
-        LibraryStats.topValuedCopies(liveGames.flatMap(\.copies), language: language, limit: 3)
+        LibraryStats.topValuedCopies(liveGames.flatMap(\.copies), currency: currency, limit: 3)
     }
 
     // MARK: - Body
@@ -585,7 +587,7 @@ struct StatsView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
 
-                                Text(verbatim: PriceFormat.string(item.value, language: language) ?? "—")
+                                Text(verbatim: PriceFormat.string(item.value, currency: currency) ?? "—")
                                     .font(.callout.bold().monospacedDigit())
                                     .foregroundStyle(BrandPalette.accent)
                             }
@@ -607,15 +609,15 @@ struct StatsView: View {
             HStack(spacing: 16) {
                 collectorTile(value: "\(totalCopyCount)", label: L10n.tr("copy.overviewEditions", lang: language))
                 collectorTile(value: "\(totalCopyQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
-                collectorTile(value: PriceFormat.string(totalSpent, language: language) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
-                collectorTile(value: PriceFormat.string(totalEstimate, language: language) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
+                collectorTile(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(collectorTotals.pricedCount)/\(totalCopyCount))")
+                collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(collectorTotals.estimatedCount)/\(totalCopyCount))")
             }
         } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 collectorTile(value: "\(totalCopyCount)", label: L10n.tr("copy.overviewEditions", lang: language))
                 collectorTile(value: "\(totalCopyQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
-                collectorTile(value: PriceFormat.string(totalSpent, language: language) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
-                collectorTile(value: PriceFormat.string(totalEstimate, language: language) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
+                collectorTile(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(collectorTotals.pricedCount)/\(totalCopyCount))")
+                collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(collectorTotals.estimatedCount)/\(totalCopyCount))")
             }
         }
     }

@@ -51,6 +51,8 @@ final class QuickLookCoordinator: NSObject, QLPreviewPanelDataSource, QLPreviewP
 struct HoldingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let game: Game
 
@@ -88,7 +90,7 @@ struct HoldingsView: View {
 
     /// 四格汇总：唯一归属 LibraryStats（全库/按游戏同一份口径）。
     private var collectorTotals: LibraryStats.CollectorTotals {
-        LibraryStats.collectorTotals(sortedCopies, language: language)
+        LibraryStats.collectorTotals(sortedCopies, currency: currency)
     }
     private var editionCount: Int { collectorTotals.editionCount }
     private var totalQuantity: Int { collectorTotals.totalQuantity }
@@ -264,8 +266,8 @@ struct HoldingsView: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
             overviewCell(value: "\(editionCount)", label: L10n.tr("copy.overviewEditions", lang: language))
             overviewCell(value: "\(totalQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
-            overviewCell(value: PriceFormat.string(totalSpent, language: language) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
-            overviewCell(value: PriceFormat.string(totalEstimate, language: language) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
+            overviewCell(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue), \(collectorTotals.pricedCount)/\(editionCount))")
+            overviewCell(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue), \(collectorTotals.estimatedCount)/\(editionCount))")
         }
         .padding(14)
         .appCardSurface()
@@ -316,6 +318,8 @@ struct HoldingsView: View {
 private struct CopyGridCellView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     @AppStorage(UserCustomization.keepOriginalImagesKey) private var keepOriginal = false
     let copy: PhysicalCopy
     var onEdit: () -> Void = {}
@@ -388,8 +392,8 @@ private struct CopyGridCellView: View {
             .padding(.leading, -2)
 
             // 价格。
-            if let price = copy.price(for: language) {
-                Text(verbatim: PriceFormat.string(price, language: language) ?? "")
+            if let price = copy.price(for: currency) {
+                Text(verbatim: PriceFormat.string(price, currency: currency) ?? "")
                     .font(.system(size: 13, weight: .medium))
                     .monospacedDigit()
             }
@@ -523,6 +527,8 @@ private struct CopyGridCellView: View {
 private struct CopyCardView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     @AppStorage(UserCustomization.keepOriginalImagesKey) private var keepOriginal = false
     let copy: PhysicalCopy
     var onEdit: () -> Void = {}
@@ -648,15 +654,15 @@ private struct CopyCardView: View {
                             value: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
             }
             // 价格 / 估值 横向左右并列（仅当至少一项存在时显示该行）。
-            if copy.price(for: language) != nil || copy.estValue(for: language) != nil {
+            if copy.price(for: currency) != nil || copy.estValue(for: currency) != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 24) {
-                    if let price = copy.price(for: language) {
+                    if let price = copy.price(for: currency) {
                         archiveRow(label: L10n.tr("copy.price", lang: language),
-                                    value: PriceFormat.string(price, language: language) ?? "")
+                                    value: PriceFormat.string(price, currency: currency) ?? "")
                     }
-                    if let est = copy.estValue(for: language) {
+                    if let est = copy.estValue(for: currency) {
                         archiveRow(label: L10n.tr("copy.estValue", lang: language),
-                                    value: PriceFormat.string(est, language: language) ?? "")
+                                    value: PriceFormat.string(est, currency: currency) ?? "")
                     }
                     Spacer()
                 }
@@ -814,6 +820,7 @@ struct CopyEditSheet: View {
     let game: Game
     /// nil = 新建，非 nil = 编辑。
     let copy: PhysicalCopy?
+    private let currency: CollectorCurrency
 
     @State private var version: String
     @State private var count = 1
@@ -832,6 +839,8 @@ struct CopyEditSheet: View {
         self.game = game
         self.copy = copy
         let lang = UserDefaults.standard.string(forKey: "appLanguage") ?? AppLanguage.chinese.localeCode
+        let currency = CollectorCurrency.initialize(language: lang)
+        self.currency = currency
         _version = State(initialValue: copy?.version ?? L10n.tr("copy.versionAuto", [game.copies.count + 1], lang: lang))
         _count = State(initialValue: copy?.count ?? 1)
         _media = State(initialValue: copy?.media ?? .physicalStandard)
@@ -840,8 +849,8 @@ struct CopyEditSheet: View {
         _acquisition = State(initialValue: copy?.acquisition ?? .officialChannelOverseas)
         _platform = State(initialValue: (copy?.platform.isEmpty ?? true) ? Presets.platforms[0] : copy!.platform)
         // 回填保留原值精度（%.0f 会把 199.5 四舍五入成 "200"，直接点保存就无声改了库里的价格）。
-        _priceText = State(initialValue: copy?.price(for: lang).map(Self.priceText) ?? "")
-        _estValueText = State(initialValue: copy?.estValue(for: lang).map(Self.priceText) ?? "")
+        _priceText = State(initialValue: copy?.price(for: currency).map(Self.priceText) ?? "")
+        _estValueText = State(initialValue: copy?.estValue(for: currency).map(Self.priceText) ?? "")
         _hasPurchaseDate = State(initialValue: copy?.purchaseDate != nil)
         _purchaseDate = State(initialValue: copy?.purchaseDate ?? Date())
         _notes = State(initialValue: copy?.notes ?? "")
@@ -943,7 +952,7 @@ struct CopyEditSheet: View {
                                   language: language)
                 }
                 Section {
-                    LabeledContent(L10n.tr("copy.price", lang: language)) {
+                    LabeledContent("\(L10n.tr("copy.price", lang: language)) (\(currency.rawValue))") {
                         BorderedTextField(text: $priceText, placeholder: "0")
                             #if os(macOS)
                             .frame(width: 140)
@@ -951,7 +960,7 @@ struct CopyEditSheet: View {
                             .frame(maxWidth: .infinity)
                             #endif
                     }
-                    LabeledContent(L10n.tr("copy.estValue", lang: language)) {
+                    LabeledContent("\(L10n.tr("copy.estValue", lang: language)) (\(currency.rawValue))") {
                         BorderedTextField(text: $estValueText, placeholder: "0")
                             #if os(macOS)
                             .frame(width: 140)
@@ -1014,8 +1023,8 @@ struct CopyEditSheet: View {
             target.condition = condition
             target.acquisition = acquisition
             target.platform = platform
-            target.setPrice(parsedPrice, for: language)
-            target.setEstValue(parsedEst, for: language)
+            target.setPrice(parsedPrice, for: currency)
+            target.setEstValue(parsedEst, for: currency)
             target.purchaseDate = hasPurchaseDate ? purchaseDate : nil
             target.notes = notes
             if copy == nil {

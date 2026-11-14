@@ -67,6 +67,7 @@ struct SettingsView: View {
     @State private var cropSession: CropSession?
     /// 是否显示「清除缓存」确认。
     @State private var showingCacheConfirm = false
+    @State private var showingBackups = false
     /// 当前缓存占用（字节），onAppear / 清除后刷新。
     @State private var cacheSizeBytes: Int64 = 0
     /// 缓存区操作反馈（清除成功）。
@@ -242,6 +243,8 @@ struct SettingsView: View {
             }
 
             Section(L10n.tr("settings.storage", lang: language)) {
+                Button(language == "zh-Hans" ? "资料与备份" : language == "ja" ? "データとバックアップ" : "Data & backups") { showingBackups = true }
+                    .appStandardButton()
                 Text(verbatim: L10n.tr("settings.cacheSize", [ByteFormat.fileSize(cacheSizeBytes)], lang: language))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -267,6 +270,7 @@ struct SettingsView: View {
             }
             #endif
         }
+        .sheet(isPresented: $showingBackups) { LinkSettingsView(backupOnly: true) }
         .formStyle(.grouped)
         #if DEBUG
         .modifier(AdaptivePreviewScroll())

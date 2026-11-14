@@ -24,6 +24,8 @@ import UniformTypeIdentifiers
 /// 版式与设置页同源（`Form` + `.formStyle(.grouped)`）：这两页在用户眼里是同胞，
 /// 用同一套版式才能在两个窗口之间来回看时不觉得换了个 app。
 struct LinkSettingsView: View {
+    var backupOnly = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
@@ -76,13 +78,22 @@ struct LinkSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                steamGridDBSection
-                accountsSection
-                if !liveAccounts.isEmpty { accountsActionsSection }
-                addAccountSection
+                if !backupOnly {
+                    steamGridDBSection
+                    accountsSection
+                    if !liveAccounts.isEmpty { accountsActionsSection }
+                    addAccountSection
+                }
                 backupSection.adaptivePreviewAnchor("backup")
             }
             .formStyle(.grouped)
+            .toolbar {
+                if backupOnly {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.tr("common.close", lang: language)) { dismiss() }
+                    }
+                }
+            }
             #if DEBUG
             .modifier(AdaptivePreviewScroll())
             #endif
@@ -111,7 +122,7 @@ struct LinkSettingsView: View {
         #endif
         // 这三个 modifier 是 key 校验的**唯一驱动**，必须跟着这一节走：
         // 留在设置页就会静默失效（那一页已经不认识这个 key 了）。
-        .onAppear { validateKey() }
+        .onAppear { if !backupOnly { validateKey() } }
         .onChange(of: steamGridDBKey) { _, _ in validateKey() }
         .onChange(of: autoBackup) { _, enabled in if enabled { AutoBackup.shared.scheduleWrite() } }
         .onDisappear { keyValidationTask?.cancel() }

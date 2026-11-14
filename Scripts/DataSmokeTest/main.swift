@@ -47,6 +47,7 @@
 //     GameLog/Support/Achievement.swift \
 //     GameLog/Support/TrophyStyle.swift \
 //     GameLog/Support/ExternalImport/GameLinker.swift \
+//     GameLog/Support/BoundedImageDownload.swift \
 //     GameLog/Support/ExternalImport/ArtworkFetcher.swift \
 //     GameLog/Support/ExternalImport/ImportCoordinator.swift \
 //     GameLog/Support/ExternalImport/GameMerger.swift \
@@ -1034,6 +1035,15 @@ do {
     let totalsJa = LibraryStats.collectorTotals([copy1, copy2], language: "ja")
     check("LibraryStats: 估值 ja 只算已填（1200）", totalsJa.totalEstimate == 1200)
     check("LibraryStats: 花费 ja 全未填 = nil", totalsJa.totalSpent == nil)
+
+    copy1.setPrice(0, for: CollectorCurrency.usd)
+    copy2.setEstValue(12.34, for: CollectorCurrency.usd)
+    let totalsUSD = LibraryStats.collectorTotals([copy1, copy2], currency: .usd)
+    check("Collector currency: zero is priced, not missing", totalsUSD.totalSpent == 0 && totalsUSD.pricedCount == 1)
+    check("Collector currency: partial estimate coverage and cents", totalsUSD.totalEstimate == 12.34 && totalsUSD.estimatedCount == 1 && totalsUSD.editionCount == 2)
+    check("Collector currency: other slots unchanged", copy1.price(for: .cny) == 199.5 && copy2.estValue(for: .jpy) == 1200)
+    let emptyUSD = LibraryStats.collectorTotals([], currency: .usd)
+    check("Collector currency: empty totals are missing", emptyUSD.totalSpent == nil && emptyUSD.totalEstimate == nil && emptyUSD.pricedCount == 0)
 
     // 瓦片。
     check("LibraryStats: backlogCount", LibraryStats.backlogCount(statGames) == 1)
@@ -2371,11 +2381,17 @@ do {
     func makeArtworkFetcher() -> ArtworkFetcher {
         ArtworkFetcher(http: ExternalHTTPClient(protocolClasses: [ExternalImportStub.self]))
     }
-    let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    let pngBytes: Data = {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 2,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 0, bitsPerPixel: 0)!
+        return rep.representation(using: .png, properties: [:])!
+    }()
 
     ExternalImportStub.install { _ in .init(status: 200, body: pngBytes) }
     check("封面: 下载成功返回字节",
-          await makeArtworkFetcher().artworkData(from: "https://img.example/a.png")?.count == 8)
+          await makeArtworkFetcher().artworkData(from: "https://img.example/a.png")?.count == pngBytes.count)
 
     ExternalImportStub.install { _ in .init(status: 404, body: Data("<!DOCTYPE html>".utf8)) }
     check("封面: 404 页面拿不到图，也不抛错",
@@ -2578,7 +2594,7 @@ do {
         intoAccount: psnAccount.localId, sourceLocale: "en", artworkFetcher: makeArtworkFetcher())
     check("导入: 封面抓到并落进封面槽",
           roundArt.artworkFetched == 1
-          && allGames().first { $0.name == "Astro's Playroom" }?.artwork(.poster)?.count == 8)
+          && allGames().first { $0.name == "Astro's Playroom" }?.artwork(.poster)?.count == pngBytes.count)
 
     ExternalImportStub.install { _ in .init(status: 500) }
     let roundArtFail = try await coordinator.importRecords(
@@ -2596,7 +2612,7 @@ do {
     check("导入: 已有封面绝不被覆盖（连请求都不发）",
           roundArtAgain.artworkFetched == 0 && roundArtAgain.artworkFailed == 0
           && ExternalImportStub.requests.isEmpty
-          && allGames().first { $0.name == "Astro's Playroom" }?.artwork(.poster)?.count == 8)
+          && allGames().first { $0.name == "Astro's Playroom" }?.artwork(.poster)?.count == pngBytes.count)
     ExternalImportStub.clear()
 
     // 落哪个槽由**图自己的宽高比**决定（用户 2026-09-16：「抓回来的官方图标放在方形封面
