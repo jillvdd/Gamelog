@@ -264,29 +264,21 @@ struct HomeCarousel: View {
     /// 分页圆点：当前页拉长高亮、其余灰点；**整块可点跳页**——macOS 在 `withAnimation` 里改
     /// `page` 会带动画滚动（`.scrollPosition` 绑定遵守动画事务），iOS TabView 选中变化自带动画。
     private var carouselDots: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 0) {
             ForEach(0..<5, id: \.self) { i in
-                Button {
-                    goToPage(i)
-                } label: {
+                Button { goToPage(i) } label: {
                     Capsule()
                         .fill(i == page ? Color.accentColor : Color.secondary.opacity(0.3))
                         .frame(width: i == page ? 18 : 6, height: 6)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // 命中区放大但不撑布局太多：视觉仍是细圆点，点击不费劲。
-                //
-                // ⚠️ 这里**够不到** HIG 的 44×44，不是没想到：圆点行紧贴在轮播卡下方、
-                // 游戏列表上方（VStack spacing 只有 8），向上扩会抢走卡片底部「点开详情」
-                // 的那次点击、向下扩会抢走列表首行；横向 25pt 的圆心间距下扩到 44 会让相邻
-                // 圆点的命中区互相重叠，**点右边那个会跳到左边那个**。真要 44pt 必须把整行
-                // 布局高度改成 44（视觉位移），属于用户拍板的「零观感变化」之外，见 ROADMAP。
-                .frame(width: 20, height: 18)
-                .contentShape(Rectangle())
-                .accessibilityLabel(L10n.tr(["home.page.banner", "home.page.spotlight", "home.page.favorites", "home.page.stats", "home.page.holdings"][i], lang: language))
-                .accessibilityAddTraits(i == page ? .isSelected : [])
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.tr("home.carousel", lang: language))
+        .accessibilityValue(L10n.tr(["home.page.banner", "home.page.spotlight", "home.page.favorites", "home.page.stats", "home.page.holdings"][page], lang: language))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: goToPage(min(page + 1, 4))
