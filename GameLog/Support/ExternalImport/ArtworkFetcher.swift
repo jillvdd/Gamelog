@@ -30,8 +30,7 @@ struct ArtworkFetcher {
     /// 取一张图。任何一步不成立都返回 nil —— **本方法从不抛错**（规则 2）。
     func artworkData(from urlString: String?) async -> Data? {
         guard let url = Self.safeImageURL(urlString) else { return nil }
-        guard let data = try? await http.get(url) else { return nil }
-        guard Self.looksLikeImage(data) else { return nil }
+        guard let data = try? await http.imageData(from: url) else { return nil }
         return data
     }
 

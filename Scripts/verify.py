@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataSmokeTest",
           "share": "ShareRenderTest", "keychain": "KeychainSelftest",
           "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression",
-          "layout": "AdaptiveLayoutTest"}
+          "layout": "AdaptiveLayoutTest", "artwork": "ArtworkDownloadTest"}
 
 
 def main():
@@ -60,6 +60,8 @@ def main():
             sources = [ROOT / "GameLog/Support/ScoreMath.swift", entry]
         elif key == "layout":
             sources = [ROOT / "GameLog/Support/AdaptiveLayout.swift", entry]
+        elif key == "artwork":
+            sources = [ROOT / "GameLog/Support/BoundedImageDownload.swift", entry]
         elif key in ("keychain", "keychain-faults"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
         elif key == "safety":
@@ -75,6 +77,8 @@ def main():
         binary = out / suite
         command = [str(swift), "-sdk", str(sdk), "-plugin-path", str(plugins),
                    "-module-cache-path", str(out / "module-cache"), "-o", str(binary)]
+        if key == "artwork":
+            command.append("-parse-as-library")
         run(suite + "-compile", command + list(map(str, dict.fromkeys(sources))))
         suite_home = Path(tempfile.mkdtemp(prefix=suite + "-", dir=home))
         env["CFFIXED_USER_HOME"] = str(suite_home)

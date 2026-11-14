@@ -40,6 +40,7 @@ final class ExternalHTTPClient {
     private let timeout: TimeInterval
 
     /// 允许重定向的会话（普通 API 调用）。
+    private let imageConfiguration: URLSessionConfiguration
     private let session: URLSession
     /// 拒绝重定向的会话（PSN authorize：要的就是那个 3xx 本身）。
     private let noRedirectSession: URLSession
@@ -68,6 +69,7 @@ final class ExternalHTTPClient {
         self.timeout = timeout
         let configuration = Self.makeConfiguration(timeout: timeout,
                                                    protocolClasses: protocolClasses)
+        self.imageConfiguration = configuration
         self.session = URLSession(configuration: configuration)
         self.noRedirectSession = URLSession(configuration: configuration,
                                             delegate: noRedirectDelegate,
@@ -92,6 +94,11 @@ final class ExternalHTTPClient {
         // 于是「测试没打真网络」这件事是被机制保证的，不是靠自觉。
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
         return configuration
+    }
+
+    /// Dedicated bounded transport for untrusted image responses; JSON requests are unchanged.
+    func imageData(from url: URL) async throws -> Data {
+        try await BoundedImageDownload.download(url, configuration: imageConfiguration)
     }
 
     // MARK: - 主入口

@@ -151,8 +151,7 @@ struct SteamGridDBClient {
     /// 下载图片数据。
     func fetchImage(urlString: String) async throws -> Data {
         guard let url = URL(string: urlString) else { throw URLError(.badURL) }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        return data
+        return try await BoundedImageDownload.download(url)
     }
 
     /// 自动匹配封面：搜索第一个命中 → 竖版优先的第一张封面 → 下载。
