@@ -6,6 +6,15 @@ struct StartupRecoveryStore {
     struct Selection {
         let store: URL
         let backupDirectory: URL
+
+        /// iOS keeps backups visible in Files, while macOS keeps them beside
+        /// the recovered store. Each recovered library gets its own journal.
+        func backupDirectory(in documentsDirectory: URL?) -> URL {
+            guard let documentsDirectory else { return backupDirectory }
+            return documentsDirectory.appendingPathComponent("Backups", isDirectory: true)
+                .appendingPathComponent("Recovered", isDirectory: true)
+                .appendingPathComponent(store.deletingLastPathComponent().lastPathComponent, isDirectory: true)
+        }
     }
     private struct Manifest: Codable { let workspace: String }
     enum Failure: Error { case invalidManifest, invalidWorkspace, missingStore }

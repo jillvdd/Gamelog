@@ -32,25 +32,27 @@ struct GameLogApp: App {
             let container: ModelContainer
             if let selection = try StartupRecoveryStore.appStore.active() {
                 container = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: selection.store)])
-                AutoBackup.recoveredBackupDirectory = selection.backupDirectory
+                AutoBackup.recoveredBackupDirectory = selection.platformBackupDirectory
+                AutoBackup.recoveredLibraryID = selection.store.deletingLastPathComponent().lastPathComponent
             } else {
-            AutoBackup.recoveredBackupDirectory = nil
-            #if os(macOS)
-            // macOS 非沙盒：SwiftData 默认库落在全用户共享的 Application Support/default.store，
-            // 三次「打开就空库」都发生在这个全局文件上。启动时先确保库在 app 专属目录
-            // （首次启动整体 rename 旧库；失败则继续用旧库，下次重试 —— 绝不新开空库）。
-            // sanitize 必须针对**本次实际要打开的**库、且在容器创建前跑。
-            let storeURL = StoreLocation.prepare()
-            PlatformMigration.sanitizeDatabase(at: storeURL)
-            container = try ModelContainer(
-                for: schema,
-                configurations: [ModelConfiguration(url: storeURL)]
-            )
-            #else
-            PlatformMigration.sanitizeDefaultStore()
-            container = try ModelContainer(for: schema)
-            PlatformMigration.sanitizeDatabase(at: container.configurations.first?.url)
-            #endif
+                AutoBackup.recoveredBackupDirectory = nil
+                AutoBackup.recoveredLibraryID = nil
+                #if os(macOS)
+                // macOS 非沙盒：SwiftData 默认库落在全用户共享的 Application Support/default.store，
+                // 三次「打开就空库」都发生在这个全局文件上。启动时先确保库在 app 专属目录
+                // （首次启动整体 rename 旧库；失败则继续用旧库，下次重试 —— 绝不新开空库）。
+                // sanitize 必须针对**本次实际要打开的**库、且在容器创建前跑。
+                let storeURL = StoreLocation.prepare()
+                PlatformMigration.sanitizeDatabase(at: storeURL)
+                container = try ModelContainer(
+                    for: schema,
+                    configurations: [ModelConfiguration(url: storeURL)]
+                )
+                #else
+                PlatformMigration.sanitizeDefaultStore()
+                container = try ModelContainer(for: schema)
+                PlatformMigration.sanitizeDatabase(at: container.configurations.first?.url)
+                #endif
             }
             // 平台旧名迁移：改写有副作用（fetch 全量实体 → save），挪到后台异步执行，
             // 避免大库冷启动在主线程同步遍历全部实体造成白屏卡顿（2026-09-18 iOS 真机问题）。
@@ -76,25 +78,25 @@ struct GameLogApp: App {
             // LaunchGate：开屏界面（品牌图标 + app 名 + 进度条），主界面就绪后淡出接管。
             // iOS 另有系统 UILaunchScreen 静态开屏（点图标瞬间显示，底色一致无缝衔接）。
             StartupContainerView(startup: startup) {
-            LaunchGate {
-                // AutoBackupContainer：启动时执行自动备份的启动检查（启动备份/版本快照/空库检测恢复）。
-                AutoBackupContainer {
-                    Group {
+                LaunchGate {
+                    // AutoBackupContainer：启动时执行自动备份的启动检查（启动备份/版本快照/空库检测恢复）。
+                    AutoBackupContainer {
+                        Group {
+                            #if os(macOS)
+                            RootView()
+                            #else
+                            iOSRootView()
+                            #endif
+                        }
+                        .environment(\.appLanguageCode, languageCode)
+                        .environment(\.locale, Locale(identifier: languageCode))
                         #if os(macOS)
-                        RootView()
-                        #else
-                        iOSRootView()
+                        .onAppear { UserCustomization.applyDockIcon() }
                         #endif
                     }
-                    .environment(\.appLanguageCode, languageCode)
-                    .environment(\.locale, Locale(identifier: languageCode))
-                    #if os(macOS)
-                    .onAppear { UserCustomization.applyDockIcon() }
-                    #endif
                 }
-            }
-            .environment(\.appLanguageCode, languageCode)
-            .environment(\.locale, Locale(identifier: languageCode))
+                .environment(\.appLanguageCode, languageCode)
+                .environment(\.locale, Locale(identifier: languageCode))
             }
         }
         #if os(macOS)
@@ -128,9 +130,9 @@ struct GameLogApp: App {
         #if os(macOS)
         Settings {
             StartupContainerView(startup: startup) {
-            AutoBackupContainer { SettingsView() }
-                .environment(\.appLanguageCode, languageCode)
-                .environment(\.locale, Locale(identifier: languageCode))
+                AutoBackupContainer { SettingsView() }
+                    .environment(\.appLanguageCode, languageCode)
+                    .environment(\.locale, Locale(identifier: languageCode))
             }
         }
 
@@ -148,9 +150,9 @@ struct GameLogApp: App {
         // 会把标题置空，独立窗口就变成无名窗口。
         Window(L10n.tr("links.title", lang: languageCode), id: "linkSettings") {
             StartupContainerView(startup: startup) {
-            AutoBackupContainer { LinkSettingsView() }
-                .environment(\.appLanguageCode, languageCode)
-                .environment(\.locale, Locale(identifier: languageCode))
+                AutoBackupContainer { LinkSettingsView() }
+                    .environment(\.appLanguageCode, languageCode)
+                    .environment(\.locale, Locale(identifier: languageCode))
             }
         }
         .defaultSize(width: 560, height: 780)
@@ -159,9 +161,9 @@ struct GameLogApp: App {
         // 保存才写回 reviewTitle/reviewBody。当前编辑目标经 ReviewEditorSession 共享。
         Window(L10n.tr("review.editor", lang: languageCode), id: "reviewEditor") {
             StartupContainerView(startup: startup) {
-            AutoBackupContainer { ReviewEditorView() }
-                .environment(\.appLanguageCode, languageCode)
-                .environment(\.locale, Locale(identifier: languageCode))
+                AutoBackupContainer { ReviewEditorView() }
+                    .environment(\.appLanguageCode, languageCode)
+                    .environment(\.locale, Locale(identifier: languageCode))
             }
         }
         // 这一整块已经在 `#if os(macOS)` 里（见上），不必再套一层 —— 此前多包的那层
@@ -176,6 +178,16 @@ private extension StartupRecoveryStore {
         StartupRecoveryStore(root: StoreLocation.appSupportDirectory
             .appendingPathComponent("GameLog", isDirectory: true)
             .appendingPathComponent("RecoveredLibraries", isDirectory: true))
+    }
+}
+
+private extension StartupRecoveryStore.Selection {
+    var platformBackupDirectory: URL {
+        #if os(macOS)
+        return backupDirectory(in: nil)
+        #else
+        return backupDirectory(in: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
+        #endif
     }
 }
 
@@ -202,7 +214,10 @@ final class StartupContainer: ObservableObject {
                 let recovery = StartupRecoveryStore.appStore
                 let prepared = try await StartupRecoveryImporter.prepare(source: url, requestAccess: true, recovery: recovery)
                 prepared.container.mainContext.autosaveEnabled = false
-                let backupDirectory = prepared.workspace.appendingPathComponent("Backups", isDirectory: true)
+                let selection = StartupRecoveryStore.Selection(
+                    store: prepared.workspace.appendingPathComponent(recovery.storeFilename),
+                    backupDirectory: prepared.workspace.appendingPathComponent("Backups", isDirectory: true))
+                let backupDirectory = selection.platformBackupDirectory
                 try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
                 try recovery.publish(prepared.workspace) { _ in
                     guard case .nonEmpty = LibraryIntegrity.probe(ModelContext(prepared.container)) else {
@@ -210,6 +225,7 @@ final class StartupContainer: ObservableObject {
                     }
                 }
                 AutoBackup.recoveredBackupDirectory = backupDirectory
+                AutoBackup.recoveredLibraryID = prepared.workspace.lastPathComponent
                 result = .success(prepared.container)
             } catch {
                 recoveryError = error.localizedDescription

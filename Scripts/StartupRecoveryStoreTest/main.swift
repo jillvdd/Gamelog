@@ -24,11 +24,18 @@ rejects({ try recovery.publish(first) { _ in throw CocoaError(.fileReadCorruptFi
 try check(try recovery.active() == nil, "failed validation must not publish")
 try recovery.publish(first) { _ in }
 try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "published store not selected")
+let documents = base.appendingPathComponent("Documents", isDirectory: true)
+let firstSelection = try recovery.active()!
+let visibleBackup = firstSelection.backupDirectory(in: documents)
+try check(visibleBackup == documents.appendingPathComponent("Backups/Recovered/\(first.lastPathComponent)", isDirectory: true), "iOS backup location is not Files-visible")
+try check(firstSelection.backupDirectory(in: nil) == first.appendingPathComponent("Backups", isDirectory: true), "macOS backup location changed")
+try check(firstSelection.backupDirectory(in: documents) == visibleBackup, "backup location changed on reopen")
 let second = try recovery.createWorkspace()
 try makeStore(second, "second")
 try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "interrupted staging changed selection")
 try recovery.publish(second) { _ in }
 try check(try recovery.active()?.store == second.appendingPathComponent("GameLog.store"), "second publication failed")
+try check(try recovery.active()!.backupDirectory(in: documents) != visibleBackup, "recovered libraries share a backup directory")
 try check(try Data(contentsOf: original) == Data("original".utf8), "original changed")
 try check(try Data(contentsOf: first.appendingPathComponent("GameLog.store")) == Data("first".utf8), "previous recovery changed")
 let manifest = root.appendingPathComponent("active.json")

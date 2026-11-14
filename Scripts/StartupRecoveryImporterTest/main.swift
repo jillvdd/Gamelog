@@ -56,4 +56,15 @@ let restored = try ModelContext(reopened).fetch(FetchDescriptor<Game>())
 guard restored.count == 1, restored[0].coverData == cover,
       restored[0].completions.count == 1, restored[0].groups.count == 1,
       try Data(contentsOf: original) == originalBytes else { fatalError("published store did not reopen intact") }
+let defaults = UserDefaults.standard
+let oldDate = Date(timeIntervalSince1970: 1234)
+defaults.set(oldDate, forKey: AutoBackup.lastBackupDateKey)
+defaults.set(999, forKey: AutoBackup.lastBackupSizeKey)
+AutoBackup.recoveredLibraryID = prepared.workspace.lastPathComponent
+guard AutoBackup.lastBackupDate == nil, AutoBackup.lastBackupSize == 0 else { fatalError("original backup metadata leaked into recovered library") }
+let recoveredDate = Date(timeIntervalSince1970: 5678)
+defaults.set(recoveredDate, forKey: "\(AutoBackup.lastBackupDateKey).recovered.\(prepared.workspace.lastPathComponent)")
+guard AutoBackup.lastBackupDate == recoveredDate else { fatalError("recovered backup metadata missing") }
+AutoBackup.recoveredLibraryID = nil
+guard AutoBackup.lastBackupDate == oldDate, AutoBackup.lastBackupSize == 999 else { fatalError("original backup metadata changed") }
 print("PASS isolated startup recovery import")

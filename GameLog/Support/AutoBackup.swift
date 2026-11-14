@@ -105,6 +105,12 @@ final class AutoBackup: ObservableObject {
 
     /// 备份目录（macOS 私有 / iOS Documents 可见）。
     static var recoveredBackupDirectory: URL?
+    static var recoveredLibraryID: String?
+
+    private static func metadataKey(_ original: String) -> String {
+        guard let recoveredLibraryID else { return original }
+        return "\(original).recovered.\(recoveredLibraryID)"
+    }
 
     static var backupDir: URL {
         if let recoveredBackupDirectory { return recoveredBackupDirectory }
@@ -124,11 +130,11 @@ final class AutoBackup: ObservableObject {
     // MARK: - 元数据读取（设置页展示）
 
     static var lastBackupDate: Date? {
-        UserDefaults.standard.object(forKey: lastBackupDateKey) as? Date
+        UserDefaults.standard.object(forKey: metadataKey(lastBackupDateKey)) as? Date
     }
 
     static var lastBackupSize: Int {
-        UserDefaults.standard.integer(forKey: lastBackupSizeKey)
+        UserDefaults.standard.integer(forKey: metadataKey(lastBackupSizeKey))
     }
 
     // MARK: - 生命周期接入
@@ -345,8 +351,8 @@ final class AutoBackup: ObservableObject {
             do {
                 let result = try await BackupService.write(to: url, context: container.mainContext,
                     canCapture: { !self.isImporting && self.recoveryFailure == nil })
-                UserDefaults.standard.set(Date(), forKey: Self.lastBackupDateKey)
-                UserDefaults.standard.set(result.bytes, forKey: Self.lastBackupSizeKey)
+                UserDefaults.standard.set(Date(), forKey: Self.metadataKey(Self.lastBackupDateKey))
+                UserDefaults.standard.set(result.bytes, forKey: Self.metadataKey(Self.lastBackupSizeKey))
                 BackupDirty.clear(ifRevision: result.revision)
                 ok = true
             } catch {
