@@ -37,7 +37,7 @@ do {
 } catch { }
 let invalidSemantic = root.appendingPathComponent("invalid-semantic.json")
 let json = String(decoding: try Data(contentsOf: source), as: UTF8.self)
-try Data(json.replacingOccurrences(of: "Recovery fixture", with: "").utf8).write(to: invalidSemantic)
+try Data(json.replacingOccurrences(of: cover.base64EncodedString(), with: "@@invalid@@").utf8).write(to: invalidSemantic)
 do {
     _ = try await StartupRecoveryImporter.prepare(source: invalidSemantic, requestAccess: false, recovery: recovery)
     fatalError("semantically invalid backup accepted")
