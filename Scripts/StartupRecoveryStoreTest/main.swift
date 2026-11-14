@@ -1,0 +1,55 @@
+import Foundation
+
+let fm = FileManager.default
+let base = fm.temporaryDirectory.appendingPathComponent("startup-recovery-test-\(UUID().uuidString)")
+defer { try? fm.removeItem(at: base) }
+try fm.createDirectory(at: base, withIntermediateDirectories: true)
+let original = base.appendingPathComponent("original.store")
+try Data("original".utf8).write(to: original)
+let root = base.appendingPathComponent("recovery")
+let recovery = StartupRecoveryStore(root: root)
+func check(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+    guard try condition() else { fatalError(message) }
+}
+func rejects(_ action: () throws -> Void, _ message: String) {
+    do { try action(); fatalError(message) } catch { }
+}
+func makeStore(_ workspace: URL, _ contents: String) throws {
+    try Data(contents.utf8).write(to: workspace.appendingPathComponent("GameLog.store"))
+}
+let first = try recovery.createWorkspace()
+try makeStore(first, "first")
+try check(try recovery.active() == nil, "staging must not publish")
+rejects({ try recovery.publish(first) { _ in throw CocoaError(.fileReadCorruptFile) } }, "validation must run before publication")
+try check(try recovery.active() == nil, "failed validation must not publish")
+try recovery.publish(first) { _ in }
+try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "published store not selected")
+let second = try recovery.createWorkspace()
+try makeStore(second, "second")
+try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "interrupted staging changed selection")
+try recovery.publish(second) { _ in }
+try check(try recovery.active()?.store == second.appendingPathComponent("GameLog.store"), "second publication failed")
+try check(try Data(contentsOf: original) == Data("original".utf8), "original changed")
+try check(try Data(contentsOf: first.appendingPathComponent("GameLog.store")) == Data("first".utf8), "previous recovery changed")
+let manifest = root.appendingPathComponent("active.json")
+for value in ["../outside", "/tmp/outside", "bad", ""] {
+    try JSONSerialization.data(withJSONObject: ["workspace": value]).write(to: manifest)
+    rejects({ _ = try recovery.active() }, "invalid manifest accepted")
+}
+try Data("{".utf8).write(to: manifest)
+rejects({ _ = try recovery.active() }, "malformed manifest accepted")
+let missing = try recovery.createWorkspace()
+try JSONSerialization.data(withJSONObject: ["workspace": missing.lastPathComponent]).write(to: manifest)
+rejects({ _ = try recovery.active() }, "missing store accepted")
+let linked = root.appendingPathComponent(UUID().uuidString)
+try fm.createSymbolicLink(at: linked, withDestinationURL: second)
+try JSONSerialization.data(withJSONObject: ["workspace": linked.lastPathComponent]).write(to: manifest)
+rejects({ _ = try recovery.active() }, "symlink workspace accepted")
+let storeLink = try recovery.createWorkspace()
+try fm.createSymbolicLink(at: storeLink.appendingPathComponent("GameLog.store"), withDestinationURL: original)
+try JSONSerialization.data(withJSONObject: ["workspace": storeLink.lastPathComponent]).write(to: manifest)
+rejects({ _ = try recovery.active() }, "symlink store accepted")
+try fm.removeItem(at: manifest)
+try fm.createSymbolicLink(at: manifest, withDestinationURL: original)
+rejects({ _ = try recovery.active() }, "symlink manifest accepted")
+print("StartupRecoveryStore tests passed")
