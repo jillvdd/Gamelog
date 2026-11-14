@@ -24,7 +24,8 @@ import UniformTypeIdentifiers
 /// 版式与设置页同源（`Form` + `.formStyle(.grouped)`）：这两页在用户眼里是同胞，
 /// 用同一套版式才能在两个窗口之间来回看时不觉得换了个 app。
 struct LinkSettingsView: View {
-    var backupOnly = false
+    let backupOnly: Bool
+    init(backupOnly: Bool = false) { self.backupOnly = backupOnly }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language

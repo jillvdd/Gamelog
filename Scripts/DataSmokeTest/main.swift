@@ -318,6 +318,12 @@ check("搜日文名命中", ml.matches(search: "ゼルダ"))
 // --- 13. 持有记录（收藏家模式）备份往返 ---
 let holdGame = Game(name: "Holding Test", reviewTitle: "")
 let holdCopy = PhysicalCopy(version: "日版初版", count: 2, images: [Data([1, 2, 3]), Data([4, 5, 6])])
+holdCopy.setPrice(12.34, for: CollectorCurrency.cny)
+holdCopy.setPrice(0, for: CollectorCurrency.jpy)
+holdCopy.setPrice(56.78, for: CollectorCurrency.usd)
+holdCopy.setEstValue(22.33, for: CollectorCurrency.cny)
+holdCopy.setEstValue(2400, for: CollectorCurrency.jpy)
+holdCopy.setEstValue(44.55, for: CollectorCurrency.usd)
 holdCopy.game = holdGame
 context.insert(holdGame)
 context.insert(holdCopy)
@@ -334,6 +340,9 @@ let holdImported = (try? context.fetch(FetchDescriptor<Game>()))?.first { $0.nam
 check("持有：备份往返版本名", holdImported?.copies.first?.version == "日版初版")
 check("持有：备份往返数量", holdImported?.copies.first?.count == 2)
 check("持有：备份往返图片", holdImported?.copies.first?.images == [Data([1, 2, 3]), Data([4, 5, 6])])
+let importedCurrencyCopy = holdImported?.copies.first
+check("持有：备份保留三种货币价格", importedCurrencyCopy?.price(for: .cny) == 12.34 && importedCurrencyCopy?.price(for: .jpy) == 0 && importedCurrencyCopy?.price(for: .usd) == 56.78)
+check("持有：备份保留三种货币估值", importedCurrencyCopy?.estValue(for: .cny) == 22.33 && importedCurrencyCopy?.estValue(for: .jpy) == 2400 && importedCurrencyCopy?.estValue(for: .usd) == 44.55)
 
 // 持有：导入时照片数上限 6（防手工构造备份 JSON 塞 >6 张破坏「最多 6 张」不变量）
 let bigGame = Game(name: "Big Photo Test", reviewTitle: "")
