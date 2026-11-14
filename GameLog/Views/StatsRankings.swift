@@ -245,7 +245,7 @@ enum ValueRankings {
                 id: "game:\(game.persistentModelID.hashValue)",
                 label: game.displayName(for: language),
                 value: v,
-                valueText: PriceFormat.string(v, language: currency?.legacyLanguage ?? language) ?? "—",
+                valueText: (currency.flatMap { PriceFormat.string(v, currency: $0) } ?? PriceFormat.string(v, language: language)) ?? "—",
                 game: game
             )
         }
@@ -266,7 +266,7 @@ enum ValueRankings {
                 id: "platform:\(platform)",
                 label: Presets.display(platform, category: .platform, language: language),
                 value: total,
-                valueText: PriceFormat.string(total, language: currency?.legacyLanguage ?? language) ?? "—",
+                valueText: (currency.flatMap { PriceFormat.string(total, currency: $0) } ?? PriceFormat.string(total, language: language)) ?? "—",
                 game: nil
             )
         }
@@ -283,7 +283,7 @@ enum ValueRankings {
                 id: "group:\(group.persistentModelID.hashValue)",
                 label: group.name,
                 value: total,
-                valueText: PriceFormat.string(total, language: currency?.legacyLanguage ?? language) ?? "—",
+                valueText: (currency.flatMap { PriceFormat.string(total, currency: $0) } ?? PriceFormat.string(total, language: language)) ?? "—",
                 game: nil
             )
         }
