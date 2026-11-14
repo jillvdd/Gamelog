@@ -164,6 +164,8 @@ struct StatsView: View {
                 alignment: .top), count: count), alignment: .leading, spacing: 16) {
                 supportingMetrics
             }
+            Text(verbatim: language == "zh-Hans" ? "每款游戏优先使用通关记录中填写的时长之和；若其总和不大于零，则使用所有关联账号记录的时长之和。" : language == "ja" ? "ゲームごとにクリア記録の時間の合計を優先し、その合計がゼロ以下の場合は連携アカウント記録の時間を合計します。" : "For each game, the sum of logged completion times is used when positive; otherwise, times from all linked account records are summed.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

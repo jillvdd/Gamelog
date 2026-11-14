@@ -783,10 +783,10 @@ struct HomeCarousel: View {
                      label: L10n.tr("copy.overviewEditions", lang: language)),
                     (value: "\(totals.totalQuantity)",
                      label: L10n.tr("copy.overviewQuantity", lang: language)),
-                    (value: PriceFormat.string(totals.totalSpent, currency: currency) ?? "—",
-                     label: L10n.tr("copy.overviewSpent", lang: language)),
-                    (value: PriceFormat.string(totals.totalEstimate, currency: currency) ?? "—",
-                     label: L10n.tr("copy.overviewEstimate", lang: language)),
+                    (value: PriceFormat.string(totals.totalSpent, currency: currency, includeCode: false) ?? "—",
+                     label: "\(L10n.tr("copy.overviewSpent", lang: language)) · \(currency.rawValue)"),
+                    (value: PriceFormat.string(totals.totalEstimate, currency: currency, includeCode: false) ?? "—",
+                     label: "\(L10n.tr("copy.overviewEstimate", lang: language)) · \(currency.rawValue)"),
                 ], preferGrid: true)
             }
         }

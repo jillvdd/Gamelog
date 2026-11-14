@@ -1093,6 +1093,18 @@ do {
     check("LibraryQuery: 未评分沉底且顺序确定（连跑两次一致）",
           byScore.map(\.persistentModelID) == LibraryQuery.sorted(pool, by: .scoreDescending, language: "zh-Hans").map(\.persistentModelID))
 
+    let qCopy1 = PhysicalCopy(version: "priced 1")
+    qCopy1.setEstValue(100, for: CollectorCurrency.cny)
+    qCopy1.setEstValue(2, for: CollectorCurrency.usd)
+    qCopy1.game = q1
+    let qCopy2 = PhysicalCopy(version: "priced 2")
+    qCopy2.setEstValue(1, for: CollectorCurrency.cny)
+    qCopy2.setEstValue(50, for: CollectorCurrency.usd)
+    qCopy2.game = q2
+    context.insert(qCopy1); context.insert(qCopy2)
+    check("LibraryQuery: value sort uses selected USD despite Chinese UI", LibraryQuery.sorted([q1, q2], by: .valueDescending, language: "zh-Hans", currency: .usd).first?.persistentModelID == q2.persistentModelID)
+    check("LibraryQuery: value sort uses selected CNY despite English UI", LibraryQuery.sorted([q1, q2], by: .valueDescending, language: "en", currency: .cny).first?.persistentModelID == q1.persistentModelID)
+
     // 菜单顺序与 labelKey 表。
     check("LibraryQuery: menuOrder 最近编辑置顶", LibrarySort.menuOrder.first == .recentEdit)
     check("LibraryQuery: labelKey 表", LibrarySort.name.labelKey == "library.sortByName"
