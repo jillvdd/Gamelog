@@ -163,16 +163,26 @@ struct GameLogApp: App {
 @MainActor
 final class StartupContainer: ObservableObject {
     @Published private(set) var result: Result<ModelContainer, Error>
-    init(factory: () throws -> ModelContainer = GameLogApp.makeContainer) {
+    private let factory: () throws -> ModelContainer
+    init(factory: @escaping () throws -> ModelContainer = GameLogApp.makeContainer) {
+        self.factory = factory
         result = Result { try factory() }
     }
-    func retry() { result = Result { try GameLogApp.makeContainer() } }
+    func retry() { result = Result { try factory() } }
 }
 
 private struct StartupContainerView<Content: View>: View {
     @ObservedObject var startup: StartupContainer
     @AppStorage("appLanguage") private var languageCode = AppLanguage.chinese.localeCode
     @ViewBuilder var content: () -> Content
+
+    private func message(_ chinese: String, _ japanese: String, _ english: String) -> String {
+        switch AppLanguage(localeCode: languageCode) {
+        case .chinese: chinese
+        case .japanese: japanese
+        case .english: english
+        }
+    }
 
     var body: some View {
         switch startup.result {
@@ -181,11 +191,11 @@ private struct StartupContainerView<Content: View>: View {
         case .failure(let error):
             VStack(spacing: 16) {
                 Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle)
-                Text(languageCode.hasPrefix("zh") ? "无法打开游戏资料库" : "Unable to open your library").font(.title2.bold())
-                Text(languageCode.hasPrefix("zh") ? "资料库未能打开。原有文件仍保留，请检查存储空间或重新启动后重试。" : "Your library could not be opened. Its files remain in place. Check available storage and try again.")
+                Text(message("无法打开游戏资料库", "ライブラリを開けません", "Unable to open your library")).font(.title2.bold())
+                Text(message("资料库未能打开。请检查存储空间或重新启动后重试。", "ライブラリを開けませんでした。空き容量を確認するか、再起動してからもう一度お試しください。", "Your library could not be opened. Check available storage or restart, then try again."))
                     .multilineTextAlignment(.center)
                 Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                Button(languageCode.hasPrefix("zh") ? "重试" : "Try Again") { startup.retry() }
+                Button(message("重试", "再試行", "Try Again")) { startup.retry() }
             }
             .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
