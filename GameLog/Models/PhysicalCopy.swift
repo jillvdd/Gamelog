@@ -267,6 +267,11 @@ extension PhysicalCopy {
         }
     }
 
+    func price(for currency: CollectorCurrency) -> Double? { price(for: currency.legacyLanguage) }
+    func estValue(for currency: CollectorCurrency) -> Double? { estValue(for: currency.legacyLanguage) }
+    func setPrice(_ value: Double?, for currency: CollectorCurrency) { setPrice(value, for: currency.legacyLanguage) }
+    func setEstValue(_ value: Double?, for currency: CollectorCurrency) { setEstValue(value, for: currency.legacyLanguage) }
+
     /// 这份持有记录是不是**还挂在某个 context 上**（判据与理由见 `Game.isLive`）。
     ///
     /// 「清空账号导入数据」/整库替换会**级联删掉** Game 名下的全部 copies，而持有页的

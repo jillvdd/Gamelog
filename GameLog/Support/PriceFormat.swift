@@ -18,9 +18,14 @@ enum PriceFormat {
         let f = NumberFormatter()
         f.numberStyle = .currency
         f.locale = locale
-        f.maximumFractionDigits = 0
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = language == "ja" ? 0 : 2
         formatters[language] = f
         return f
+    }
+
+    static func string(_ value: Double?, currency: CollectorCurrency) -> String? {
+        string(value, language: currency.legacyLanguage)
     }
 
     /// 格式化金额（nil 时返回 nil，调用方显示「—」）。

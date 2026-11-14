@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(\.appLanguageCode) private var language
     @AppStorage("appLanguage") private var languageCode = AppLanguage.chinese.localeCode
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
 
     @AppStorage(UserCustomization.usernameKey) private var username = ""
     @AppStorage(UserCustomization.avatarFileKey) private var avatarFile = ""
@@ -104,7 +105,17 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
 
-            Section(L10n.tr("settings.customization", lang: language)) {
+            Section(language == "zh-Hans" ? "收藏货币" : language == "ja" ? "コレクションの通貨" : "Collection currency") {
+                Picker(language == "zh-Hans" ? "货币" : language == "ja" ? "通貨" : "Currency", selection: $currencyRaw) {
+                    ForEach(CollectorCurrency.allCases) { currency in
+                        Text(verbatim: currency.rawValue).tag(currency.rawValue)
+                    }
+                }
+                Text(language == "zh-Hans" ? "金额按所选货币分别保存，不进行汇率换算。" : language == "ja" ? "金額は通貨ごとに保存され、換算されません。" : "Amounts are stored separately for each currency; no conversion is performed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section(language == "zh-Hans" ? "个人资料" : language == "ja" ? "プロフィール" : "Profile") {
                 personalizationField("settings.username", text: usernameBinding)
 
                 LabeledContent(L10n.tr("settings.avatar", lang: language)) {
@@ -171,6 +182,9 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+            }
+
+            Section(language == "zh-Hans" ? "外观与浏览" : language == "ja" ? "外観とブラウズ" : "Appearance & browsing") {
                 Toggle(L10n.tr("settings.autoMatchCover", lang: language), isOn: $autoMatchCover)
                 LText("settings.autoMatchCoverHint")
                     .font(.caption)
@@ -257,7 +271,10 @@ struct SettingsView: View {
         #if DEBUG
         .modifier(AdaptivePreviewScroll())
         #endif
-        .onAppear { refreshCacheSize() }
+        .onAppear {
+            CollectorCurrency.initialize(language: languageCode)
+            refreshCacheSize()
+        }
         #if os(macOS)
         .frame(width: 520, height: 720)
         #endif

@@ -68,7 +68,7 @@ def main():
             content = entry.read_text()
             header = content[:re.search(r"^import ", content, re.M).start()]
             sources = [ROOT / path for path in dict.fromkeys(re.findall(r"(?:Scripts|GameLog)/[\w/+.-]+\.swift", header))]
-            extra = ["BackupDirty", "StoreLocation"]
+            extra = ["BackupDirty", "StoreLocation", "CollectorCurrency"]
             if key == "data":
                 extra += ["AtomicFile", "NumericInput", "BackupValidation", "LibraryIOGate"]
             sources += [ROOT / f"GameLog/Support/{name}.swift" for name in extra]

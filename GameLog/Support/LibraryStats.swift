@@ -48,6 +48,8 @@ enum LibraryStats {
         let totalSpent: Double?
         /// 总估值（按语言；全未填 = nil）。
         let totalEstimate: Double?
+        let pricedCount: Int
+        let estimatedCount: Int
     }
 
     /// 一组持有档案的收藏汇总（HoldingsView 传 game.copies、StatsView 传全库 flatMap）。
@@ -58,8 +60,14 @@ enum LibraryStats {
             editionCount: copies.count,
             totalQuantity: copies.reduce(0) { $0 + $1.count },
             totalSpent: spent.isEmpty ? nil : spent.reduce(0, +),
-            totalEstimate: estimate.isEmpty ? nil : estimate.reduce(0, +)
+            totalEstimate: estimate.isEmpty ? nil : estimate.reduce(0, +),
+            pricedCount: spent.count,
+            estimatedCount: estimate.count
         )
+    }
+
+    static func collectorTotals(_ copies: [PhysicalCopy], currency: CollectorCurrency) -> CollectorTotals {
+        collectorTotals(copies, language: currency.legacyLanguage)
     }
 
     // MARK: - 统计页瓦片与核心指标
@@ -217,6 +225,10 @@ enum LibraryStats {
         .sorted { $0.1 > $1.1 }
         .prefix(limit)
         .map { $0 }
+    }
+
+    static func topValuedCopies(_ copies: [PhysicalCopy], currency: CollectorCurrency, limit: Int = 3) -> [(copy: PhysicalCopy, value: Double)] {
+        topValuedCopies(copies, language: currency.legacyLanguage, limit: limit)
     }
 
     /// 介质分布统计（实体标准/特别/限定/数字/周边等）。

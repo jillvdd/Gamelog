@@ -35,7 +35,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
     }
 
     /// 主比较器（a 是否排在 b 前）。nil 处理沿用历史：未评分/无日期/无估值沉底。
-    func areInOrder(_ a: Game, _ b: Game, language: String) -> Bool {
+    func areInOrder(_ a: Game, _ b: Game, language: String, currency: CollectorCurrency? = nil) -> Bool {
         switch self {
         case .name:
             a.displayName(for: language).localizedCaseInsensitiveCompare(b.displayName(for: language)) == .orderedAscending
@@ -54,7 +54,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
             a.lastEditedAt > b.lastEditedAt
         case .valueDescending:
             // 价值最高（总估值，按当前语言）；无估值（nil）排最后。
-            (a.totalEstimate(for: language) ?? -1) > (b.totalEstimate(for: language) ?? -1)
+            (a.totalEstimate(for: currency?.legacyLanguage ?? language) ?? -1) > (b.totalEstimate(for: currency?.legacyLanguage ?? language) ?? -1)
         }
     }
 }
@@ -90,11 +90,11 @@ enum LibraryQuery {
     /// 稳定排序：主比较器并列时以「显示名 → 创建时间」裁决——Swift sort 非稳定、
     /// 分组关系数组顺序也不保证，并列条目每次重算可能互换跳动（此裁决曾是修过的 bug，
     /// 全部排序消费方必须经此入口，不得自带 sort）。
-    static func sorted(_ games: [Game], by option: LibrarySort, language: String) -> [Game] {
+    static func sorted(_ games: [Game], by option: LibrarySort, language: String, currency: CollectorCurrency? = nil) -> [Game] {
         var result = games
         result.sort { a, b in
-            if option.areInOrder(a, b, language: language) { return true }
-            if option.areInOrder(b, a, language: language) { return false }
+            if option.areInOrder(a, b, language: language, currency: currency) { return true }
+            if option.areInOrder(b, a, language: language, currency: currency) { return false }
             let an = a.displayName(for: language), bn = b.displayName(for: language)
             if an.caseInsensitiveCompare(bn) == .orderedAscending { return true }
             if bn.caseInsensitiveCompare(an) == .orderedAscending { return false }

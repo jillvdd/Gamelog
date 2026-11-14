@@ -285,6 +285,10 @@ extension Game {
         return vals.isEmpty ? nil : vals.reduce(0, +)
     }
 
+    func totalEstimate(for currency: CollectorCurrency) -> Double? {
+        totalEstimate(for: currency.legacyLanguage)
+    }
+
     /// 最近编辑时间（无编辑记录时退回创建时间），用于「最近编辑」排序。
     var lastEditedAt: Date {
         updatedAt ?? createdAt
