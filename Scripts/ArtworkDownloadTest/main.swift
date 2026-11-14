@@ -7,10 +7,16 @@ final class Stub: URLProtocol {
     static var status = 200
     static var headers: [String: String] = [:]
     static var body = Data()
+    static var delayed = false
+    private static let lock = NSLock()
+    private static var stopped = false
+    static func resetStop() { lock.lock(); stopped = false; lock.unlock() }
+    static var wasStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { Self.lock.lock(); Self.stopped = true; Self.lock.unlock() }
     override func startLoading() {
+        if Self.delayed { return }
         let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: "HTTP/1.1", headerFields: Self.headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         for offset in stride(from: 0, to: Self.body.count, by: 65536) {
@@ -71,12 +77,15 @@ func request() async -> Data? { try? await BoundedImageDownload.download(url, co
                             newRequest: URLRequest(url: URL(string: "https://other.invalid/x")!)) { approved = $0 }
         check("HTTPS redirect allowed", approved?.url?.host == "other.invalid")
         session.invalidateAndCancel()
+        Stub.delayed = true
+        Stub.resetStop()
         let cancelled = Task { () -> Bool in
-            withUnsafeCurrentTask { $0?.cancel() }
             do { _ = try await BoundedImageDownload.download(url, configuration: config); return false }
             catch { return true }
         }
-        check("cancelled task stops download", await cancelled.value)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        cancelled.cancel()
+        check("cancellation stops an in-flight request", await cancelled.value && Stub.wasStopped)
         if failed > 0 { exit(1) }
     }
 }
