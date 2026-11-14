@@ -29,22 +29,36 @@ for size in [1000, 10000] {
     for i in 0..<size {
         let game = Game(name: String(format: "Game %05d", i), createdAt: Date(timeIntervalSince1970: Double(i)))
         context.insert(game)
+        if i % 2 == 0 {
+            let score = Double(i % 10 + 1)
+            let record = Completion(platform: "PC", date: Date(timeIntervalSince1970: Double(i * 100)), degree: "completed", scoreGameplay: score, scoreDesign: score, scoreStory: score, scoreArt: score, scoreMusic: score, scorePerformance: score)
+            record.game = game
+            context.insert(record)
+        }
+        if i % 3 == 0 {
+            let copy = PhysicalCopy(version: "Standard")
+            copy.setEstValue(Double(i % 200) + 0.5, for: CollectorCurrency.usd)
+            copy.game = game
+            context.insert(copy)
+        }
         games.append(game)
     }
     measure("\(size) search 10 prefixes") {
         (0..<10).reduce(0) { $0 + LibraryQuery.filter(games: games, search: String(format: "Game %02d", $1)).count }
     }
     for option in LibrarySort.allCases {
-        let baseline = games.sorted { a, b in
+        func baselineSort() -> [Game] { games.sorted { a, b in
             if option.areInOrder(a, b, language: "en") { return true }
             if option.areInOrder(b, a, language: "en") { return false }
             let an = a.displayName(for: "en"), bn = b.displayName(for: "en")
             if an.caseInsensitiveCompare(bn) == .orderedAscending { return true }
             if bn.caseInsensitiveCompare(an) == .orderedAscending { return false }
             return a.createdAt < b.createdAt
-        }
+        } }
+        let baseline = baselineSort()
         precondition(baseline.map(\.persistentModelID) == LibraryQuery.sorted(games, by: option, language: "en").map(\.persistentModelID), "Sort mismatch: \(option)")
-        measure("\(size) \(option.rawValue)") { LibraryQuery.sorted(games, by: option, language: "en").count }
+        measure("\(size) baseline \(option.rawValue)") { baselineSort().count }
+        measure("\(size) optimized \(option.rawValue)") { LibraryQuery.sorted(games, by: option, language: "en").count }
     }
     for game in games { context.delete(game) }
 }
