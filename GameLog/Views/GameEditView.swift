@@ -306,6 +306,7 @@ struct GameEditView: View {
     @State private var createHolding = false
 
     @State private var validationError: String?
+    @State private var validationTarget: String?
     @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
     private var steamGridDBKey: String { artworkCredentials.value }
     @AppStorage(UserCustomization.autoMatchCoverKey) private var autoMatchCover = false
@@ -322,6 +323,7 @@ struct GameEditView: View {
     private var isCreating: Bool { game == nil }
 
     var body: some View {
+        ScrollViewReader { proxy in
         Form {
             Section(L10n.tr("game.status", lang: language)) {
                 LabeledContent(L10n.tr("game.status", lang: language)) {
@@ -370,6 +372,7 @@ struct GameEditView: View {
             Section(L10n.tr("game.name", lang: language)) {
                 LabeledContent(L10n.tr("game.nameEn", lang: language)) {
                     BorderedTextField(text: $name, placeholder: L10n.tr("game.nameEn", lang: language))
+                        .id("validation.name")
                         // 用 `.task(id:)` 而非 `.onChange`：输入框重渲染会丢尾随空格，NSTextField 封装已规避。
                         // id 用 `searchName`（不是 `name`）：只填了中文名的游戏也要能自动匹配配图。
                         .task(id: searchName) { await debouncedAutoMatch(searchName) }
@@ -487,6 +490,7 @@ struct GameEditView: View {
             Section(L10n.tr("game.reviewTitle", lang: language)) {
                 LabeledContent(L10n.tr("game.reviewTitlePlaceholder", lang: language)) {
                     BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitlePlaceholder", lang: language))
+                        .id("validation.review")
                 }
                 BorderedTextEditor(text: $reviewBody, minHeight: 140)
                 Text(verbatim: L10n.tr("review.bodyHint", lang: language))
@@ -530,6 +534,7 @@ struct GameEditView: View {
                         )
                         LabeledContent(L10n.tr("copy.price", lang: language)) {
                             BorderedTextField(text: $holdingPriceText, placeholder: "0")
+                                .id("validation.price")
                                 #if os(macOS)
                                 .frame(width: 160)
                                 #else
@@ -538,6 +543,7 @@ struct GameEditView: View {
                         }
                         LabeledContent(L10n.tr("copy.estValue", lang: language)) {
                             BorderedTextField(text: $holdingEstText, placeholder: "0")
+                                .id("validation.estimate")
                                 #if os(macOS)
                                 .frame(width: 160)
                                 #else
@@ -574,6 +580,7 @@ struct GameEditView: View {
                             placeholder: L10n.tr("completion.playtime", lang: language),
                             isEnabled: !playtimeIsNone
                         )
+                        .id("validation.playtime")
                     }
                     Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
                     VStack(alignment: .leading, spacing: 6) {
@@ -592,6 +599,7 @@ struct GameEditView: View {
                     ScoreSliderRow(titleKey: "dimension.music", value: $sMusic, isEnabled: $eMusic)
                     ScoreSliderRow(titleKey: "dimension.performance", value: $sPerformance, isEnabled: $ePerformance)
                 }
+                .id("validation.scores")
                 .adaptivePreviewAnchor("scores")
             }
         }
@@ -619,7 +627,13 @@ struct GameEditView: View {
             L10n.tr("common.confirm", lang: language),
             isPresented: Binding(get: { validationError != nil }, set: { if !$0 { validationError = nil } })
         ) {
-            Button(L10n.tr("common.confirm", lang: language)) { validationError = nil }
+            Button(L10n.tr("common.confirm", lang: language)) {
+                validationError = nil
+                if let target = validationTarget {
+                    validationTarget = nil
+                    DispatchQueue.main.async { withAnimation { proxy.scrollTo(target, anchor: .center) } }
+                }
+            }
         } message: {
             Text(verbatim: validationError ?? "")
         }
@@ -644,6 +658,7 @@ struct GameEditView: View {
         .onAppear(perform: load)
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)
+        }
     }
 
     // MARK: - 五类图接线（kind 表驱动）
@@ -834,12 +849,14 @@ struct GameEditView: View {
             // 同步下来只有中文名的游戏，用户打开编辑页看到的就该是「中文名已填好、英文名空着」，
             // 而不是被逼着把中文复制一份进英文名。三个都空则库里没有任何东西能认出它，仍然拒绝。
             guard [trimmedName, nameZhTrimmed, nameJaTrimmed].contains(where: { !$0.isEmpty }) else {
-                validationError = L10n.tr("validation.nameRequired", lang: language)
+                validationTarget = "validation.name"
+                    validationError = L10n.tr("validation.nameRequired", lang: language)
                 return
             }
             let playtimeTextTrimmed = playtimeText.trimmingCharacters(in: .whitespaces)
             if !playtimeIsNone && !playtimeTextTrimmed.isEmpty {
                 guard NumericInput.parse(playtimeTextTrimmed) != nil else {
+                    validationTarget = "validation.playtime"
                     validationError = L10n.tr("validation.playtimeInvalid", lang: language)
                     return
                 }
@@ -848,6 +865,7 @@ struct GameEditView: View {
             if isCreating, collectorMode, createHolding,
                 !NumericInput.isValidOptionalText(holdingPriceText) || !NumericInput.isValidOptionalText(holdingEstText)
             {
+                validationTarget = NumericInput.isValidOptionalText(holdingPriceText) ? "validation.estimate" : "validation.price"
                 validationError = L10n.tr("validation.numericInvalid", lang: language)
                 return
             }
@@ -856,12 +874,14 @@ struct GameEditView: View {
                 if status == .completed || status == .longRunning {
                     let trimmedTitle = reviewTitle.trimmingCharacters(in: .whitespaces)
                     guard !trimmedTitle.isEmpty else {
-                        validationError = L10n.tr("validation.reviewTitleRequired", lang: language)
+                        validationTarget = "validation.review"
+                    validationError = L10n.tr("validation.reviewTitleRequired", lang: language)
                         return
                     }
                     // 六维至少评一维（视觉小说等可只评剧情/音乐/美术，但不能全不评）。
                     if !(eGameplay || eDesign || eStory || eArt || eMusic || ePerformance) {
-                        validationError = L10n.tr("validation.scoreRequired", lang: language)
+                        validationTarget = "validation.scores"
+                    validationError = L10n.tr("validation.scoreRequired", lang: language)
                         return
                     }
                 }
