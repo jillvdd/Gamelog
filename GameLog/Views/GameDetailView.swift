@@ -761,6 +761,8 @@ struct GameDetailView: View {
                 recordsHeader(count: items.count)
                 if recordsExpanded {
                     VStack(alignment: .leading, spacing: 28) {
+                        Text(verbatim: language == "zh-Hans" ? "统计时优先使用通关记录中的时长之和；若其总和不大于零，则使用所有关联账号记录的时长之和。" : language == "ja" ? "統計ではクリア記録の時間の合計を優先し、その合計がゼロ以下の場合は連携アカウント記録の時間を合計します。" : "Statistics use the sum of logged completion times when positive; otherwise, times from all linked account records are summed.")
+                            .font(.caption).foregroundStyle(.secondary)
                         externalActivitySection(width: width)
                     }
                 }
