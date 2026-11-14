@@ -740,3 +740,9 @@
 "share.rendering" = "正在生成预览…";
 "share.previewFailed" = "无法准备分享预览。";
 "common.retry" = "重试";
+
+"home.carousel" = "轮播页面";
+"group.noGames" = "此分组暂无游戏。";
+"stats.noPlatforms" = "为游戏填写平台后可查看分布。";
+"stats.noDevelopers" = "为游戏填写开发商后可查看排名。";
+"validation.completedRequirements" = "此状态需要填写评价标题并至少评一个维度。";

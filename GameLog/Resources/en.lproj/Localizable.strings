@@ -739,3 +739,9 @@
 "share.rendering" = "Rendering preview…";
 "share.previewFailed" = "Could not prepare the share preview.";
 "common.retry" = "Retry";
+
+"home.carousel" = "Carousel page";
+"group.noGames" = "No games in this group yet.";
+"stats.noPlatforms" = "Add platforms to games to see their distribution.";
+"stats.noDevelopers" = "Add developers to games to see this ranking.";
+"validation.completedRequirements" = "A review title and at least one score are required for this status.";

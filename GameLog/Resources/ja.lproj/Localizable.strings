@@ -739,3 +739,9 @@
 "share.rendering" = "プレビューを作成中…";
 "share.previewFailed" = "共有プレビューを準備できませんでした。";
 "common.retry" = "再試行";
+
+"home.carousel" = "カルーセルのページ";
+"group.noGames" = "このグループにはまだゲームがありません。";
+"stats.noPlatforms" = "ゲームにプラットフォームを設定すると分布が表示されます。";
+"stats.noDevelopers" = "ゲームに開発元を設定するとランキングが表示されます。";
+"validation.completedRequirements" = "この状態にはレビューのタイトルと少なくとも一つの評価が必要です。";
