@@ -94,7 +94,9 @@ enum LibraryQuery {
         // Recent-edit keys are normally unique; computing every display name is slower.
         if option == .recentEdit {
             return games.sorted { a, b in
-                if a.lastEditedAt != b.lastEditedAt { return a.lastEditedAt > b.lastEditedAt }
+                let aDate = a.lastEditedAt, bDate = b.lastEditedAt
+                if aDate > bDate { return true }
+                if bDate > aDate { return false }
                 let an = a.displayName(for: language), bn = b.displayName(for: language)
                 if an.caseInsensitiveCompare(bn) == .orderedAscending { return true }
                 if bn.caseInsensitiveCompare(an) == .orderedAscending { return false }
