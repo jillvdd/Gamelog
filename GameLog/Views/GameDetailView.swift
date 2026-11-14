@@ -465,6 +465,8 @@ private struct DetailStatusPicker: View {
                     }
                     .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
                     .help(L10n.tr(s.labelKey, lang: language))
+                    .accessibilityLabel(L10n.tr(s.labelKey, lang: language))
+                    .accessibilityAddTraits(status == s ? .isSelected : [])
                 }
             }
         }
@@ -2066,7 +2068,7 @@ struct GameDetailView: View {
                 }
 
                 if game.sortedCompletions.isEmpty {
-                    LText("library.noResult")
+                    LText("game.noCompletions")
                         .foregroundStyle(.secondary)
                 } else if twoColumn && game.sortedCompletions.count > 1 {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {

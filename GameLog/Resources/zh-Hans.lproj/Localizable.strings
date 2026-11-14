@@ -728,3 +728,15 @@
 "library.density.compact" = "简洁信息";
 "library.density.detailed" = "详细资料";
 "library.density.title" = "网格信息密度";
+
+"home.page.banner" = "主页";
+"home.page.spotlight" = "发现";
+"home.page.favorites" = "最爱";
+"home.page.stats" = "统计";
+"home.page.holdings" = "收藏";
+"group.noneAvailable" = "暂无分组，请先创建分组。";
+"game.noCompletions" = "暂无通关记录。";
+"game.removeAlias" = "移除别名 %@";
+"share.rendering" = "正在生成预览…";
+"share.previewFailed" = "无法准备分享预览。";
+"common.retry" = "重试";

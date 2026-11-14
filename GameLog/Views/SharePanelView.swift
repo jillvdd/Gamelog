@@ -75,6 +75,8 @@ struct SharePanelView: View {
     @State private var overviewTitle = ""
     @State private var groupTitle = ""
     @State private var renderedData: Data?
+    @State private var previewFailed = false
+    @State private var previewRendering = false
     @State private var shareURL: URL?
     @State private var renderTask: Task<Void, Never>?
     @State private var saveMessage: String?
@@ -779,7 +781,7 @@ struct SharePanelView: View {
 
             if let url = shareURL {
                 Button {
-                    presentShareSheet(url: url, sourceRect: shareButtonRect)
+                    saveMessage = presentShareSheet(url: url, sourceRect: shareButtonRect) ? nil : L10n.tr("share.previewFailed", lang: language)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.up")
@@ -1138,6 +1140,17 @@ struct SharePanelView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { showingFullscreenPreview = true }
                     #endif
+            } else if previewRendering {
+                ProgressView(L10n.tr("share.rendering", lang: language))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(BrandPalette.background)
+            } else if previewFailed {
+                VStack(spacing: 12) {
+                    LText("share.previewFailed")
+                    Button(L10n.tr("common.retry", lang: language)) { scheduleRerender() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(BrandPalette.background)
             } else {
                 ContentUnavailableView {
                     Image(systemName: "photo.on.rectangle.angled")
@@ -1416,7 +1429,7 @@ struct SharePanelView: View {
 
             if let url = shareURL {
                 Button {
-                    presentShareSheet(url: url, sourceRect: shareButtonRect)
+                    saveMessage = presentShareSheet(url: url, sourceRect: shareButtonRect) ? nil : L10n.tr("share.previewFailed", lang: language)
                 } label: {
                     Text(verbatim: L10n.tr("share.openShareSheet", lang: language))
                         .lineLimit(1)
@@ -1535,6 +1548,10 @@ struct SharePanelView: View {
 
     private func scheduleRerender() {
         renderTask?.cancel()
+        saveMessage = nil
+        clearPreview()
+        previewFailed = false
+        previewRendering = currentContent != nil
         renderTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -1548,6 +1565,7 @@ struct SharePanelView: View {
             clearPreview()
             return
         }
+        previewRendering = false
         NSLog("GameLog: rerenderPreview starting render for %d games, size: %@, theme: %@", selectedGames.count, size.rawValue, themeMode.rawValue)
         // 单一高分辨率出图同时供预览显示与分享文件（超采样位图在预览框内由系统降采样，
         // 排版与全尺寸一致）；旧版分享的是 0.5 预览小图，故手机上发出去发糊。
@@ -1560,6 +1578,7 @@ struct SharePanelView: View {
         } else {
             NSLog("GameLog: rerenderPreview ShareCardRenderer returned nil")
             clearPreview()
+            previewFailed = true
         }
     }
 
@@ -1592,8 +1611,10 @@ struct SharePanelView: View {
             .appendingPathComponent("GameLog-share-\(UUID().uuidString.prefix(6)).\(exportFormat.fileExtension)")
         if (try? data.write(to: url)) != nil {
             shareURL = url
+            previewFailed = false
         } else {
-            shareURL = nil
+            clearPreview()
+            previewFailed = true
         }
     }
 
@@ -1685,13 +1706,13 @@ struct SharePanelView: View {
 
     private func saveImage() {
         #if os(macOS)
-        guard let data = renderFullData() else { return }
+        guard let data = renderFullData() else { saveMessage = L10n.tr("share.saveFailed", lang: language); return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [exportFormat == .jpeg ? .jpeg : .png]
         panel.nameFieldStringValue = "GameLog-\(exportBaseName)-\(size.rawValue).\(exportFormat.fileExtension)"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
-            try? data.write(to: url)
+            do { try data.write(to: url) } catch { saveMessage = L10n.tr("share.saveFailed", lang: language) }
         }
         #endif
     }

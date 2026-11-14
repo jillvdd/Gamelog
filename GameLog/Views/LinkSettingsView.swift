@@ -63,6 +63,7 @@ struct LinkSettingsView: View {
 
     @State private var statusMessage: String?
     @State private var showingImportConfirm = false
+    @State private var pendingImportURL: URL?
     /// macOS 分享备份：待分享的临时文件 URL + 分享面板锚点触发开关。
     @State private var backupShareURL: URL?
     @State private var showingBackupShare = false
@@ -119,8 +120,15 @@ struct LinkSettingsView: View {
             isPresented: $showingImportConfirm,
             titleVisibility: .visible
         ) {
-            Button(L10n.tr("common.confirm", lang: language)) { importBackup() }
-            Button(L10n.tr("common.cancel", lang: language), role: .cancel) {}
+            Button(L10n.tr("common.confirm", lang: language)) {
+                if let url = pendingImportURL {
+                    pendingImportURL = nil
+                    importBackupData(from: url, requestAccess: true)
+                } else {
+                    importBackup()
+                }
+            }
+            Button(L10n.tr("common.cancel", lang: language), role: .cancel) { pendingImportURL = nil }
         } message: {
             LText("backup.importConfirm")
         }
@@ -471,7 +479,8 @@ struct LinkSettingsView: View {
         #else
         // iOS：裸 UIDocumentPickerViewController（DocumentPicker），不走 SwiftUI fileImporter。
         DocumentPicker.present(types: [.json]) { url in
-            self.importBackupData(from: url, requestAccess: true)
+            self.pendingImportURL = url
+            self.showingImportConfirm = true
         }
         #endif
     }

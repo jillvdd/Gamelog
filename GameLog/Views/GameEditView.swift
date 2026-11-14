@@ -399,6 +399,7 @@ struct GameEditView: View {
                                             Image(systemName: "xmark.circle.fill")
                                         }
                                         .buttonStyle(.plain)
+                                        .accessibilityLabel(L10n.tr("game.removeAlias", [alias], lang: language))
                                         .foregroundStyle(.secondary)
                                     }
                                     .font(.system(size: 12))

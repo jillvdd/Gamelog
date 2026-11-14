@@ -727,3 +727,15 @@
 "library.density.compact" = "Compact Information";
 "library.density.detailed" = "Detailed Information";
 "library.density.title" = "Grid Information Density";
+
+"home.page.banner" = "Home";
+"home.page.spotlight" = "Discover";
+"home.page.favorites" = "Favorites";
+"home.page.stats" = "Statistics";
+"home.page.holdings" = "Collection";
+"group.noneAvailable" = "No groups yet. Create a group first.";
+"game.noCompletions" = "No completion records yet.";
+"game.removeAlias" = "Remove alias %@";
+"share.rendering" = "Rendering preview…";
+"share.previewFailed" = "Could not prepare the share preview.";
+"common.retry" = "Retry";

@@ -283,6 +283,15 @@ struct HomeCarousel: View {
                 // 布局高度改成 44（视觉位移），属于用户拍板的「零观感变化」之外，见 ROADMAP。
                 .frame(width: 20, height: 18)
                 .contentShape(Rectangle())
+                .accessibilityLabel(L10n.tr(["home.page.banner", "home.page.spotlight", "home.page.favorites", "home.page.stats", "home.page.holdings"][i], lang: language))
+                .accessibilityAddTraits(i == page ? .isSelected : [])
+            }
+        }
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: goToPage(min(page + 1, 4))
+            case .decrement: goToPage(max(page - 1, 0))
+            @unknown default: break
             }
         }
         .animation(.easeInOut(duration: 0.2), value: page)
@@ -326,22 +335,21 @@ struct HomeCarousel: View {
                 startPoint: .top, endPoint: .bottom
             )
 
-            HStack(alignment: .bottom, spacing: 14 * contentUnit) {
+            HStack(spacing: 26 * contentUnit) {
                 bannerAvatar
                 VStack(alignment: .leading, spacing: 8 * contentUnit) {
                     Text(verbatim: bannerTitle)
-                        .font(.system(size: 26 * contentUnit, weight: .bold))
+                        .font(.system(size: 34 * contentUnit, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                     Text(verbatim: bannerSubtitle)
-                        .font(.system(size: 15 * contentUnit))
+                        .font(.system(size: 18 * contentUnit))
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(22 * contentUnit)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(30 * contentUnit)
         }
         // 帧定位在前、裁切在后（§40.1 教训：scaledToFill 图不得铺出图区）。
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -376,7 +384,7 @@ struct HomeCarousel: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
         }
-        .frame(width: 44 * contentUnit, height: 44 * contentUnit)
+        .frame(width: 96 * contentUnit, height: 96 * contentUnit)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 3 * contentUnit.rounded(.up)))
         .shadow(color: .black.opacity(0.35), radius: 10 * contentUnit, y: 4 * contentUnit)

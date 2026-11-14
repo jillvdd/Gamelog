@@ -38,7 +38,7 @@ struct GroupPickerSheet: View {
                 .foregroundStyle(.secondary)
 
             if liveGroups.isEmpty {
-                LText("library.noResult")
+                LText("group.noneAvailable")
                     .foregroundStyle(.secondary)
             } else {
                 // 分组多于一屏时可滚（此前固定宽 320 的 VStack 会把多出来的分组直接裁掉）。
