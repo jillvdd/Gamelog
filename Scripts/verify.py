@@ -76,7 +76,7 @@ def main():
             content = entry.read_text()
             header = content[:re.search(r"^import ", content, re.M).start()]
             sources = [ROOT / path for path in dict.fromkeys(re.findall(r"(?:Scripts|GameLog)/[\w/+.-]+\.swift", header))]
-            extra = ["BackupDirty", "StoreLocation", "CollectorCurrency"]
+            extra = ["BackupDirty", "StoreLocation", "CollectorCurrency", "BoundedImageDownload"]
             if key == "data":
                 extra += ["AtomicFile", "NumericInput", "BackupValidation", "LibraryIOGate"]
             sources += [ROOT / f"GameLog/Support/{name}.swift" for name in extra]
@@ -93,8 +93,9 @@ def main():
         failed = len(re.findall(r"^FAIL", text, re.M))
         if failed:
             raise RuntimeError(f"{suite}: {failed} failed assertions")
-        results[suite] = {"exitCode": 0, "passed": passed, "failed": failed}
-        print(f"{suite}: {passed} PASS / {failed} FAIL", flush=True)
+        results[suite] = {"exitCode": 0, "passLines": passed, "failLines": failed}
+        detail = f"{passed} PASS / {failed} FAIL" if passed else "completed successfully (assertion count not reported)"
+        print(f"{suite}: {detail}", flush=True)
 
     resources = {}
     for language in ("zh-Hans", "en", "ja"):
