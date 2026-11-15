@@ -406,6 +406,10 @@ struct GameEditView: View {
                                             aliases.removeAll { $0 == alias }
                                         } label: {
                                             Image(systemName: "xmark.circle.fill")
+                                                #if !os(macOS)
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
+                                                #endif
                                         }
                                         .buttonStyle(.plain)
                                         .accessibilityLabel(L10n.tr("game.removeAlias", [alias], lang: language))

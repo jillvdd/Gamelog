@@ -415,41 +415,45 @@ private struct DetailStatusPicker: View {
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                Picker(L10n.tr("game.status", lang: language), selection: $status) {
-                    ForEach(GameStatus.allCases) { item in
-                        Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
-                            .tag(item)
-                    }
-                }
-                .pickerStyle(.menu)
+                nativeMenuPicker
                 .padding(12)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             } else {
                 GeometryReader { geo in
                     #if os(macOS)
                     if !compact && geo.size.width < CGFloat(GameStatus.allCases.count) * 80 {
-                        Picker(L10n.tr("game.status", lang: language), selection: $status) {
-                            ForEach(GameStatus.allCases) { item in
-                                Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
-                                    .tag(item)
-                            }
-                        }
-                        .pickerStyle(.menu)
+                        nativeMenuPicker
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     } else {
                         statusTrack(width: geo.size.width, height: geo.size.height)
                     }
                     #else
-                    statusTrack(width: geo.size.width, height: geo.size.height)
+                    if geo.size.width < CGFloat(GameStatus.allCases.count) * 44 {
+                        nativeMenuPicker
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    } else {
+                        statusTrack(width: geo.size.width, height: geo.size.height)
+                    }
                     #endif
                 }
-                .frame(height: compact ? 42 : 56)
+                .frame(height: compact ? 44 : 56)
             }
         }
         .background {
             RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
         }
+    }
+
+    private var nativeMenuPicker: some View {
+        Picker(L10n.tr("game.status", lang: language), selection: $status) {
+            ForEach(GameStatus.allCases) { item in
+                Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
+                    .tag(item)
+            }
+        }
+        .pickerStyle(.menu)
     }
 
     private func statusTrack(width: CGFloat, height: CGFloat) -> some View {
