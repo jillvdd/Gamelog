@@ -406,19 +406,44 @@ struct HomeCarousel: View {
 
     // MARK: - ① 主页横幅
 
+    private var resolvedBannerImage: AppImage? {
+        if let bannerImage { return bannerImage }
+        guard let game = liveGames.first, game.isLive else { return nil }
+        return game.heroImage ?? game.landscapeImage
+    }
+
+    @State private var bannerNeedsContrast = false
+
+    /// Sample a tiny thumbnail only when the resolved image changes, not on body updates.
+    private static func isLightBanner(_ image: AppImage) -> Bool {
+        guard let cgImage = image.cgImageValue else { return false }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .low
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return false }
+        let luminances = stride(from: 0, to: pixels.count, by: 4).map { i in
+            0.2126 * Double(pixels[i]) + 0.7152 * Double(pixels[i + 1]) + 0.0722 * Double(pixels[i + 2])
+        }.sorted()
+        return luminances[luminances.count * 3 / 4] > 204
+    }
+
     private var bannerPage: some View {
-        ZStack {
+        let image = resolvedBannerImage
+        return ZStack {
             // 背景：用户自定义图等比填充裁边；无图回退品牌深色渐变（与开屏/分享卡同款配色）。
             // 同 spotlightBackdrop 根治口径：Color.clear 承接尺寸、图做 overlay 永不参与布局
             // （弹性 frame 不钳制布局，任意比例图都会以理想尺寸撑破 ZStack，§46 实证）。
             Color.clear
                 .overlay {
-                    if let image = bannerImage {
-                        Image(appImage: image)
-                            .resizable()
-                            .scaledToFill()
-                    } else if let game = liveGames.first, game.isLive,
-                              let image = game.heroImage ?? game.landscapeImage {
+                    if let image {
                         Image(appImage: image).resizable().scaledToFill()
                     } else {
                         LinearGradient(
@@ -437,12 +462,14 @@ struct HomeCarousel: View {
             // Protect the left-aligned identity against light artwork while leaving
             // the rest of the banner visible. The vertical shade alone is too light
             // at the title's mid-height on white backgrounds.
-            LinearGradient(stops: [
-                .init(color: .black.opacity(0.62), location: 0),
-                .init(color: .black.opacity(0.62), location: 0.48),
-                .init(color: .clear, location: 0.85)
-            ], startPoint: .leading, endPoint: .trailing)
-            .allowsHitTesting(false)
+            if bannerNeedsContrast {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.62), location: 0),
+                    .init(color: .black.opacity(0.62), location: 0.48),
+                    .init(color: .clear, location: 0.85)
+                ], startPoint: .leading, endPoint: .trailing)
+                .allowsHitTesting(false)
+            }
 
             HStack(spacing: 26 * contentUnit) {
                 bannerAvatar
@@ -466,6 +493,9 @@ struct HomeCarousel: View {
         .clipShape(Self.cardShape)
         .overlay(Self.cardShape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .task(id: image.map { ObjectIdentifier($0) }) {
+            bannerNeedsContrast = image.map(Self.isLightBanner) ?? false
+        }
     }
 
     /// 横幅标题：用户自定义（空则回退 app 名）。
