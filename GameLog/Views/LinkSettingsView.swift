@@ -108,7 +108,7 @@ struct LinkSettingsView: View {
                 }
             }
             #if os(macOS)
-            .navigationTitle(backupOnly ? L10n.tr("settings.dataBackups", lang: language) : "")
+            .modifier(BackupNavigationTitle(enabled: backupOnly, title: L10n.tr("settings.dataBackups", lang: language)))
             #else
             .navigationTitle(backupOnly ? L10n.tr("settings.dataBackups", lang: language) : (hideToolbarGlass ? "" : L10n.tr("links.title", lang: language)))
             #endif
@@ -564,3 +564,14 @@ struct LinkSettingsView: View {
 private enum SteamGridDBKeyStatus {
     case idle, checking, valid, invalid
 }
+
+#if os(macOS)
+private struct BackupNavigationTitle: ViewModifier {
+    let enabled: Bool
+    let title: String
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { content.navigationTitle(title) } else { content }
+    }
+}
+#endif
