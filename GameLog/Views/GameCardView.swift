@@ -251,6 +251,18 @@ struct GameCardView: View {
             // 方形网格要单独一档占位：1:1 与 2:3 的格子高度不同，用错档会让行高先塌再弹。
             DeletedModelPlaceholder(style: shape == .square ? .squareGridCard : .gridCard)
         } else if minimalGrid {
+            // Capture the accessible description while the model is known to be live.
+            let platforms = game.platformList.map {
+                Presets.display($0, category: .platform, language: language)
+            }.joined(separator: ", ")
+            let score = game.libraryScore.map {
+                "\(L10n.tr("share.field.score", lang: language)): \(GameBadge.formatScore($0))"
+            }
+            let description = [game.displayName(for: language), platforms,
+                               L10n.tr(game.statusValue.labelKey, lang: language),
+                               game.version.map { L10n.tr($0.labelKey, lang: language) }, score,
+                               game.isFavorite ? L10n.tr("game.favorites", lang: language) : nil]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
             // 极简模式：仅封面 + 右上角胶囊 + 爱心角标（无名称/平台/日期信息行）。
             ZStack(alignment: .topTrailing) {
                 cover
@@ -264,6 +276,8 @@ struct GameCardView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: description))
         } else {
             fullCard
         }
