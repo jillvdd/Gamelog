@@ -99,10 +99,24 @@ struct HomeCarousel: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            pager
-                // 高度 = 实测列宽/比例，硬性定值（见 pageHeight）。
-                .frame(height: max(pageHeight, 80))
-            carouselDots
+            if dynamicTypeSize.isAccessibilitySize {
+                Picker(L10n.tr("home.carousel", lang: language), selection: $page) {
+                    ForEach(0..<Self.pageKeys.count, id: \.self) { index in
+                        Text(verbatim: L10n.tr(Self.pageKeys[index], lang: language)).tag(index)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                accessibilityPage(at: page)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
+                    .clipShape(Self.cardShape)
+            } else {
+                pager
+                    // 高度 = 实测列宽/比例，硬性定值（见 pageHeight）。
+                    .frame(height: max(pageHeight, 80))
+                carouselDots
+            }
         }
         .frame(maxWidth: .infinity)
         // 测准内容列实际宽 → pageWidth（卡片宽高的唯一来源）与 contentUnit 都由此驱动；
@@ -160,7 +174,7 @@ struct HomeCarousel: View {
     /// 卡片盒高 = 基准高 × 字体因子：盒与盒内内容同源等比，任意字体档下的适配关系互同比。
     /// （版式判据不吃这一缩放，见 `usesCompactStatTiles`。）
     private var pageHeight: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? max(pageWidth / aspectRatio, 240) : pageWidth / aspectRatio * dynScale
+        pageWidth / aspectRatio * dynScale
     }
 
     // MARK: - 随机对象解析（ID → Game，已删自愈）
@@ -229,7 +243,7 @@ struct HomeCarousel: View {
         ScrollView(.horizontal) {
             HStack(spacing: 18) {
                 ForEach(0..<5, id: \.self) { i in
-                    carouselPage(at: i)
+                    pageView(at: i)
                         .frame(width: pageWidth, height: pageHeight)
                         .clipped()
                 }
@@ -243,7 +257,7 @@ struct HomeCarousel: View {
         // iOS：TabView 分页自身把每页钳到视口宽；高度用同一实测值，比例恒定。
         TabView(selection: $page) {
             ForEach(0..<5, id: \.self) { i in
-                carouselPage(at: i)
+                pageView(at: i)
                     .frame(height: max(pageHeight, 80))
                     .clipped()
                     .tag(i)
@@ -251,20 +265,6 @@ struct HomeCarousel: View {
         }
         .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
         #endif
-    }
-
-    @ViewBuilder
-    private func carouselPage(at index: Int) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            ScrollView(.vertical) {
-                accessibilityPage(at: index)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
-            .clipShape(Self.cardShape)
-        } else {
-            pageView(at: index)
-        }
     }
 
     @ViewBuilder
@@ -370,6 +370,8 @@ struct HomeCarousel: View {
 
     /// 分页圆点：当前页拉长高亮、其余灰点；**整块可点跳页**——macOS 在 `withAnimation` 里改
     /// `page` 会带动画滚动（`.scrollPosition` 绑定遵守动画事务），iOS TabView 选中变化自带动画。
+    private static let pageKeys = ["home.page.banner", "home.page.spotlight", "home.page.favorites", "home.page.stats", "home.page.holdings"]
+
     private var carouselDots: some View {
         HStack(spacing: 0) {
             ForEach(0..<5, id: \.self) { i in
@@ -385,7 +387,7 @@ struct HomeCarousel: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.tr("home.carousel", lang: language))
-        .accessibilityValue(L10n.tr(["home.page.banner", "home.page.spotlight", "home.page.favorites", "home.page.stats", "home.page.holdings"][page], lang: language))
+        .accessibilityValue(L10n.tr(Self.pageKeys[page], lang: language))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: goToPage(min(page + 1, 4))
