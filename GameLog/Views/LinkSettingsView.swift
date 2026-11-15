@@ -107,8 +107,10 @@ struct LinkSettingsView: View {
                     Color.clear
                 }
             }
-            #if !os(macOS)
-            .navigationTitle(hideToolbarGlass ? "" : L10n.tr("links.title", lang: language))
+            #if os(macOS)
+            .navigationTitle(backupOnly ? L10n.tr("settings.dataBackups", lang: language) : "")
+            #else
+            .navigationTitle(backupOnly ? L10n.tr("settings.dataBackups", lang: language) : (hideToolbarGlass ? "" : L10n.tr("links.title", lang: language)))
             #endif
         }
         .sheet(isPresented: $showingAdd) {
@@ -124,7 +126,7 @@ struct LinkSettingsView: View {
         // 这三个 modifier 是 key 校验的**唯一驱动**，必须跟着这一节走：
         // 留在设置页就会静默失效（那一页已经不认识这个 key 了）。
         .onAppear { if !backupOnly { validateKey() } }
-        .onChange(of: steamGridDBKey) { _, _ in validateKey() }
+        .onChange(of: steamGridDBKey) { _, _ in if !backupOnly { validateKey() } }
         .onChange(of: autoBackup) { _, enabled in if enabled { AutoBackup.shared.scheduleWrite() } }
         .onDisappear { keyValidationTask?.cancel() }
         .confirmationDialog(

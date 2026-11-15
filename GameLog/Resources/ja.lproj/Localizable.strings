@@ -749,3 +749,5 @@
 "home.shuffle" = "別のゲームを選ぶ";
 
 "startup.maintenanceFailed" = "ライブラリのメンテナンスを完了できませんでした。ライブラリは引き続き使用できます。再試行するにはアプリを再起動してください。";
+
+"settings.dataBackups" = "データとバックアップ";

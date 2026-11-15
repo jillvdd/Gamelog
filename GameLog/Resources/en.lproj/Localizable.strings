@@ -749,3 +749,5 @@
 "home.shuffle" = "Pick another game";
 
 "startup.maintenanceFailed" = "Library maintenance could not be completed. Your library is still available. Restart the app to retry.";
+
+"settings.dataBackups" = "Data & backups";

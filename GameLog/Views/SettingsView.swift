@@ -243,7 +243,7 @@ struct SettingsView: View {
             }
 
             Section(L10n.tr("settings.storage", lang: language)) {
-                Button(language == "zh-Hans" ? "资料与备份" : language == "ja" ? "データとバックアップ" : "Data & backups") { showingBackups = true }
+                Button(L10n.tr("settings.dataBackups", lang: language)) { showingBackups = true }
                     .appStandardButton()
                 Text(verbatim: L10n.tr("settings.cacheSize", [ByteFormat.fileSize(cacheSizeBytes)], lang: language))
                     .font(.callout)
