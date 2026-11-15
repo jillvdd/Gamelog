@@ -748,3 +748,5 @@
 "validation.completedRequirements" = "此状态需要填写评价标题并至少评一个维度。";
 
 "home.shuffle" = "换一款";
+
+"startup.maintenanceFailed" = "资料库维护未能完成。你仍可使用资料库，重启应用后将再次尝试。";

@@ -747,3 +747,5 @@
 "validation.completedRequirements" = "A review title and at least one score are required for this status.";
 
 "home.shuffle" = "Pick another game";
+
+"startup.maintenanceFailed" = "Library maintenance could not be completed. Your library is still available. Restart the app to retry.";

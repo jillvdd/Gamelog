@@ -65,6 +65,7 @@ struct GameLogApp: App {
                     try PlatformMigration.migrate(in: ModelContext(container))
                 } catch {
                     NSLog("GameLog: PlatformMigration save failed: \(error)")
+                    await MainActor.run { AppErrors.shared.report(error, key: "startup.maintenanceFailed") }
                 }
             }
             return container

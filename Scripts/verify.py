@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataSmokeTest",
           "share": "ShareRenderTest", "keychain": "KeychainSelftest",
           "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression",
-          "layout": "AdaptiveLayoutTest", "artwork": "ArtworkDownloadTest"}
+          "layout": "AdaptiveLayoutTest", "artwork": "ArtworkDownloadTest",
+          "currency": "CollectorCurrencyTest", "recovery-store": "StartupRecoveryStoreTest",
+          "recovery-import": "StartupRecoveryImporterTest"}
 
 
 def main():
@@ -62,9 +64,13 @@ def main():
             sources = [ROOT / "GameLog/Support/AdaptiveLayout.swift", entry]
         elif key == "artwork":
             sources = [ROOT / "GameLog/Support/BoundedImageDownload.swift", entry]
+        elif key == "currency":
+            sources = [ROOT / "GameLog/Support/CollectorCurrency.swift", ROOT / "GameLog/Support/PriceFormat.swift", entry]
+        elif key == "recovery-store":
+            sources = [ROOT / "GameLog/Support/AtomicFile.swift", ROOT / "GameLog/Support/StartupRecoveryStore.swift", entry]
         elif key in ("keychain", "keychain-faults"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
-        elif key == "safety":
+        elif key in ("safety", "recovery-import"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift"] + sorted(p for p in (ROOT / "GameLog").rglob("*.swift") if p.name != "GameLogApp.swift")
         else:
             content = entry.read_text()
