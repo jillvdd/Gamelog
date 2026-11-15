@@ -22,7 +22,7 @@ func measure(_ name: String, _ action: () -> Int) {
         samples.append(Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15)
     }
     samples.sort()
-    print("\(name): median \(String(format: "%.2f", samples[3])) ms, p95 \(String(format: "%.2f", samples[6])) ms, checksum \(checksum)")
+    print("\(name): median \(String(format: "%.2f", samples[3])) ms, max \(String(format: "%.2f", samples[6])) ms, checksum \(checksum)")
 }
 for size in [1000, 10000] {
     var games: [Game] = []

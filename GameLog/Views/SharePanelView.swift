@@ -272,6 +272,7 @@ struct SharePanelView: View {
             .onChange(of: overviewTitle) { _, _ in scheduleRerender() }
             .onChange(of: groupTitle) { _, _ in scheduleRerender() }
             .onChange(of: language) { _, _ in scheduleRerender() }
+            .onChange(of: currencyRaw) { _, _ in scheduleRerender() }
             .onChange(of: languageFollow) { _, _ in scheduleRerender() }
             .onChange(of: languageOverride) { _, _ in scheduleRerender() }
             .onChange(of: games) { _, newGames in
