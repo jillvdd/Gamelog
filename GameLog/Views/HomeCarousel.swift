@@ -434,6 +434,16 @@ struct HomeCarousel: View {
                 startPoint: .top, endPoint: .bottom
             )
 
+            // Protect the left-aligned identity against light artwork while leaving
+            // the rest of the banner visible. The vertical shade alone is too light
+            // at the title's mid-height on white backgrounds.
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.62), location: 0),
+                .init(color: .black.opacity(0.62), location: 0.48),
+                .init(color: .clear, location: 0.85)
+            ], startPoint: .leading, endPoint: .trailing)
+            .allowsHitTesting(false)
+
             HStack(spacing: 26 * contentUnit) {
                 bannerAvatar
                 VStack(alignment: .leading, spacing: 8 * contentUnit) {
