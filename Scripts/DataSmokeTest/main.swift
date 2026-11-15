@@ -2253,6 +2253,18 @@ do {
     check("归一化: 全角与半角等价（Ｔ == T）",
           GameLinker.normalizedTitle("ＭＯＮＳＴＥＲ ＨＵＮＴＥＲ") == "monsterhunter"
           && GameLinker.normalizedTitle("Monster Hunter") == "monsterhunter")
+
+    // Candidate names can be updated after construction by the import coordinator.
+    var mutableCandidate = mkCandidate(["Old name"], [])
+    mutableCandidate.names.append("Ｐｏｋémon")
+    check("匹配缓存: 追加名称后可匹配", GameLinker.match(mkDTO("missing", "Pokemon"), among: [mutableCandidate])?.index == 0)
+    mutableCandidate.names = ["新名称"]
+    check("匹配缓存: 替换名称后旧名失效", GameLinker.match(mkDTO("missing", "Pokemon"), among: [mutableCandidate]) == nil
+          && GameLinker.match(mkDTO("missing", "新名称"), among: [mutableCandidate])?.index == 0)
+    let sameNames = mkCandidate(["Café", "CAFE"], [])
+    check("匹配缓存: 同一游戏重复别名不产生歧义", GameLinker.match(mkDTO("missing", "cafe"), among: [sameNames])?.index == 0)
+    check("匹配缓存: 不同游戏同名仍有歧义", GameLinker.match(mkDTO("missing", "cafe"), among: [sameNames, mkCandidate(["cafe"], [])]) == nil)
+    check("匹配缓存: 符号标题不会匹配空名称", GameLinker.match(mkDTO("missing", "™"), among: [mkCandidate(["®"], [])]) == nil)
     check("归一化: 变音符号折叠（Pokémon → pokemon）",
           GameLinker.normalizedTitle("Pokémon") == "pokemon")
     check("归一化: ™/®/标点/空格全部消失",

@@ -52,12 +52,16 @@ enum GameLinker {
     /// 必须按 Game 分组而不是摊平成一个数组，否则「一个 Game 的名字与它自己的别名相同」
     /// 会被数成两个候选，判定结果反过来变成「有歧义，不匹配」。
     struct LinkCandidate: Equatable {
-        var names: [String]
+        var names: [String] {
+            didSet { normalizedNames = Set(names.map(GameLinker.normalizedTitle)) }
+        }
         var clues: [Clue]
+        private(set) var normalizedNames: Set<String>
 
         init(names: [String] = [], clues: [Clue] = []) {
             self.names = names
             self.clues = clues
+            self.normalizedNames = Set(names.map(GameLinker.normalizedTitle))
         }
     }
 
@@ -99,7 +103,7 @@ enum GameLinker {
 
         var hit: Int?
         for (index, candidate) in candidates.enumerated() {
-            guard candidate.names.contains(where: { normalizedTitle($0) == target }) else { continue }
+            guard candidate.normalizedNames.contains(target) else { continue }
             // 两个候选同名时不猜：并错了不可逆，留给用户手动选。
             if hit != nil { return nil }
             hit = index
