@@ -9,6 +9,8 @@ import argparse
 import collections
 import json
 import os
+import plistlib
+import uuid
 from pathlib import Path
 import re
 import subprocess
@@ -83,12 +85,24 @@ def main():
         binary = out / suite
         command = [str(swift), "-sdk", str(sdk), "-plugin-path", str(plugins),
                    "-module-cache-path", str(out / "module-cache"), "-o", str(binary)]
+        if key == "recovery-import":
+            command.append("-DDEBUG")
         if key == "artwork":
             command.append("-parse-as-library")
         run(suite + "-compile", command + list(map(str, dict.fromkeys(sources))))
         suite_home = Path(tempfile.mkdtemp(prefix=suite + "-", dir=home))
         env["CFFIXED_USER_HOME"] = str(suite_home)
-        text = run(suite + "-run", [str(binary)], timeout=600)
+        run_command = [str(binary)]
+        if key == "recovery-import":
+            bundle = out / (suite + ".app") / "Contents"
+            executable = bundle / "MacOS" / suite
+            executable.parent.mkdir(parents=True, exist_ok=True)
+            binary.replace(executable)
+            bundle_id = "org.gamelog.recoverytest." + uuid.uuid4().hex
+            (bundle / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle_id, "CFBundleExecutable": suite, "CFBundlePackageType": "APPL"}))
+            env["GAMELOG_TEST_BUNDLE_ID"] = bundle_id
+            run_command = [str(executable), "--gamelog-test-root", str(suite_home)]
+        text = run(suite + "-run", run_command, timeout=600)
         passed = len(re.findall(r"^PASS", text, re.M))
         failed = len(re.findall(r"^FAIL", text, re.M))
         if failed:

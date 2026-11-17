@@ -5,8 +5,12 @@ guard let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"], home.
       URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path == URL(fileURLWithPath: home).resolvingSymlinksInPath().path else {
     fatalError("isolated home required")
 }
-let root = URL(fileURLWithPath: home).appendingPathComponent("recovery-test")
-try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+guard let bundleID = ProcessInfo.processInfo.environment["GAMELOG_TEST_BUNDLE_ID"],
+      bundleID.hasPrefix("org.gamelog.recoverytest."), Bundle.main.bundleIdentifier == bundleID,
+      StoreLocation.appSupportDirectory.path.hasPrefix(home + "/") else { fatalError("isolated bundle and support directory required") }
+let rootLocation = URL(fileURLWithPath: home).appendingPathComponent("recovery-test")
+try FileManager.default.createDirectory(at: rootLocation, withIntermediateDirectories: true)
+let root = rootLocation.resolvingSymlinksInPath()
 let original = root.appendingPathComponent("original.store")
 let originalBytes = Data("original store and associated files untouched".utf8)
 try originalBytes.write(to: original)
@@ -21,13 +25,44 @@ game.groups = [group]
 let completion = Completion(platform: "PC", date: nil, degree: "Complete")
 completion.game = game
 game.completions = [completion]
+let copy = PhysicalCopy(version: "Legacy edition", priceZh: 12.5, priceJa: 1200, priceEn: 35)
+copy.game = game
+game.copies = [copy]
+UserCustomization.setUsername("Backup name")
+UserCustomization.setBannerTitle("Backup banner")
 let source = root.appendingPathComponent("backup.json")
 try BackupManager.encode(games: [game], groups: [group]).write(to: source)
+UserCustomization.setUsername("Local name")
+UserCustomization.setBannerTitle("Local banner")
+let ordinarySchema = Schema([Game.self, Completion.self, GameGroup.self, LinkedAccount.self, ExternalGameRecord.self])
+let ordinaryContainer = try ModelContainer(for: ordinarySchema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+let ordinaryContext = ModelContext(ordinaryContainer)
+try await AutoBackup().importBackup(fromFile: source, into: ordinaryContext, requestAccess: false)
+let ordinaryGames = try ordinaryContext.fetch(FetchDescriptor<Game>())
+guard let ordinaryCopy = ordinaryGames.first?.copies.first, ordinaryCopy.priceZh == 12.5,
+      ordinaryCopy.priceJa == 1200, ordinaryCopy.priceEn == 35 else { fatalError("ordinary import lost legacy price slots") }
+guard UserDefaults.standard.string(forKey: UserCustomization.usernameKey) == "Backup name",
+      UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey) == "Backup banner" else { fatalError("ordinary import did not restore appearance") }
+UserCustomization.setUsername("Local name")
+UserCustomization.setBannerTitle("Local banner")
+// Historical version-1 backups predate account, record, and customization fields.
+var legacy = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as! [String: Any]
+for key in ["accounts", "records", "username", "avatarBase64", "iconBase64", "bannerTitle", "bannerSubtitle", "bannerBackgroundBase64"] { legacy.removeValue(forKey: key) }
+let legacySource = root.appendingPathComponent("legacy-backup.json")
+try JSONSerialization.data(withJSONObject: legacy).write(to: legacySource)
+let legacyPrepared = try await StartupRecoveryImporter.prepare(source: legacySource, requestAccess: false, recovery: recovery)
+let legacyGames = try ModelContext(legacyPrepared.container).fetch(FetchDescriptor<Game>())
+guard let legacyCopy = legacyGames.first?.copies.first, legacyCopy.priceZh == 12.5,
+      legacyCopy.priceJa == 1200, legacyCopy.priceEn == 35 else { fatalError("legacy recovery lost price slots") }
 let prepared = try await StartupRecoveryImporter.prepare(source: source, requestAccess: false, recovery: recovery)
+guard UserDefaults.standard.string(forKey: UserCustomization.usernameKey) == "Local name",
+      UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey) == "Local banner" else { fatalError("startup recovery changed local appearance") }
 let context = ModelContext(prepared.container)
 let games = try context.fetch(FetchDescriptor<Game>())
 guard games.count == 1, games[0].name == game.name, games[0].coverData == cover,
-      games[0].groups.first?.name == group.name, games[0].completions.count == 1 else { fatalError("restored content mismatch") }
+      games[0].groups.first?.name == group.name, games[0].completions.count == 1,
+      games[0].copies.first?.priceZh == 12.5, games[0].copies.first?.priceJa == 1200,
+      games[0].copies.first?.priceEn == 35 else { fatalError("restored content mismatch") }
 guard try recovery.active()?.store == old.appendingPathComponent("GameLog.store") else { fatalError("staging published early") }
 let invalid = root.appendingPathComponent("invalid.json")
 try Data("{\"games\":[{".utf8).write(to: invalid)
@@ -47,6 +82,8 @@ guard try recovery.active()?.store == old.appendingPathComponent("GameLog.store"
 try recovery.publish(prepared.workspace) { _ in
     guard case .nonEmpty = LibraryIntegrity.probe(ModelContext(prepared.container)) else { throw ImportError.emptyBackup }
 }
+guard UserDefaults.standard.string(forKey: UserCustomization.usernameKey) == "Local name",
+      UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey) == "Local banner" else { fatalError("publishing recovery changed local appearance") }
 let selected = try recovery.active()!
 guard selected.backupDirectory == prepared.workspace.appendingPathComponent("Backups", isDirectory: true),
       selected.store == prepared.workspace.appendingPathComponent("GameLog.store") else { fatalError("wrong active selection") }

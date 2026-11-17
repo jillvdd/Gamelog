@@ -33,6 +33,19 @@ try check(firstSelection.backupDirectory(in: documents) == visibleBackup, "backu
 let second = try recovery.createWorkspace()
 try makeStore(second, "second")
 try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "interrupted staging changed selection")
+let activeManifest = root.appendingPathComponent("active.json")
+let previousManifest = try Data(contentsOf: activeManifest)
+// Deny creating AtomicFile's temporary file only after path validation succeeds.
+var rejectedWrite = false
+do {
+    try recovery.publish(second) { _ in
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)
+    }
+} catch { rejectedWrite = true }
+try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+try check(rejectedWrite, "read-only directory did not reject publication")
+try check(try Data(contentsOf: activeManifest) == previousManifest, "write failure changed manifest")
+try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "write failure changed selection")
 try recovery.publish(second) { _ in }
 try check(try recovery.active()?.store == second.appendingPathComponent("GameLog.store"), "second publication failed")
 try check(try recovery.active()!.backupDirectory(in: documents) != visibleBackup, "recovered libraries share a backup directory")
