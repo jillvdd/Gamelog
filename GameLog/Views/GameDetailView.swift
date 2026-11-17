@@ -1405,19 +1405,28 @@ struct GameDetailView: View {
         }
     }
 
+    @ViewBuilder
     private var editorialSummary: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) {
-                editorialScore
-                completionSummary
-                Spacer(minLength: 16)
-                editorialStatus
+        if dynamicTypeSize.isAccessibilitySize {
+            editorialSummaryStack
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    editorialScore
+                    completionSummary
+                    Spacer(minLength: 16)
+                    editorialStatus
+                }
+                editorialSummaryStack
             }
-            VStack(alignment: .leading, spacing: 12) {
-                editorialScore
-                completionSummary
-                editorialStatus
-            }
+        }
+    }
+
+    private var editorialSummaryStack: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            editorialScore
+            completionSummary
+            editorialStatus
         }
     }
 
@@ -1452,6 +1461,7 @@ struct GameDetailView: View {
             }
         }
         .pickerStyle(.menu)
+        .fixedSize(horizontal: true, vertical: false)
         .frame(minHeight: 44)
         .padding(.horizontal, 8)
         .background(.thinMaterial, in: Capsule())
