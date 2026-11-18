@@ -1454,18 +1454,28 @@ struct GameDetailView: View {
     }
 
     private var editorialStatus: some View {
-        Picker(L10n.tr("game.status", lang: language), selection: $detailStatus) {
+        Menu {
             ForEach(GameStatus.allCases) { status in
-                Label(L10n.tr(status.labelKey, lang: language), systemImage: status.statusIcon)
-                    .tag(status)
+                Button {
+                    detailStatus = status
+                } label: {
+                    Label(L10n.tr(status.labelKey, lang: language),
+                          systemImage: status == detailStatus ? "checkmark" : status.statusIcon)
+                }
+                .accessibilityAddTraits(status == detailStatus ? .isSelected : [])
             }
+        } label: {
+            Label(L10n.tr(detailStatus.labelKey, lang: language), systemImage: detailStatus.statusIcon)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
         }
-        .pickerStyle(.menu)
-        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(L10n.tr("game.status", lang: language))
+        .accessibilityValue(L10n.tr(detailStatus.labelKey, lang: language))
         .frame(minHeight: 44)
         .padding(.horizontal, 8)
         .background(.thinMaterial, in: Capsule())
     }
+
     #endif
 
     // MARK: - 头部
