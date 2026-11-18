@@ -15,6 +15,10 @@ struct BannerSearchSheet: View {
     @State private var candidates: [SteamGridDBGrid] = []
     @State private var isLoading = false
     @State private var downloadingURL: String?
+    private enum RetryAction {
+        case search, list(SteamGridDBGameHit), download(SteamGridDBGrid)
+    }
+    @State private var retryAction: RetryAction?
     @State private var errorMessage: String?
     @State private var hasSearched = false
     @State private var generation = 0
@@ -49,7 +53,7 @@ struct BannerSearchSheet: View {
                     Text(verbatim: errorMessage)
                         .font(.callout)
                         .foregroundStyle(.red)
-                    Button(L10n.tr("common.retry", lang: language)) { scheduleSearch(searchText) }
+                    Button(L10n.tr("common.retry", lang: language)) { retry() }
                 }
             }
 
@@ -137,6 +141,8 @@ struct BannerSearchSheet: View {
                     downloadingURL = nil
                     selectedGame = nil
                     candidates = []
+                    errorMessage = nil
+                    retryAction = nil
                 } label: {
                     LText("common.back")
                         .font(.callout)
@@ -202,18 +208,15 @@ struct BannerSearchSheet: View {
     // MARK: - 逻辑（防抖即时搜索 + 代际守卫）
 
     private func searchNow() {
-        searchTask?.cancel()
-        generation += 1
-        isLoading = false
-        let term = searchText.trimmingCharacters(in: .whitespaces)
-        guard !term.isEmpty else { return }
-        let gen = generation
-        searchTask = Task { await performSearch(term: term, generation: gen) }
+        scheduleSearch(searchText, debounce: false)
     }
 
-    private func scheduleSearch(_ newValue: String) {
+    private func scheduleSearch(_ newValue: String, debounce: Bool = true) {
         searchTask?.cancel()
         generation += 1
+        downloadingURL = nil
+        errorMessage = nil
+        retryAction = nil
         isLoading = false
         selectedGame = nil
         candidates = []
@@ -226,7 +229,7 @@ struct BannerSearchSheet: View {
         }
         let gen = generation
         let task = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            if debounce { try? await Task.sleep(nanoseconds: 300_000_000) }
             guard !Task.isCancelled, gen == generation else { return }
             await performSearch(term: term, generation: gen)
         }
@@ -235,6 +238,7 @@ struct BannerSearchSheet: View {
 
     private func performSearch(term: String, generation: Int) async {
         errorMessage = nil
+        retryAction = nil
         isLoading = true
         do {
             let hits = try await client.search(term: term)
@@ -248,15 +252,19 @@ struct BannerSearchSheet: View {
             results = []
             hasSearched = false
             errorMessage = L10n.tr("cover.searchFailed", lang: language)
+            retryAction = .search
         }
     }
 
     private func loadCandidates(for game: SteamGridDBGameHit) {
+        searchTask?.cancel()
         generation += 1
         let gen = generation
         selectedGame = game
         candidates = []
+        downloadingURL = nil
         errorMessage = nil
+        retryAction = nil
         isLoading = true
         Task {
             do {
@@ -268,6 +276,7 @@ struct BannerSearchSheet: View {
                 guard gen == generation else { return }
                 isLoading = false
                 errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                retryAction = .list(game)
             }
         }
     }
@@ -275,6 +284,8 @@ struct BannerSearchSheet: View {
     /// 下载选中图 → 进裁切小窗（不直接存：让用户自选背景区域，裁完比例才与横幅一致）。
     private func download(_ grid: SteamGridDBGrid) {
         downloadingURL = grid.url
+        errorMessage = nil
+        retryAction = nil
         generation += 1
         let gen = generation
         Task {
@@ -282,13 +293,27 @@ struct BannerSearchSheet: View {
                 let data = try await client.fetchImage(urlString: grid.url)
                 guard gen == generation else { return }
                 downloadingURL = nil
-                guard let image = AppImage(data: data) else { return }
+                guard let image = AppImage(data: data) else {
+                    errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                    retryAction = .download(grid)
+                    return
+                }
                 pendingCrop = image
             } catch {
                 guard gen == generation else { return }
                 downloadingURL = nil
                 errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                retryAction = .download(grid)
             }
+        }
+    }
+
+    private func retry() {
+        switch retryAction {
+        case .search: searchNow()
+        case .list(let game): loadCandidates(for: game)
+        case .download(let grid): download(grid)
+        case nil: break
         }
     }
 }

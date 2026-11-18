@@ -24,6 +24,10 @@ struct CoverSearchSheet: View {
     @State private var isLoadingMoreGrids = false
     @State private var isLoading = false
     @State private var downloadingGrid: Int?
+    private enum RetryAction {
+        case search, list(SteamGridDBGameHit), download(SteamGridDBGrid), page
+    }
+    @State private var retryAction: RetryAction?
     @State private var errorMessage: String?
     @State private var hasSearched = false
     @State private var searchGeneration = 0
@@ -42,7 +46,7 @@ struct CoverSearchSheet: View {
                 LText(kind.searchTitleKey)
                     .font(.headline)
                 Spacer()
-                Button(L10n.tr("cover.close", lang: language)) { downloadGeneration += 1; searchTask?.cancel(); thumbTask?.cancel(); dismiss() }
+                Button(L10n.tr("cover.close", lang: language)) { downloadGeneration += 1; searchGeneration += 1; searchTask?.cancel(); thumbTask?.cancel(); dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
 
@@ -56,7 +60,7 @@ struct CoverSearchSheet: View {
                     Text(verbatim: errorMessage)
                         .font(.callout)
                         .foregroundStyle(.red)
-                    Button(L10n.tr("common.retry", lang: language)) { scheduleSearch(searchText) }
+                    Button(L10n.tr("common.retry", lang: language)) { retry() }
                 }
             }
 
@@ -86,6 +90,7 @@ struct CoverSearchSheet: View {
         // 否则慢网下载完成后仍会把封面写进已关闭面板背后的表单。
         .onDisappear {
             downloadGeneration += 1
+            searchGeneration += 1
             searchTask?.cancel()
             thumbTask?.cancel()
         }
@@ -164,6 +169,9 @@ struct CoverSearchSheet: View {
                     downloadingGrid = nil
                     selectedGame = nil
                     grids = []
+                    isLoadingMoreGrids = false
+                    errorMessage = nil
+                    retryAction = nil
                 } label: {
                     LText("common.back")
                         .font(.callout)
@@ -206,7 +214,7 @@ struct CoverSearchSheet: View {
                             }
                             .appStandardButton()
                             .controlSize(.small)
-                            .disabled(isLoadingMoreGrids)
+                            .disabled(isLoadingMoreGrids || downloadingGrid != nil)
                             Text(verbatim: "\(grids.count) / \(gridTotal)")
                                 .font(.caption)
                                 .monospacedDigit()
@@ -285,21 +293,19 @@ struct CoverSearchSheet: View {
 
     /// 即时搜索（点按钮 / 回车）。
     private func searchNow() {
-        searchTask?.cancel()
-        thumbTask?.cancel()
-        searchGeneration += 1
-        isLoading = false
-        let term = searchText.trimmingCharacters(in: .whitespaces)
-        guard !term.isEmpty else { return }
-        let gen = searchGeneration
-        searchTask = Task { await performSearch(term: term, generation: gen) }
+        scheduleSearch(searchText, debounce: false)
     }
 
     /// 输入防抖：停止输入约 300ms 后才真正搜索；连发请求只保留最后一个生效。
-    private func scheduleSearch(_ newValue: String) {
+    private func scheduleSearch(_ newValue: String, debounce: Bool = true) {
         searchTask?.cancel()
         thumbTask?.cancel()
         searchGeneration += 1
+        downloadGeneration += 1
+        downloadingGrid = nil
+        isLoadingMoreGrids = false
+        errorMessage = nil
+        retryAction = nil
         isLoading = false
         // 改动搜索词说明要重新搜索，退回结果视图
         selectedGame = nil
@@ -314,7 +320,7 @@ struct CoverSearchSheet: View {
         }
         let gen = searchGeneration
         let task = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            if debounce { try? await Task.sleep(nanoseconds: 300_000_000) }
             guard !Task.isCancelled, gen == searchGeneration else { return }
             await performSearch(term: term, generation: gen)
         }
@@ -323,6 +329,7 @@ struct CoverSearchSheet: View {
 
     private func performSearch(term: String, generation: Int) async {
         errorMessage = nil
+        retryAction = nil
         isLoading = true
         do {
             let hits = try await client.search(term: term)
@@ -342,6 +349,7 @@ struct CoverSearchSheet: View {
             thumbURLs = [:]
             hasSearched = false
             errorMessage = L10n.tr("cover.searchFailed", lang: language)
+            retryAction = .search
         }
     }
 
@@ -398,13 +406,19 @@ struct CoverSearchSheet: View {
     }
 
     private func loadGrids(for game: SteamGridDBGameHit) {
+        searchTask?.cancel()
+        thumbTask?.cancel()
+        searchGeneration += 1
         downloadGeneration += 1
         let gen = downloadGeneration
         selectedGame = game
         grids = []
         gridTotal = 0
         gridPage = 0
+        isLoadingMoreGrids = false
+        downloadingGrid = nil
         errorMessage = nil
+        retryAction = nil
         isLoading = true
         Task {
             do {
@@ -414,26 +428,33 @@ struct CoverSearchSheet: View {
                 grids = candidates
                 // gridTotal 必须取服务器 total（全部页数），不能取第 0 页 count——否则
                 // `grids.count < gridTotal` 永假，「加载更多」永不出现（2026-09-05 审计实锤）。
-                gridTotal = await client.artworkTotal(for: game.id, kind: kind, firstPageCount: candidates.count)
+                let total = await client.artworkTotal(for: game.id, kind: kind, firstPageCount: candidates.count)
+                guard gen == downloadGeneration else { return }
+                gridTotal = total
                 gridPage = 0
                 isLoading = false
             } catch {
                 guard gen == downloadGeneration else { return }
                 isLoading = false
                 errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                retryAction = .list(game)
             }
         }
     }
 
     /// 加载下一页封面(热门游戏数百张,分页渐进浏览)。
     private func loadMoreGrids() {
-        guard kind.supportsPaging, !isLoadingMoreGrids, grids.count < gridTotal else { return }
+        guard kind.supportsPaging, !isLoadingMoreGrids, downloadingGrid == nil, grids.count < gridTotal else { return }
+        guard let game = selectedGame else { return }
         isLoadingMoreGrids = true
+        errorMessage = nil
+        retryAction = nil
         let gen = downloadGeneration
         let nextPage = gridPage + 1
         Task {
             do {
-                guard let page = try await client.artworkPage(for: selectedGame?.id ?? 0, kind: kind, page: nextPage) else {
+                guard let page = try await client.artworkPage(for: game.id, kind: kind, page: nextPage) else {
+                    if gen == downloadGeneration { isLoadingMoreGrids = false }
                     return // 不分页的类型不会走到这里（supportsPaging 已挡）。
                 }
                 guard gen == downloadGeneration else { return }
@@ -443,12 +464,17 @@ struct CoverSearchSheet: View {
             } catch {
                 guard gen == downloadGeneration else { return }
                 isLoadingMoreGrids = false
+                errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                retryAction = .page
             }
         }
     }
 
     private func download(_ grid: SteamGridDBGrid) {
         downloadingGrid = grid.id
+        isLoadingMoreGrids = false
+        errorMessage = nil
+        retryAction = nil
         downloadGeneration += 1
         let gen = downloadGeneration
         Task {
@@ -465,7 +491,18 @@ struct CoverSearchSheet: View {
                 guard gen == downloadGeneration else { return }
                 downloadingGrid = nil
                 errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                retryAction = .download(grid)
             }
+        }
+    }
+
+    private func retry() {
+        switch retryAction {
+        case .search: searchNow()
+        case .list(let game): loadGrids(for: game)
+        case .download(let grid): download(grid)
+        case .page: loadMoreGrids()
+        case nil: break
         }
     }
 }
