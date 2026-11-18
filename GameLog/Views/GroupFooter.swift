@@ -8,56 +8,81 @@ struct PlatformBarRow: View {
     let language: String
 
     /// 平台名字号：图标放大后（非白底 ×1.5）文字随之放大，视觉协调。
-    private let nameFontSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var nameFontSize: CGFloat = 14
 
     /// 条形可视部分的最小宽度（极窄单元格时）。
     private let barMinWidth: CGFloat = 30
 
-    /// 整行宽度（背景测量填充，不影响行自然高度）。
-    @State private var rowWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let iconW = PlatformIcon.displayWidth(platform: platform, size: 14)
         let name = Presets.display(platform, category: .platform, language: language)
-        return HStack(spacing: 12) {
-            // 图标固定宽度区域：放大图标不挤压、不与文字重叠。
+        PlatformRowLayout(forceStacked: dynamicTypeSize.isAccessibilitySize, barMinWidth: barMinWidth) {
             PlatformIcon(platform: platform, size: 14)
                 .frame(width: iconW, alignment: .leading)
-            // 平台名：占满剩余宽度，过长自动缩放（不省略、不溢出重叠）。
             Text(verbatim: name)
                 .font(.system(size: nameFontSize))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            // 条形图：固定宽度（整行的 38%，不随名字伸缩），保底 barMinWidth。
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.accentColor.opacity(0.15))
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: max(barWidth, barMinWidth) * CGFloat(count) / CGFloat(maxCount))
+                .fixedSize(horizontal: false, vertical: true)
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.accentColor.opacity(0.15))
+                    Capsule().fill(Color.accentColor)
+                        .frame(width: proxy.size.width * CGFloat(count) / CGFloat(max(maxCount, 1)))
+                }
             }
-            .frame(width: max(barWidth, barMinWidth))
             .frame(height: 12)
-            // 计数。
             Text(verbatim: "\(count)")
                 .font(.system(size: nameFontSize))
                 .monospacedDigit()
-                .frame(width: 32, alignment: .trailing)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 32, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { rowWidth = proxy.size.width }
-                    // 窗口缩放 / 旋转后行宽变化同步更新，条形保持 38% 比例。
-                    .onChange(of: proxy.size.width) { _, newValue in rowWidth = newValue }
-            }
-        )
+    }
+}
+
+/// Measures the row directly so resizing never writes geometry back into view state.
+private struct PlatformRowLayout: Layout {
+    let forceStacked: Bool
+    let barMinWidth: CGFloat
+    private let gap: CGFloat = 12
+
+    private func measurements(_ proposal: ProposedViewSize, _ views: Subviews) -> (CGFloat, CGFloat, CGFloat, CGSize, CGSize, CGSize, Bool) {
+        let icon = views[0].sizeThatFits(.unspecified)
+        let count = views[3].sizeThatFits(.unspecified)
+        let idealName = views[1].sizeThatFits(.unspecified)
+        let naturalWidth = max((icon.width + idealName.width + count.width + gap * 3) / 0.62,
+                               icon.width + idealName.width + count.width + gap * 3 + barMinWidth)
+        let width = proposal.width.flatMap { $0.isFinite ? max($0, 0) : nil } ?? naturalWidth
+        let barWidth = max(width * 0.38, barMinWidth)
+        let availableNameWidth = max(width - icon.width - barWidth - count.width - gap * 3, 0)
+        let stacked = forceStacked || width < 320 || idealName.width > availableNameWidth
+        let nameWidth = stacked ? max(width - icon.width - gap, 0) : availableNameWidth
+        let name = views[1].sizeThatFits(ProposedViewSize(width: nameWidth, height: nil))
+        let firstHeight = max(icon.height, name.height)
+        let height = stacked ? firstHeight + 8 + max(12, count.height) : max(firstHeight, 12, count.height)
+        return (width, barWidth, height, icon, name, count, stacked)
     }
 
-    /// 条形固定宽度：整行可用宽度的 38%，与名字长短无关。
-    private var barWidth: CGFloat { rowWidth * 0.38 }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (width, _, height, _, _, _, _) = measurements(proposal, subviews)
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (_, barWidth, _, icon, name, count, stacked) = measurements(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        let firstHeight = max(icon.height, name.height)
+        let firstCenter = bounds.minY + (stacked ? firstHeight : bounds.height) / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: firstCenter), anchor: .leading, proposal: ProposedViewSize(icon))
+        let nameWidth = stacked ? max(bounds.width - icon.width - gap, 0) : max(bounds.width - icon.width - barWidth - count.width - gap * 3, 0)
+        subviews[1].place(at: CGPoint(x: bounds.minX + icon.width + gap, y: firstCenter), anchor: .leading, proposal: ProposedViewSize(width: nameWidth, height: name.height))
+        let barY = stacked ? bounds.minY + firstHeight + 8 + max(12, count.height) / 2 : firstCenter
+        let barX = stacked ? bounds.minX : bounds.maxX - count.width - gap - barWidth
+        subviews[2].place(at: CGPoint(x: barX, y: barY), anchor: .leading, proposal: ProposedViewSize(width: min(barWidth, max(bounds.width - count.width - gap, 0)), height: 12))
+        subviews[3].place(at: CGPoint(x: bounds.maxX, y: barY), anchor: .trailing, proposal: ProposedViewSize(count))
+    }
+
 }
 
 /// 分组视图底部的统计区块：平均分（按游戏聚合）+ 平台分布（按通关记录计数）。
