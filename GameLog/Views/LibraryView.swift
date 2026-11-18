@@ -329,9 +329,15 @@ struct LibraryView: View {
                     #endif
                 }
 
+                #if os(iOS)
+                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Divider()
+                    GroupStatsSectionContent(games: allFavorites)
+                }
+                #else
                 Divider()
-                // 统计区块反映全部最爱（不受搜索/排序影响）。
                 GroupStatsSectionContent(games: allFavorites)
+                #endif
             }
             .padding()
             .frame(maxWidth: 1500)
