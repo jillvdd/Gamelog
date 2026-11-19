@@ -236,10 +236,14 @@ final class AutoBackup: ObservableObject {
     /// 闸门开启后的启动备份冲账：先补版本升级 pre- 快照拷贝（大文件，后台做），
     /// 再修剪旧快照、写滚动备份。逻辑与原 performStartupCheck 内联版一致，
     /// 只是整体推迟到首帧之后。
-    private func flushLaunchBackupIfNeeded() {
-        guard Self.isEnabled, !isPreparingVersionSnapshot, !isImporting, recoveryFailure == nil else { return }
-        guard needsWrite || Self.pendingFlag else { return }
-        guard let snapshotVersion = pendingSnapshotVersion else { performWrite(); return }
+    private func flushLaunchBackupIfNeeded(allowWhenDisabled: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        guard (Self.isEnabled || allowWhenDisabled), !isPreparingVersionSnapshot, !isImporting, recoveryFailure == nil else {
+            completion?(false); return
+        }
+        guard needsWrite || Self.pendingFlag else { completion?(false); return }
+        guard let snapshotVersion = pendingSnapshotVersion else {
+            performWrite(allowWhenDisabled: allowWhenDisabled, completion: completion); return
+        }
         isPreparingVersionSnapshot = true
         let source = Self.backupFileURL
         let destination = Self.backupDir.appendingPathComponent("GameLog-autobackup-pre-\(snapshotVersion).json")
@@ -259,10 +263,11 @@ final class AutoBackup: ObservableObject {
                 self.isPreparingVersionSnapshot = false
                 if let version { UserDefaults.standard.set(version, forKey: Self.lastVersionKey) }
                 self.trimPreVersionFiles(keep: 3)
-                self.performWrite()
+                self.performWrite(allowWhenDisabled: allowWhenDisabled, completion: completion)
             } catch {
                 self?.isPreparingVersionSnapshot = false
                 Self.setPendingFlag(true)
+                completion?(false)
             }
         }
     }
@@ -293,7 +298,7 @@ final class AutoBackup: ObservableObject {
         Self.setPendingFlag(true)
         debounceTask?.cancel()
         debounceTask = nil
-        performWrite { ok in
+        performWrite(allowWhenDisabled: true) { ok in
             completion?(ok)
         }
     }
@@ -332,11 +337,15 @@ final class AutoBackup: ObservableObject {
     }
 
     /// 后台流式写滚动备份。completion 回主线程；ok = 是否成功写盘。
-    private func performWrite(completion: ((Bool) -> Void)? = nil) {
-        guard Self.isEnabled, writeGateOpen, !isImporting, recoveryFailure == nil,
+    private func performWrite(allowWhenDisabled: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        guard (Self.isEnabled || allowWhenDisabled), writeGateOpen, !isImporting, recoveryFailure == nil,
               backupSuppression == 0, let container else { completion?(false); return }
         guard !isWriting else { completion?(false); return }
-        if pendingSnapshotVersion != nil { needsWrite = true; flushLaunchBackupIfNeeded(); completion?(false); return }
+        if pendingSnapshotVersion != nil {
+            needsWrite = true
+            flushLaunchBackupIfNeeded(allowWhenDisabled: allowWhenDisabled, completion: completion)
+            return
+        }
         switch backupGateState() {
         case .nonEmpty: break
         case .empty: needsWrite = false; completion?(false); return

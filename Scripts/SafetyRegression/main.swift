@@ -384,6 +384,32 @@ do {
     let enabled = try BackupManager.decode(Data(contentsOf: AutoBackup.backupFileURL))
     check("customization-only change reaches the next backup", enabled.bannerTitle == UserCustomization.truncateBannerText("Pending while disabled"))
     UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+    UserCustomization.setBannerTitle("Manual while automatic backup is disabled")
+    let manual = await withCheckedContinuation { continuation in
+        backup.writeNowAsync { continuation.resume(returning: $0) }
+    }
+    check("manual backup works when automatic backup is disabled", manual)
+    let manualContents = try BackupManager.decode(Data(contentsOf: AutoBackup.backupFileURL))
+    check("manual backup includes changes while automatic backup is disabled", manualContents.bannerTitle == UserCustomization.truncateBannerText("Manual while automatic backup is disabled"))
+
+    // A manual write after an upgrade must snapshot the previous rolling file first,
+    // even while automatic writes are disabled.
+    let beforeUpgrade = try Data(contentsOf: AutoBackup.backupFileURL)
+    UserDefaults.standard.set("manual-old", forKey: "backup.lastVersion")
+    let upgradedBackup = AutoBackup()
+    upgradedBackup.setup(container: db)
+    upgradedBackup.performStartupCheck(context: context, currentVersion: "manual-new")
+    NotificationCenter.default.post(name: .gameLogFirstFrameReady, object: nil)
+    try await Task.sleep(nanoseconds: 2_300_000_000)
+    UserCustomization.setBannerTitle("After upgrade")
+    let afterUpgrade = await withCheckedContinuation { continuation in
+        upgradedBackup.writeNowAsync { continuation.resume(returning: $0) }
+    }
+    check("manual backup succeeds after upgrade with automatic backup disabled", afterUpgrade)
+    let preserved = AutoBackup.backupDir.appendingPathComponent("GameLog-autobackup-pre-manual-old.json")
+    check("manual backup preserves the pre-upgrade rolling backup", try Data(contentsOf: preserved) == beforeUpgrade)
+    let upgraded = try BackupManager.decode(Data(contentsOf: AutoBackup.backupFileURL))
+    check("manual backup writes the post-upgrade library", upgraded.bannerTitle == "After upgrade")
 }
 
 // A default avatar/icon crop must fill its mask for portrait and landscape sources.

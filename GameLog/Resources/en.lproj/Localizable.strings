@@ -426,7 +426,7 @@
 "backup.restoreNow" = "Restore from Backup";
 "backup.keepEmpty" = "Keep Empty";
 "backup.nowDone" = "Backup Saved";
-"backup.nowFailed" = "Backup failed: Check available disk space.";
+"backup.nowFailed" = "Backup could not be completed. Please try again.";
 "backup.importing" = "Importing Backup…";
 "backup.importingHint" = "Don’t quit the app — large backups may take a few minutes.";
 "backup.noBackupYet" = "No Backup Yet";
