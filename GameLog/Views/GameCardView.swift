@@ -371,6 +371,9 @@ struct GameCardView: View {
 /// 列表视图中的游戏行。
 struct GameRowView: View {
     @Environment(\.appLanguageCode) private var language
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     let game: Game
 
     private var subtitle: String {
@@ -413,6 +416,56 @@ struct GameRowView: View {
             .frame(width: Self.thumbSize.width, height: Self.thumbSize.height)
             .clipShape(RoundedRectangle(cornerRadius: 6))
 
+            #if os(iOS)
+            if horizontalSizeClass == .compact {
+                compactDetails
+            } else {
+                wideDetails
+            }
+            #else
+            wideDetails
+            #endif
+
+            #if os(iOS)
+            if horizontalSizeClass == .compact {
+                GameBadge(game: game, style: .plain).fixedSize()
+            } else {
+                GameBadge(game: game, style: .plain)
+            }
+            #else
+            GameBadge(game: game, style: .plain)
+            #endif
+        }
+        .padding(.vertical, 4)
+    }
+
+    #if os(iOS)
+    private var compactDetails: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: game.displayName(for: language))
+                .font(.subheadline.weight(.medium))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13)
+            if !subtitle.isEmpty {
+                Text(verbatim: subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let developer = game.developer, !developer.isEmpty {
+                Text(verbatim: developer)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    #endif
+
+    private var wideDetails: some View {
+        Group {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(verbatim: game.displayName(for: language))
@@ -437,10 +490,7 @@ struct GameRowView: View {
                     .frame(maxWidth: 160, alignment: .trailing)
                     .padding(.trailing, 8)
             }
-
-            GameBadge(game: game, style: .plain)
         }
-        .padding(.vertical, 4)
     }
 }
 
