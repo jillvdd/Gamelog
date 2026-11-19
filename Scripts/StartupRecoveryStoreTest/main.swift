@@ -1,4 +1,17 @@
 import Foundation
+import Darwin
+
+// A child exits at a real process boundary while leaving its fixture behind.
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--interrupt" {
+    let store = StartupRecoveryStore(root: URL(fileURLWithPath: CommandLine.arguments[2]))
+    let workspace = try store.createWorkspace()
+    try Data("interrupted".utf8).write(to: workspace.appendingPathComponent("GameLog.store"))
+    if CommandLine.arguments[3] == "staged" { exit(73) }
+    if CommandLine.arguments[3] == "validation" {
+        try store.publish(workspace) { _ in exit(74) }
+    }
+    fatalError("unknown interruption point")
+}
 
 let fm = FileManager.default
 let base = fm.temporaryDirectory.appendingPathComponent("startup-recovery-test-\(UUID().uuidString)")
@@ -35,6 +48,27 @@ try makeStore(second, "second")
 try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "interrupted staging changed selection")
 let activeManifest = root.appendingPathComponent("active.json")
 let previousManifest = try Data(contentsOf: activeManifest)
+for (point, code) in [("staged", Int32(73)), ("validation", Int32(74))] {
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+    child.arguments = ["--interrupt", root.path, point]
+    try child.run()
+    child.waitUntilExit()
+    try check(child.terminationReason == .exit && child.terminationStatus == code, "child did not exit at \(point)")
+    try check(try Data(contentsOf: activeManifest) == previousManifest, "process exit at \(point) changed manifest")
+    try check(try recovery.active()?.store == first.appendingPathComponent("GameLog.store"), "process exit at \(point) changed selection")
+}
+// Exercise the actual rename failure using an existing nonempty directory as
+// destination. The rename must leave both the destination and source intact.
+let renameSource = base.appendingPathComponent("rename-source")
+let renameDestination = base.appendingPathComponent("rename-destination", isDirectory: true)
+let destinationContents = renameDestination.appendingPathComponent("keep")
+try Data("candidate".utf8).write(to: renameSource)
+try fm.createDirectory(at: renameDestination, withIntermediateDirectories: false)
+try Data("previous".utf8).write(to: destinationContents)
+rejects({ try AtomicFile.commit(renameSource, to: renameDestination) }, "rename to nonempty directory succeeded")
+try check(try Data(contentsOf: renameSource) == Data("candidate".utf8), "failed rename changed source")
+try check(try Data(contentsOf: destinationContents) == Data("previous".utf8), "failed rename changed destination")
 // Deny creating AtomicFile's temporary file only after path validation succeeds.
 var rejectedWrite = false
 do {
