@@ -42,13 +42,13 @@ actor BackupWriter {
 
         // 分页键前置整理（2026-10-02 §93 回填 + 2026-10-21 分页修复）。
         //
-        // localId 是记录绑定键，也是本函数的**唯一分页键**（UUID，无 collation）。旧实现按
+        // localId 是记录绑定键，也是本函数稳定的分页排序键（UUID，无 collation）。旧实现按
         // (createdAt, name) 分页：SortDescriptor 对 name 大小写不敏感，而 #Predicate 的
         // `name >` 是二进制比较，页边界那一族只有大小写差异的游戏会重复出现、把别的游戏挤
         // 出结果集 —— 2026-10-21 实测 650 款真实库只写出 526 条（2 条重复、126 款缺失）。
         //
-        // 换 localId 后仍有一个前提：**唯一**。重复 id 会让 `id > cursor` 直接跳过后来的同 id
-        // 行，所以先全量取一遍 id（propertiesToFetch 只读这一列，不 fault 外置封面）：
+        // localId 必须唯一，以保证排序稳定并正确绑定记录；先全量取一遍 id
+        //（propertiesToFetch 只读这一列，不 fault 外置封面）：
         // 1) nil → 补新 UUID（不补的行永远无法与记录绑定）；
         // 2) 重复 → 保留先到者、后来者换新 UUID（与导入侧 seenGameLocalIds 同一纪律）；
         // 3) 记下修复后的全库 id 集合 startIDs，写完逐一对账（见 games 段末尾）。
@@ -137,29 +137,17 @@ actor BackupWriter {
         //    而 Swift 并发协作线程不像 RunLoop 那样逐轮排池，一个 actor job 跑到完都不排 →
         //    全程累积。逐款 `autoreleasepool` 把它们就地释放。
         //
-        // 为什么用**游标分页**而不是 `fetchOffset`：offset 翻页在写入期间被并发编辑（用户在
-        // 备份跑的这几秒里改了库）会整体错位 —— 少一款就是备份里**静默丢一款数据**。
-        //
-        // 游标键 = localId（UUID）。排序与谓词落在同一列、同一比较规则上，不会再出现旧实现
-        // 「SortDescriptor 大小写不敏感 vs 谓词二进制比较」的错位；前置整理已保证它非空且唯一，
-        // 因此 `id > cursor` 严格前进，插入/删除都不会让未写的游戏被跳过。
-        var cursorID: UUID?
+        // BackupService supplies an immutable on-disk snapshot, or holds the
+        // write gate for an in-memory store. A sorted offset is therefore stable
+        // while encoding and avoids optional-UUID predicate operations unsupported
+        // by SwiftData on iOS 18. Reconciliation below still rejects an incomplete
+        // result if a caller changes the source unexpectedly.
         var written = 0
         var writtenIDs = Set<UUID>(minimumCapacity: startIDs.count)
         while true {
-            var descriptor: FetchDescriptor<Game>
-            if let cursorID {
-                let afterID = cursorID
-                descriptor = FetchDescriptor<Game>(
-                    predicate: #Predicate { $0.localId != nil && $0.localId! > afterID },
-                    sortBy: [SortDescriptor(\.localId)]
-                )
-            } else {
-                descriptor = FetchDescriptor<Game>(
-                    sortBy: [SortDescriptor(\.localId)]
-                )
-            }
+            var descriptor = FetchDescriptor<Game>(sortBy: [SortDescriptor(\.localId)])
             descriptor.fetchLimit = Self.backupBatchSize
+            descriptor.fetchOffset = written
             let batch = try modelContext.fetch(descriptor)
             if batch.isEmpty { break }
             for game in batch {
@@ -173,7 +161,6 @@ actor BackupWriter {
                 }
                 if written > 0 { try write(Data(",".utf8)) }
                 written += 1
-                cursorID = id
                 // 字段映射唯一入口 = GameDTO(from:)（与 BackupManager.encode 同一构造器，永不漂移）。
                 try autoreleasepool {
                     try write(try encoder.encode(GameDTO(from: game)))
@@ -192,7 +179,7 @@ actor BackupWriter {
         // 自动备份因此保留旧文件不换名、下次改动重试；直写导出（atomic=false）至少让
         // 调用方看到失败，而不是拿到一份「看起来成功」的残缺备份。
         let missingIDs = startIDs.subtracting(writtenIDs)
-        guard missingIDs.isEmpty else {
+        guard writtenIDs == startIDs else {
             throw BackupWriterError.incompleteBackup(
                 expected: startIDs.count, written: written, missing: missingIDs.count)
         }
