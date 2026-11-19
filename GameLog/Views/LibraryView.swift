@@ -25,6 +25,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 整库替换锁定期（根容器经 environment 下传）：true 时只渲染静态占位，
@@ -189,26 +190,47 @@ struct LibraryView: View {
         showsHomeCarousel && !liveGames.isEmpty && !visibleGames.isEmpty
     }
 
-    /// 轮播下方的内联标题：字号对齐系统大标题，与其他页标题视觉一致。
-    private var inlineHomeTitle: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            if searchText.isEmpty {
-                let playing = liveGames.filter { $0.statusValue == .playing }
-                if !playing.isEmpty {
-                    LibraryDiscoveryShelf(title: L10n.tr("home.continuePlaying", lang: language),
-                        games: playing, landscape: true, onSelect: openDetail)
-                }
+    private let allGamesAnchor = "home-all-games-heading"
+
+    private func libraryJump(using proxy: ScrollViewProxy) -> some View {
+        Button {
+            if reduceMotion {
+                proxy.scrollTo(allGamesAnchor, anchor: .top)
+            } else {
+                withAnimation { proxy.scrollTo(allGamesAnchor, anchor: .top) }
             }
-            HStack(alignment: .firstTextBaseline) {
+        } label: {
+            HStack(spacing: 6) {
                 Text(verbatim: L10n.tr("library.all", lang: language))
-                    .font(.title2.bold())
-                Spacer()
-                Text(verbatim: "\(visibleGames.count)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.caption)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var continuePlayingShelf: some View {
+        let playing = liveGames.filter { $0.statusValue == .playing }
+        return Group {
+            if !playing.isEmpty {
+                LibraryDiscoveryShelf(title: L10n.tr("home.continuePlaying", lang: language),
+                    games: playing, landscape: true, onSelect: openDetail)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var allGamesHeading: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(verbatim: L10n.tr("library.all", lang: language))
+                .font(.title2.bold())
+            Spacer()
+            Text(verbatim: "\(visibleGames.count)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityAddTraits(.isHeader)
+        .id(allGamesAnchor)
     }
 
     /// 切换分组/平台筛选时重置导航上下文：退出已打开的详情页、清空搜索词。
@@ -865,6 +887,7 @@ struct LibraryView: View {
                     LText("library.noResult")
                 }
             } else {
+                ScrollViewReader { proxy in
                 #if os(iOS)
                 switch viewMode {
                 // `.squareGrid` 只做在 macOS（`available` 不含它，`resolved` 也拦得住），
@@ -873,8 +896,11 @@ struct LibraryView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel { carousel }
-                            // iOS 起始页标题在轮播下方（2026-09-05 用户要求）；其余态走导航大标题。
-                            if showsInlineHomeTitle { inlineHomeTitle }
+                            if showsInlineHomeTitle {
+                                libraryJump(using: proxy)
+                                continuePlayingShelf
+                                allGamesHeading
+                            }
                             gameGrid(visibleGames)
                         }
                         .padding()
@@ -883,7 +909,11 @@ struct LibraryView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel { carousel }
-                            if showsInlineHomeTitle { inlineHomeTitle }
+                            if showsInlineHomeTitle {
+                                libraryJump(using: proxy)
+                                continuePlayingShelf
+                                allGamesHeading
+                            }
                             gameWideCards(visibleGames)
                         }
                         .padding()
@@ -896,7 +926,13 @@ struct LibraryView: View {
                                 .listRowSeparator(.hidden)
                             // 内联标题与网格/宽卡分支同位（轮播下方、列表上方）。
                             if showsInlineHomeTitle {
-                                inlineHomeTitle
+                                libraryJump(using: proxy)
+                                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                continuePlayingShelf
+                                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                allGamesHeading
                                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
                                     .listRowSeparator(.hidden)
                             }
@@ -913,7 +949,11 @@ struct LibraryView: View {
                 case .grid:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if showsHomeCarousel { carousel }
+                            if showsHomeCarousel {
+                                carousel
+                                libraryJump(using: proxy)
+                                allGamesHeading
+                            }
                             gameGrid(visibleGames)
                         }
                         .padding()
@@ -921,7 +961,11 @@ struct LibraryView: View {
                 case .squareGrid:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if showsHomeCarousel { carousel }
+                            if showsHomeCarousel {
+                                carousel
+                                libraryJump(using: proxy)
+                                allGamesHeading
+                            }
                             gameSquareGrid(visibleGames)
                         }
                         .padding()
@@ -930,7 +974,11 @@ struct LibraryView: View {
                     // iOS 专属（`available` 不含它，`resolved` 也拦得住），给网格以保持穷尽。
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if showsHomeCarousel { carousel }
+                            if showsHomeCarousel {
+                                carousel
+                                libraryJump(using: proxy)
+                                allGamesHeading
+                            }
                             gameGrid(visibleGames)
                         }
                         .padding()
@@ -941,6 +989,12 @@ struct LibraryView: View {
                             carousel
                                 .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                                 .listRowSeparator(.hidden)
+                            libraryJump(using: proxy)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                                .listRowSeparator(.hidden)
+                            allGamesHeading
+                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                                .listRowSeparator(.hidden)
                         }
                         ForEach(visibleGames) { game in
                             gameRow(game)
@@ -948,6 +1002,7 @@ struct LibraryView: View {
                     }
                 }
                 #endif
+                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
