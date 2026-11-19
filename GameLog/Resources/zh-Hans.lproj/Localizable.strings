@@ -277,7 +277,9 @@
 "group.completionCount" = "通关数";
 "preset.allPlatforms" = "所有平台…";
 "completion.playtimeFormat" = "%.1f 小时";
-"cover.searchFailed" = "封面获取失败，请检查网络或 API Key";
+"artwork.searchFailed" = "搜索失败，可以重试。";
+"artwork.listFailed" = "无法加载结果，可以重试。";
+"artwork.imageFailed" = "无法加载图片，可以重试。";
 "cover.noGrids" = "未找到该游戏的封面";
 "cover.loadMore" = "加载更多";
 "cover.title" = "搜索封面";

@@ -187,10 +187,12 @@ struct CoverSearchSheet: View {
             }
 
             if grids.isEmpty {
-                Spacer()
-                LText(kind.noResultKey)
-                    .foregroundStyle(.secondary)
-                Spacer()
+                if errorMessage == nil {
+                    Spacer()
+                    LText(kind.noResultKey)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 10) {
@@ -348,7 +350,7 @@ struct CoverSearchSheet: View {
             results = []
             thumbURLs = [:]
             hasSearched = false
-            errorMessage = L10n.tr("cover.searchFailed", lang: language)
+            errorMessage = L10n.tr("artwork.searchFailed", lang: language)
             retryAction = .search
         }
     }
@@ -436,7 +438,7 @@ struct CoverSearchSheet: View {
             } catch {
                 guard gen == downloadGeneration else { return }
                 isLoading = false
-                errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                errorMessage = L10n.tr("artwork.listFailed", lang: language)
                 retryAction = .list(game)
             }
         }
@@ -464,7 +466,7 @@ struct CoverSearchSheet: View {
             } catch {
                 guard gen == downloadGeneration else { return }
                 isLoadingMoreGrids = false
-                errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                errorMessage = L10n.tr("artwork.listFailed", lang: language)
                 retryAction = .page
             }
         }
@@ -490,7 +492,7 @@ struct CoverSearchSheet: View {
             } catch {
                 guard gen == downloadGeneration else { return }
                 downloadingGrid = nil
-                errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                errorMessage = L10n.tr("artwork.imageFailed", lang: language)
                 retryAction = .download(grid)
             }
         }

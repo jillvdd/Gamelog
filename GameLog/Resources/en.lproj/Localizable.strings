@@ -277,7 +277,9 @@
 "group.completionCount" = "Completions";
 "preset.allPlatforms" = "All Platforms…";
 "completion.playtimeFormat" = "%.1f hours";
-"cover.searchFailed" = "Couldn't fetch covers. Check your network connection or API key.";
+"artwork.searchFailed" = "Search failed. You can retry.";
+"artwork.listFailed" = "Couldn’t load the results. You can retry.";
+"artwork.imageFailed" = "Couldn’t load the image. You can retry.";
 "cover.noGrids" = "No Covers Found for This Game";
 "cover.loadMore" = "Load More";
 "cover.title" = "Search Covers";

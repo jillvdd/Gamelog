@@ -158,10 +158,12 @@ struct BannerSearchSheet: View {
             }
 
             if candidates.isEmpty {
-                Spacer()
-                LText("cover.noHero")
-                    .foregroundStyle(.secondary)
-                Spacer()
+                if errorMessage == nil {
+                    Spacer()
+                    LText("cover.noHero")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 10)], spacing: 10) {
@@ -251,7 +253,7 @@ struct BannerSearchSheet: View {
             isLoading = false
             results = []
             hasSearched = false
-            errorMessage = L10n.tr("cover.searchFailed", lang: language)
+            errorMessage = L10n.tr("artwork.searchFailed", lang: language)
             retryAction = .search
         }
     }
@@ -275,7 +277,7 @@ struct BannerSearchSheet: View {
             } catch {
                 guard gen == generation else { return }
                 isLoading = false
-                errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                errorMessage = L10n.tr("artwork.listFailed", lang: language)
                 retryAction = .list(game)
             }
         }
@@ -294,7 +296,7 @@ struct BannerSearchSheet: View {
                 guard gen == generation else { return }
                 downloadingURL = nil
                 guard let image = AppImage(data: data) else {
-                    errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                    errorMessage = L10n.tr("artwork.imageFailed", lang: language)
                     retryAction = .download(grid)
                     return
                 }
@@ -302,7 +304,7 @@ struct BannerSearchSheet: View {
             } catch {
                 guard gen == generation else { return }
                 downloadingURL = nil
-                errorMessage = L10n.tr("cover.searchFailed", lang: language)
+                errorMessage = L10n.tr("artwork.imageFailed", lang: language)
                 retryAction = .download(grid)
             }
         }

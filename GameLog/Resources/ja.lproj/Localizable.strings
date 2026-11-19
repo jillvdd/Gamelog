@@ -277,7 +277,9 @@
 "group.completionCount" = "クリア数";
 "preset.allPlatforms" = "すべてのプラットフォーム…";
 "completion.playtimeFormat" = "%.1f時間";
-"cover.searchFailed" = "カバーを取得できませんでした。ネットワーク接続または API Key を確認してください";
+"artwork.searchFailed" = "検索に失敗しました。再試行できます。";
+"artwork.listFailed" = "結果を読み込めませんでした。再試行できます。";
+"artwork.imageFailed" = "画像を読み込めませんでした。再試行できます。";
 "cover.noGrids" = "このゲームのカバーが見つかりません";
 "cover.loadMore" = "さらに読み込む";
 "cover.title" = "カバーを検索";
