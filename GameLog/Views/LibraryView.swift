@@ -204,7 +204,7 @@ struct LibraryView: View {
                 Text(verbatim: L10n.tr("library.all", lang: language))
                 Image(systemName: "chevron.down").font(.caption)
             }
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
