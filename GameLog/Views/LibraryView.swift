@@ -230,7 +230,6 @@ struct LibraryView: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityAddTraits(.isHeader)
-        .id(allGamesAnchor)
     }
 
     /// 切换分组/平台筛选时重置导航上下文：退出已打开的详情页、清空搜索词。
@@ -899,7 +898,7 @@ struct LibraryView: View {
                             if showsInlineHomeTitle {
                                 libraryJump(using: proxy)
                                 continuePlayingShelf
-                                allGamesHeading
+                                allGamesHeading.id(allGamesAnchor)
                             }
                             gameGrid(visibleGames)
                         }
@@ -912,7 +911,7 @@ struct LibraryView: View {
                             if showsInlineHomeTitle {
                                 libraryJump(using: proxy)
                                 continuePlayingShelf
-                                allGamesHeading
+                                allGamesHeading.id(allGamesAnchor)
                             }
                             gameWideCards(visibleGames)
                         }
@@ -935,6 +934,7 @@ struct LibraryView: View {
                                 allGamesHeading
                                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
                                     .listRowSeparator(.hidden)
+                                    .id(allGamesAnchor)
                             }
                         }
                         ForEach(visibleGames) { game in
@@ -952,7 +952,7 @@ struct LibraryView: View {
                             if showsHomeCarousel {
                                 carousel
                                 libraryJump(using: proxy)
-                                allGamesHeading
+                                allGamesHeading.id(allGamesAnchor)
                             }
                             gameGrid(visibleGames)
                         }
@@ -964,7 +964,7 @@ struct LibraryView: View {
                             if showsHomeCarousel {
                                 carousel
                                 libraryJump(using: proxy)
-                                allGamesHeading
+                                allGamesHeading.id(allGamesAnchor)
                             }
                             gameSquareGrid(visibleGames)
                         }
@@ -977,7 +977,7 @@ struct LibraryView: View {
                             if showsHomeCarousel {
                                 carousel
                                 libraryJump(using: proxy)
-                                allGamesHeading
+                                allGamesHeading.id(allGamesAnchor)
                             }
                             gameGrid(visibleGames)
                         }
@@ -995,6 +995,7 @@ struct LibraryView: View {
                             allGamesHeading
                                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
                                 .listRowSeparator(.hidden)
+                                .id(allGamesAnchor)
                         }
                         ForEach(visibleGames) { game in
                             gameRow(game)
