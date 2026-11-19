@@ -24,6 +24,7 @@ struct LibraryView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 整库替换锁定期（根容器经 environment 下传）：true 时只渲染静态占位，
@@ -731,6 +732,56 @@ struct LibraryView: View {
     }
 
     private var sidebarHeading: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                accessibilitySidebarHeading
+            } else {
+                standardSidebarHeading
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(Color.semantic(.textBackground))
+    }
+
+    private var accessibilitySidebarHeading: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let filterContents {
+                Menu { filterContents } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: navigationTitleText).font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+            } else {
+                Text(verbatim: navigationTitleText).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            HStack {
+                Text(verbatim: "\(visibleGames.count)")
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                if let resetFilter, groupFilter != nil || platform != nil || statusFilter != nil || favoritesOnly {
+                    Button(action: resetFilter) {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(L10n.tr("library.clearFilter", lang: language))
+                }
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private var standardSidebarHeading: some View {
         HStack(alignment: .firstTextBaseline) {
             if let filterContents {
                 Menu { filterContents } label: {
@@ -758,9 +809,6 @@ struct LibraryView: View {
                     .accessibilityLabel(L10n.tr("library.clearFilter", lang: language))
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(Color.semantic(.textBackground))
     }
 
     private var sidebarLibrary: some View {
