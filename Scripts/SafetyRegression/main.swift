@@ -351,6 +351,18 @@ do {
     check("write gate drains every queued operation", completed == 20)
 }
 
+// A manual request made before startup is ready reports contention without
+// inventing pending write intent or reporting an I/O failure.
+do {
+    UserDefaults.standard.set(false, forKey: "backup.pendingWrite")
+    let backup = AutoBackup()
+    let result = await withCheckedContinuation { continuation in
+        backup.writeNowWithStatus { continuation.resume(returning: $0) }
+    }
+    check("manual backup reports busy before startup gate opens", result == .busy)
+    check("busy manual backup does not create pending intent", !BackupDirty.isPending)
+}
+
 // Real startup flow preserves the old rolling backup before changing versions.
 do {
     let db = try disk("startup-backup")
@@ -373,7 +385,25 @@ do {
     check("startup writes the current library after pre-version snapshot", updated.games.map(\.name) == ["CURRENT"])
     check("successful startup backup clears persisted dirty intent", !BackupDirty.isPending)
     check("version advances only after pre-version snapshot succeeds", UserDefaults.standard.string(forKey: "backup.lastVersion") == "fixture-new")
+    await LibraryIOGate.shared.acquire()
+    var firstWrite: AutoBackup.ManualWriteResult?
+    backup.writeNowWithStatus { firstWrite = $0 }
+    let overlap = await withCheckedContinuation { continuation in
+        backup.writeNowWithStatus { continuation.resume(returning: $0) }
+    }
+    check("overlapping manual backup reports busy", overlap == .busy)
+    LibraryIOGate.shared.release()
+    let writeDeadline = Date().addingTimeInterval(20)
+    while firstWrite == nil && Date() < writeDeadline { try await Task.sleep(nanoseconds: 50_000_000) }
+    check("first manual backup completes after temporary contention", firstWrite == .saved)
     UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+    backup.beginBackupSuppression()
+    let busy = await withCheckedContinuation { continuation in
+        backup.writeNowWithStatus { continuation.resume(returning: $0) }
+    }
+    check("manual backup reports busy during write suppression", busy == .busy)
+    check("suppressed manual backup does not create pending intent", !BackupDirty.isPending)
+    backup.endBackupSuppression()
     UserCustomization.setBannerTitle("Pending while disabled")
     check("disabled backup retains customization intent", BackupDirty.isPending)
     UserDefaults.standard.set(true, forKey: UserCustomization.autoBackupKey)

@@ -292,15 +292,27 @@ final class AutoBackup: ObservableObject {
         }
     }
 
-    /// 「立即备份」（设置页按钮，异步版本；完成后据实回填状态消息）。
-    func writeNowAsync(completion: ((Bool) -> Void)? = nil) {
+    enum ManualWriteResult: Equatable { case saved, busy, failed }
+
+    /// Temporary contention is reported before changing pending-write state.
+    func writeNowWithStatus(completion: @escaping (ManualWriteResult) -> Void) {
+        guard writeGateOpen, !isWriting, !isPreparingVersionSnapshot,
+              !isImporting, backupSuppression == 0 else {
+            completion(.busy)
+            return
+        }
         needsWrite = true
         Self.setPendingFlag(true)
         debounceTask?.cancel()
         debounceTask = nil
         performWrite(allowWhenDisabled: true) { ok in
-            completion?(ok)
+            completion(ok ? .saved : .failed)
         }
+    }
+
+    /// Compatibility for callers that only need to know whether a file was saved.
+    func writeNowAsync(completion: ((Bool) -> Void)? = nil) {
+        writeNowWithStatus { result in completion?(result == .saved) }
     }
 
     /// 退出兜底（macOS willTerminate）：只持久化「有待写」标记。

@@ -426,6 +426,7 @@
 "backup.restoreNow" = "从备份恢复";
 "backup.keepEmpty" = "保留空库";
 "backup.nowDone" = "已保存备份";
+"backup.nowBusy" = "备份正在准备或处理中，请稍后重试。";
 "backup.nowFailed" = "无法完成备份，请重试。";
 "backup.importing" = "正在导入备份…";
 "backup.importingHint" = "请勿退出 App，大文件可能需要数分钟。";
