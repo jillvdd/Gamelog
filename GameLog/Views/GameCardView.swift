@@ -373,6 +373,7 @@ struct GameRowView: View {
     @Environment(\.appLanguageCode) private var language
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #endif
     let game: Game
 
@@ -444,20 +445,24 @@ struct GameRowView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: game.displayName(for: language))
                 .font(.subheadline.weight(.medium))
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
-            GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13)
-            if !subtitle.isEmpty {
-                Text(verbatim: subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            HStack(alignment: .top, spacing: 4) {
+                GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13)
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let developer = game.developer, !developer.isEmpty {
                 Text(verbatim: developer)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
