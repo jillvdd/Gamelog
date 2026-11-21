@@ -7,6 +7,8 @@ another installed simulator for baseline checks; it does not emulate a fold.
 import argparse
 import json
 import os
+import plistlib
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +16,35 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE = "com.abcleg.GameLog.adaptive-preview"
+
+
+def device_provenance(inventory, udid):
+    """Find the selected device and its runtime, including explicit UDIDs."""
+    devices = [(device, runtime) for runtime, group in inventory["devices"].items()
+               for device in group if device.get("isAvailable", True)]
+    if udid.lower() == "booted":
+        matches = [(device, runtime) for device, runtime in devices if device.get("state") == "Booted"]
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected exactly one booted simulator; found {len(matches)}.")
+        return matches[0]
+    for device, runtime in devices:
+        if device["udid"].lower() == udid.lower():
+            return device, runtime
+    raise RuntimeError(f"Simulator {udid} was not found in the selected Xcode inventory.")
+
+
+def app_sdk(app, device, expected_bundle=None):
+    """Read the built app's SDK, and require the native Duo SDK for Duo."""
+    with (app / "Info.plist").open("rb") as info:
+        metadata = plistlib.load(info)
+    sdk = metadata.get("DTSDKName")
+    if expected_bundle and metadata.get("CFBundleIdentifier") != expected_bundle:
+        raise RuntimeError(f"Expected bundle {expected_bundle}, got {metadata.get('CFBundleIdentifier')!r} in {app}.")
+    if "iphone-duo" in device.get("deviceTypeIdentifier", "").lower():
+        match = re.fullmatch(r"iphonesimulator(\d+)(?:\.(\d+))?(?:\.\d+)*", sdk or "")
+        if not match or (int(match[1]), int(match[2] or 0)) < (27, 1):
+            raise RuntimeError(f"Duo native verification requires an app built with iOS Simulator SDK 27.1 or newer; {app} has DTSDKName={sdk!r}.")
+    return sdk
 
 
 def main():
@@ -47,7 +78,7 @@ def main():
     inventory = json.loads(run(["xcrun", "simctl", "list", "-j"], capture_output=True, text=True).stdout)
     devices = [device for group in inventory["devices"].values() for device in group if device.get("isAvailable")]
     if args.device:
-        selected = next((device for device in devices if device["udid"] == args.device), None)
+        selected, _ = device_provenance(inventory, args.device)
     else:
         duo_devices = [device for device in devices
                        if "iphone-duo" in device.get("deviceTypeIdentifier", "").lower()]
@@ -67,16 +98,15 @@ def main():
                     udid = run(["xcrun", "simctl", "create", "GameLog iPhone Duo Preview",
                                 device_type["identifier"], runtime["identifier"]],
                                capture_output=True, text=True).stdout.strip()
-                    selected = {"udid": udid, "name": "GameLog iPhone Duo Preview", "state": "Shutdown"}
+                    selected = {"udid": udid, "name": "GameLog iPhone Duo Preview", "state": "Shutdown",
+                                "deviceTypeIdentifier": device_type["identifier"]}
+                    inventory["devices"].setdefault(runtime["identifier"], []).append(selected)
     if not selected:
         runtimes = ", ".join(item["version"] for item in inventory["runtimes"] if item.get("isAvailable"))
         raise RuntimeError(f"未找到{'指定设备' if args.device else 'iPhone Duo 设备类型及可用 runtime'}。\n"
                            f"当前工具链：{version}；可用 iOS runtime：{runtimes}。\n"
                            "Duo 验证需要 Xcode 27.1 或更高版本及对应 iOS runtime。")
-    if not args.device:
-        number = tuple(map(int, version.splitlines()[0].split()[-1].split(".")))
-        if number < (27, 1):
-            raise RuntimeError("Duo 全屏与侧边栏验证需 Xcode 27.1 或更新 SDK。")
+    selected, runtime = device_provenance(inventory, selected["udid"])
     out = (args.output or Path(tempfile.mkdtemp(prefix="GameLog-adaptive-preview-"))).resolve()
     out.mkdir(parents=True, exist_ok=True)
     print(f"{version}\nPreview: {selected['name']} / {selected['udid']}\nOutput: {out}", flush=True)
@@ -89,6 +119,7 @@ def main():
     app = out / "build/Build/Products/Debug-iphonesimulator/GameLog.app"
     if not app.exists():
         raise RuntimeError(f"构建没有生成预期 app；查看 {out / 'build.log'}")
+    sdk = app_sdk(app, selected)
     udid = selected["udid"]
     if selected["state"] != "Booted":
         run(["xcrun", "simctl", "boot", udid])
@@ -110,7 +141,7 @@ def main():
             run(["open", "-a", str(simulator) if simulator.exists() else "Simulator",
                  "--args", "-CurrentDeviceUDID", udid])
     (out / "session.json").write_text(json.dumps({"toolchain": version, "device": selected,
-        "bundle": BUNDLE, "demo": "in-memory synthetic data", "detail": args.detail}, indent=2) + "\n")
+        "runtime": runtime, "builtSDK": sdk, "bundle": BUNDLE, "demo": "in-memory synthetic data", "detail": args.detail}, indent=2) + "\n")
     print("已打开独立预览；示例游戏保存在内存中，不读取真实游戏库。", flush=True)
 
 

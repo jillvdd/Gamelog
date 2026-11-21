@@ -10,7 +10,10 @@ import os
 from pathlib import Path
 import subprocess
 import struct
+import sys
 import time
+
+from preview_iphone_duo import app_sdk, device_provenance
 
 BUNDLE = "com.abcleg.GameLog.ui-review"
 
@@ -39,8 +42,14 @@ def main():
     def run(*command):
         return subprocess.run(command, env=env, check=True, capture_output=True, text=True, timeout=90).stdout.strip()
 
+    inventory = json.loads(run("xcrun", "simctl", "list", "-j"))
+    device, runtime = device_provenance(inventory, args.device)
+    args.device = device["udid"]
     if args.app:
+        app_sdk(args.app.resolve(), device, BUNDLE)
         run("xcrun", "simctl", "install", args.device, str(args.app.resolve()))
+    installed_app = Path(run("xcrun", "simctl", "get_app_container", args.device, BUNDLE, "app"))
+    sdk = app_sdk(installed_app, device, BUNDLE)
     container = run("xcrun", "simctl", "get_app_container", args.device, BUNDLE, "data")
     run("xcrun", "simctl", "ui", args.device, "appearance", args.appearance)
     run("xcrun", "simctl", "ui", args.device, "content_size", args.text_size)
@@ -70,10 +79,15 @@ def main():
             manifest.append({"pixelWidth": width, "pixelHeight": height, "name": name, "page": page, "language": language, "viewMode": mode,
                              "appearance": args.appearance, "textSize": args.text_size,
                              "anchor": args.anchor, "scenario": args.scenario, "provider": args.provider, "pose": args.pose, "display": args.display,
-                             "image": str(target), "visuallyReviewed": False})
+                             "image": str(target), "visuallyReviewed": False,
+                             "runtime": runtime, "builtSDK": sdk, "deviceUDID": args.device})
             (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
             print(f"Captured {name}", flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
