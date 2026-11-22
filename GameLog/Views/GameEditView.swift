@@ -493,10 +493,21 @@ struct GameEditView: View {
 
             // 评价
             Section(L10n.tr("game.reviewTitle", lang: language)) {
+                #if os(macOS)
                 LabeledContent(L10n.tr("game.reviewTitlePlaceholder", lang: language)) {
                     BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitlePlaceholder", lang: language))
                 }
                 .id("validation.review")
+                #else
+                VStack(alignment: .leading, spacing: 4) {
+                    BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitleShortPlaceholder", lang: language))
+                        .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
+                    Text(verbatim: L10n.tr("game.reviewTitleShareHint", lang: language))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .id("validation.review")
+                #endif
                 BorderedTextEditor(text: $reviewBody, minHeight: 140)
                 Text(verbatim: L10n.tr("review.bodyHint", lang: language))
                     .font(.caption)

@@ -42,6 +42,8 @@
 "game.searchCover" = "カバーを検索…";
 "game.reviewTitle" = "レビュータイトル";
 "game.reviewTitlePlaceholder" = "一言レビュー（共有カードに表示）";
+"game.reviewTitleShortPlaceholder" = "一言レビュー";
+"game.reviewTitleShareHint" = "共有カードに表示されます。";
 "game.reviewBody" = "レビュー本文";
 "review.header" = "レビュー";
 "review.editor" = "レビューを編集";

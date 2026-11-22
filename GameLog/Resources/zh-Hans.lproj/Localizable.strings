@@ -42,6 +42,8 @@
 "game.searchCover" = "搜索封面…";
 "game.reviewTitle" = "评价标题";
 "game.reviewTitlePlaceholder" = "一句话评价（分享图会用到）";
+"game.reviewTitleShortPlaceholder" = "一句话评价";
+"game.reviewTitleShareHint" = "显示在分享图上。";
 "game.reviewBody" = "评价正文";
 "review.header" = "评价";
 "review.editor" = "编辑评价";

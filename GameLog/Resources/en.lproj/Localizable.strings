@@ -42,6 +42,8 @@
 "game.searchCover" = "Search Covers…";
 "game.reviewTitle" = "Review Title";
 "game.reviewTitlePlaceholder" = "One-line verdict (shown on share cards)";
+"game.reviewTitleShortPlaceholder" = "One-line verdict";
+"game.reviewTitleShareHint" = "Shown on share cards.";
 "game.reviewBody" = "Review";
 "review.header" = "Review";
 "review.editor" = "Edit Review";
