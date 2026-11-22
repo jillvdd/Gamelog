@@ -1148,6 +1148,8 @@ struct SharePanelView: View {
                     #endif
             } else if previewRendering {
                 ProgressView(L10n.tr("share.rendering", lang: language))
+                    .foregroundStyle(.white)
+                    .tint(BrandPalette.accent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(BrandPalette.background)
             } else if previewFailed {
@@ -1155,6 +1157,8 @@ struct SharePanelView: View {
                     LText("share.previewFailed")
                     Button(L10n.tr("common.retry", lang: language)) { scheduleRerender() }
                 }
+                .foregroundStyle(.white)
+                .tint(BrandPalette.accent)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(BrandPalette.background)
             } else {
@@ -1164,6 +1168,8 @@ struct SharePanelView: View {
                 } description: {
                     LText(mode == .groups ? "share.noneSelectedGroup" : "share.noneSelected")
                 }
+                .foregroundStyle(.white)
+                .tint(BrandPalette.accent)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(BrandPalette.background)
             }
