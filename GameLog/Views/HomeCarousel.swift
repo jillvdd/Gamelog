@@ -480,6 +480,8 @@ struct HomeCarousel: View {
                         .font(.system(size: 34 * contentUnit, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .layoutPriority(1)
                     Text(verbatim: bannerSubtitle)
                         .font(.system(size: 18 * contentUnit))
                         .foregroundStyle(.white.opacity(0.85))
