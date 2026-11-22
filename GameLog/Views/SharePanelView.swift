@@ -1613,16 +1613,39 @@ struct SharePanelView: View {
 
     private func applyRendered(_ data: Data) {
         renderedData = data
-        let url = AppTemporaryFiles.directory
-            .appendingPathComponent("GameLog-share-\(UUID().uuidString.prefix(6)).\(exportFormat.fileExtension)")
-        if (try? data.write(to: url)) != nil {
+        do {
+        #if os(iOS)
+            // Each render has its own directory so a presented system sheet can keep
+            // reading an earlier export even if the preview is rendered again.
+            let directory = AppTemporaryFiles.directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let url = directory.appendingPathComponent("GameLog-\(safeShareFileComponent).\(exportFormat.fileExtension)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #else
+            let url = AppTemporaryFiles.directory
+                .appendingPathComponent("GameLog-share-\(UUID().uuidString.prefix(6)).\(exportFormat.fileExtension)")
+        #endif
+            try data.write(to: url)
             shareURL = url
             previewFailed = false
-        } else {
+        } catch {
             clearPreview()
             previewFailed = true
         }
     }
+
+    #if os(iOS)
+    private var safeShareFileComponent: String {
+        let sanitized = exportBaseName.unicodeScalars.map { scalar in
+            CharacterSet.controlCharacters.contains(scalar) ? "-" : String(scalar)
+        }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = ""
+        for character in sanitized {
+            guard result.utf8.count + String(character).utf8.count <= 160 else { break }
+            result.append(character)
+        }
+        return result.isEmpty ? "share" : result
+    }
+    #endif
 
     private func clearPreview() {
         renderedData = nil
