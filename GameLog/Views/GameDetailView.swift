@@ -547,6 +547,9 @@ struct GameDetailView: View {
     /// 状态机选中值：绑定局部 @State 隔离，避免每次点击时因 game 模型变化导致 Picker 重绘重载。
     /// 初始值在 init 中取自 game.statusValue，确保首帧即正确（不闪一下「已通关」再滑过去）。
     @State private var detailStatus: GameStatus
+    #if os(iOS)
+    @State private var statusSelectionRevision = 0
+    #endif
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -967,6 +970,7 @@ struct GameDetailView: View {
         }
     }
 
+    #if os(macOS)
     /// 仅在离开详情页时把本地选中的状态写回模型；未变更则跳过（避免无谓的 SwiftData 写入）。
     /// 游戏被删除（删除确认 → dismiss → onDisappear）时模型已删，写回会访问失效对象。
     ///
@@ -982,6 +986,26 @@ struct GameDetailView: View {
 
         }
     }
+
+    #endif
+
+    #if os(iOS)
+    /// Commit a deliberate menu choice without presenting it as saved while the I/O gate is busy.
+    private func selectEditorialStatus(_ requested: GameStatus) {
+        guard game.isLive else { return }
+        statusSelectionRevision &+= 1
+        let revision = statusSelectionRevision
+        let original = game.statusValue
+        Persistence.perform {
+            guard revision == statusSelectionRevision, game.isLive,
+                  game.statusValue == original else { return }
+            guard requested != original else { return }
+            game.statusValue = requested
+            guard Persistence.commit(context) else { return }
+            detailStatus = game.statusValue
+        }
+    }
+    #endif
 
     /// 构造时即把状态滑块初始值设为游戏当前状态，避免首帧先用默认值画「已通关」再弹簧滑过去。
     init(game: Game) {
@@ -1110,15 +1134,15 @@ struct GameDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .onAppear { detailStatus = game.statusValue }
-        // 模型状态变化（编辑 sheet 保存、右键菜单改状态等）回同步局部 @State——sheet 收起
-        // 不触发本视图 onDisappear，若不回同步，离开详情页时 persistStatusIfChanged 会把
-        // 旧状态写回模型，静默回滚用户的编辑（2026-09-05 审计实锤）。滑块拖动只改 detailStatus
-        // 不写模型，不会触发本回调，延迟写入设计（§29.14）不受影响。
+        // Sync edits from elsewhere. On macOS this also prevents the deferred slider save
+        // from overwriting a newer model value when the detail view disappears.
         .onChange(of: game.statusValue) { _, newValue in
             if detailStatus != newValue { detailStatus = newValue }
         }
-        // 离开详情页时才把状态变更持久化到模型（§29.14 差异 A：避免点击即时写 SwiftData 触发整页重算卡顿）。
+        #if os(macOS)
+        // Keep the deferred slider save on macOS. iOS menu choices commit independently.
         .onDisappear { persistStatusIfChanged() }
+        #endif
         // 全屏毛玻璃下推 + 「隐藏上方毛玻璃」开关由全局 appToolbar() 统一处理。
         .appToolbar()
         .toolbar {
@@ -1457,7 +1481,7 @@ struct GameDetailView: View {
         Menu {
             ForEach(GameStatus.allCases) { status in
                 Button {
-                    detailStatus = status
+                    selectEditorialStatus(status)
                 } label: {
                     Label(L10n.tr(status.labelKey, lang: language),
                           systemImage: status == detailStatus ? "checkmark" : status.statusIcon)
@@ -2078,7 +2102,7 @@ struct GameDetailView: View {
     @ViewBuilder
     private func completionsSection(twoColumn: Bool = false) -> some View {
         // 已通关/长线游玩显示通关记录区；想玩等在玩轻量状态隐藏（数据保留，切回已通关恢复显示）。
-        // 用本地 detailStatus 即时反映点击，避免依赖 game.statusValue（模型写入延后到 onDisappear）。
+        // detailStatus follows the committed model on iOS and the local slider on macOS.
         if detailStatus.isCompletedOrLongRunning {
             VStack(alignment: .leading, spacing: 12) {
                 if dynamicTypeSize.isAccessibilitySize {
