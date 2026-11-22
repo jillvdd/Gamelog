@@ -743,6 +743,8 @@
 "game.removeAlias" = "別名 %@ を削除";
 "share.rendering" = "プレビューを作成中…";
 "share.previewFailed" = "共有プレビューを準備できませんでした。";
+"share.renderFailed" = "共有プレビューを生成できませんでした。";
+"share.prepareFileFailed" = "一時共有ファイルを準備できませんでした。";
 "common.retry" = "再試行";
 
 "home.carousel" = "カルーセルのページ";

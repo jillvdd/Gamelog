@@ -744,6 +744,8 @@
 "game.removeAlias" = "移除别名 %@";
 "share.rendering" = "正在生成预览…";
 "share.previewFailed" = "无法准备分享预览。";
+"share.renderFailed" = "无法生成分享预览。";
+"share.prepareFileFailed" = "无法准备临时分享文件。";
 "common.retry" = "重试";
 
 "home.carousel" = "轮播页面";

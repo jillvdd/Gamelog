@@ -77,7 +77,17 @@ struct SharePanelView: View {
     @State private var overviewTitle = ""
     @State private var groupTitle = ""
     @State private var renderedData: Data?
-    @State private var previewFailed = false
+    private enum PreviewFailure {
+        case rendering, preparingFile
+
+        var messageKey: String {
+            switch self {
+            case .rendering: return "share.renderFailed"
+            case .preparingFile: return "share.prepareFileFailed"
+            }
+        }
+    }
+    @State private var previewFailure: PreviewFailure?
     @State private var previewRendering = false
     @State private var shareURL: URL?
     @State private var renderTask: Task<Void, Never>?
@@ -1152,9 +1162,9 @@ struct SharePanelView: View {
                     .tint(BrandPalette.accent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(BrandPalette.background)
-            } else if previewFailed {
+            } else if let previewFailure {
                 VStack(spacing: 12) {
-                    LText("share.previewFailed")
+                    LText(previewFailure.messageKey)
                     Button(L10n.tr("common.retry", lang: language)) { scheduleRerender() }
                 }
                 .foregroundStyle(.white)
@@ -1562,7 +1572,7 @@ struct SharePanelView: View {
         renderTask?.cancel()
         saveMessage = nil
         clearPreview()
-        previewFailed = false
+        previewFailure = nil
         previewRendering = currentContent != nil
         renderTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -1590,7 +1600,7 @@ struct SharePanelView: View {
         } else {
             NSLog("GameLog: rerenderPreview ShareCardRenderer returned nil")
             clearPreview()
-            previewFailed = true
+            previewFailure = .rendering
         }
     }
 
@@ -1632,10 +1642,10 @@ struct SharePanelView: View {
         #endif
             try data.write(to: url)
             shareURL = url
-            previewFailed = false
+            previewFailure = nil
         } catch {
             clearPreview()
-            previewFailed = true
+            previewFailure = .preparingFile
         }
     }
 

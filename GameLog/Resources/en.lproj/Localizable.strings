@@ -743,6 +743,8 @@
 "game.removeAlias" = "Remove alias %@";
 "share.rendering" = "Rendering preview…";
 "share.previewFailed" = "Could not prepare the share preview.";
+"share.renderFailed" = "Could not render the share preview.";
+"share.prepareFileFailed" = "Could not prepare the temporary share file.";
 "common.retry" = "Retry";
 
 "home.carousel" = "Carousel page";
