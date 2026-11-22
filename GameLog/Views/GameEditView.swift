@@ -168,8 +168,24 @@ struct ScoreSliderRow: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appLanguageCode) private var language
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @ScaledMetric(relativeTo: .body) private var compactScoreWidth = 46
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .compact {
+            compactScoreRow
+        } else {
+            adaptiveScoreRow
+        }
+        #else
+        adaptiveScoreRow
+        #endif
+    }
+
+    private var adaptiveScoreRow: some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicTypeSize.isAccessibilitySize {
                 HStack(spacing: 12) {
@@ -179,16 +195,28 @@ struct ScoreSliderRow: View {
                     scoreValue
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    scoreLabel
-                    Spacer(minLength: 0)
-                    scoreToggle
-                    scoreValue
-                }
-                scoreSlider
-            }
+            compactScoreRow
         }
+    }
+
+    private var compactScoreRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                scoreLabel
+                Spacer(minLength: 0)
+                scoreToggle
+                scoreValue.frame(width: compactValueWidth, alignment: .trailing)
+            }
+            scoreSlider
+        }
+    }
+
+    private var compactValueWidth: CGFloat? {
+        #if os(iOS)
+        horizontalSizeClass == .compact ? compactScoreWidth : nil
+        #else
+        nil
+        #endif
     }
 
     private var scoreLabel: some View {
