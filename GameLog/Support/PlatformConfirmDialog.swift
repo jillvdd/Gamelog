@@ -163,10 +163,10 @@ private struct IOSActionSheetModifier: ViewModifier {
                     height: 0
                 )
                 popover.permittedArrowDirections = []
+                // 仅在实际 popover 上监听点外部关闭；普通 alert 的 presentationController
+                // 不允许修改 delegate（iOS 18 会抛出异常）。
+                popover.delegate = coordinator
             }
-            // 点外部/下滑关闭（iPad popover）时 UIAlertController 无完成回调，
-            // 用 presentation controller delegate 兜底复位绑定，防止绑定滞留 true。
-            alert.presentationController?.delegate = coordinator
             anchor.present(alert, animated: true)
             coordinator.isAlertPresented = true
         }
@@ -174,7 +174,7 @@ private struct IOSActionSheetModifier: ViewModifier {
         /// 无窗口锚点的容忍次数（× 0.1s ≈ 1s）。首帧转场期足够完成，超时视为真的没有可呈现的场景。
         private let maxAnchoringAttempts = 10
 
-        final class Coordinator: NSObject, UIAdaptivePresentationControllerDelegate {
+        final class Coordinator: NSObject, UIPopoverPresentationControllerDelegate {
             var isAlertPresented = false
             var dismiss: (() -> Void)?
             var retry: (() -> Void)?
