@@ -495,8 +495,8 @@ struct GameEditView: View {
             Section(L10n.tr("game.reviewTitle", lang: language)) {
                 LabeledContent(L10n.tr("game.reviewTitlePlaceholder", lang: language)) {
                     BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitlePlaceholder", lang: language))
-                        .id("validation.review")
                 }
+                .id("validation.review")
                 BorderedTextEditor(text: $reviewBody, minHeight: 140)
                 Text(verbatim: L10n.tr("review.bodyHint", lang: language))
                     .font(.caption)
