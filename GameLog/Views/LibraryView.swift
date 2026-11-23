@@ -98,6 +98,15 @@ struct LibraryView: View {
         LibraryViewMode.resolved(viewModeRaw)
     }
 
+    #if os(iOS)
+    /// Compact search results remain readable above the keyboard in either device posture.
+    private var hasSearchQuery: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var resultViewMode: LibraryViewMode { hasSearchQuery ? .list : viewMode }
+    #endif
+
     /// 还活着的游戏。批量删除（清空导入数据 / 整库替换）后 SwiftUI 可能拿**旧数组**
     /// 再渲染一帧，读一个已销毁模型就是 `Fatal error: This backing data was detached`。
     /// 卡片自带 `isLive` 守卫，但给到下层的**数组**（轮播、分组统计）没有 —— 在源头拦。
@@ -274,7 +283,7 @@ struct LibraryView: View {
                 } else {
                     // 分组页与「我的最爱」页的分支完全相同，故两处逐字一致。
                     #if os(iOS)
-                    switch viewMode {
+                    switch resultViewMode {
                     // `.squareGrid` 只做在 macOS：`available` 不含它，`resolved(_:)` 也拦得住。
                     // 并进网格臂只为让 switch 穷尽。
                     case .grid, .squareGrid: gameGrid(visibleGames)
@@ -333,7 +342,7 @@ struct LibraryView: View {
                 } else {
                     // 分组页与「我的最爱」页的分支完全相同，故两处逐字一致。
                     #if os(iOS)
-                    switch viewMode {
+                    switch resultViewMode {
                     // `.squareGrid` 只做在 macOS：`available` 不含它，`resolved(_:)` 也拦得住。
                     // 并进网格臂只为让 switch 穷尽。
                     case .grid, .squareGrid: gameGrid(visibleGames)
@@ -352,7 +361,7 @@ struct LibraryView: View {
                 }
 
                 #if os(iOS)
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !hasSearchQuery {
                     Divider()
                     GroupStatsSectionContent(games: allFavorites)
                 }
@@ -888,7 +897,7 @@ struct LibraryView: View {
             } else {
                 ScrollViewReader { proxy in
                 #if os(iOS)
-                switch viewMode {
+                switch resultViewMode {
                 // `.squareGrid` 只做在 macOS（`available` 不含它，`resolved` 也拦得住），
                 // 并进网格臂只为让 switch 穷尽。
                 case .grid, .squareGrid:
@@ -1202,7 +1211,7 @@ struct LibraryView: View {
         // 候选取自 `LibraryViewMode.available`（本平台可用集合：这里不含 `.squareGrid`）。
         // 此前这里还套了一层 `#if os(iOS) … #else`——本分支整体已在 `#if os(macOS)` 的
         // `#else` 里，那个内层判断恒真，`#else` 的旧视图开关永远不可达，已删。
-        if !presentsAsSidebar {
+        if !presentsAsSidebar && !hasSearchQuery {
             Picker(selection: Binding(
                 get: { viewMode },
                 set: { viewModeRaw = $0.rawValue }
