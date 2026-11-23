@@ -398,7 +398,7 @@
 "library.filter" = "Filter";
 
 "game.status" = "Status";
-"game.statusHint" = "Add completion records and scores when marked as Completed.";
+"game.statusHint" = "Completion records and scores are available for Completed and Long-Running games.";
 "game.version.enable" = "Game Version";
 "game.version.title" = "Version Type";
 "game.version.demo" = "Demo";

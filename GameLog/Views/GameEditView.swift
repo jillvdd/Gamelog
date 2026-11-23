@@ -365,7 +365,7 @@ struct GameEditView: View {
                     // Seven translated states exceed a standard macOS sheet width.
                     .pickerStyle(.menu)
                 }
-                if isCreating && (status == .completed || status == .longRunning) {
+                if isCreating && status.isCompletedOrLongRunning {
                     LText("validation.completedRequirements")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -391,7 +391,7 @@ struct GameEditView: View {
                     .pickerStyle(.menu)
                     #endif
                 }
-                if status != .completed {
+                if !status.isCompletedOrLongRunning {
                     LText("game.statusHint")
                         .font(.caption)
                         .foregroundStyle(.secondary)

@@ -398,7 +398,7 @@
 "library.filter" = "絞り込み";
 
 "game.status" = "ステータス";
-"game.statusHint" = "「クリア済み」に設定すると、クリア記録とスコアを登録できます。";
+"game.statusHint" = "「クリア済み」と「長期プレイ」のゲームでは、クリア記録とスコアを利用できます。";
 "game.version.enable" = "ゲームバージョン";
 "game.version.title" = "バージョン種別";
 "game.version.demo" = "体験版";

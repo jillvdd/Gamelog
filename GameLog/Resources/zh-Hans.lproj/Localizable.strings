@@ -398,7 +398,7 @@
 "library.filter" = "筛选";
 
 "game.status" = "状态";
-"game.statusHint" = "标记为「已通关」时可添加通关记录与评分。";
+"game.statusHint" = "「已通关」和「长线游玩」的游戏可添加通关记录与评分。";
 "game.version.enable" = "游戏版本";
 "game.version.title" = "版本类型";
 "game.version.demo" = "试玩版";
