@@ -758,3 +758,6 @@
 "startup.maintenanceFailed" = "Library maintenance could not be completed. Your library is still available. Restart the app to retry.";
 
 "settings.dataBackups" = "Data & backups";
+
+"library.appliedSearch" = "Search: %@";
+"library.clearSearch" = "Clear Search";

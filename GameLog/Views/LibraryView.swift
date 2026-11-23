@@ -49,6 +49,9 @@ struct LibraryView: View {
     var onSearchChange: ((String) -> Void)? = nil
 
     @State private var searchText = ""
+    #if os(iOS)
+    @State private var searchPresented = false
+    #endif
     @State private var sidebarViewport: CGSize = .zero
 
     private struct SidebarRevealRequest: Equatable {
@@ -165,6 +168,9 @@ struct LibraryView: View {
     /// 点击轮播内游戏行 → 复用库的推详情路径（macOS path / iOS selectedGame）。
     private func openDetail(_ game: Game) {
         guard game.isLive else { return }
+        #if os(iOS)
+        if hasSearchQuery { searchPresented = false }
+        #endif
         if let onSelect {
             onSelect(game)
             return
@@ -1036,6 +1042,26 @@ struct LibraryView: View {
                 .background(Color.semantic(.textBackground))
             }
         }
+        #if os(iOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if hasSearchQuery && !searchPresented {
+                HStack {
+                    Text(verbatim: L10n.tr("library.appliedSearch", [searchText], lang: language))
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 20)
+                .background(Color.semantic(.textBackground))
+            }
+        }
+        #endif
         #if os(macOS)
         .navigationDestination(for: Game.self) { game in
             GameDetailView(game: game)
@@ -1048,7 +1074,7 @@ struct LibraryView: View {
         #if os(macOS)
         .searchable(text: $searchText, placement: .toolbar, prompt: L10n.tr("library.search", lang: language))
         #else
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+        .searchable(text: $searchText, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
             prompt: L10n.tr("library.search", lang: language))
         .onChange(of: searchText) { _, value in onSearchChange?(value) }
         #endif

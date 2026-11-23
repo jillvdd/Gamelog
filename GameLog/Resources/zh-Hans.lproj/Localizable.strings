@@ -759,3 +759,6 @@
 "startup.maintenanceFailed" = "资料库维护未能完成。你仍可使用资料库，重启应用后将再次尝试。";
 
 "settings.dataBackups" = "资料与备份";
+
+"library.appliedSearch" = "搜索：%@";
+"library.clearSearch" = "清除搜索";
