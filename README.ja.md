@@ -149,15 +149,15 @@
 ### 開発環境
 
 - **macOS 14.0+** / **iOS 18.0+**
-- **Xcode 27 beta**（macOS 27 / iOS 27 SDK が必要）
+- **Xcode 27.1+**（macOS 27 / iOS 27 SDK が必要）
 
 ### ビルドコマンド
 
 ```bash
 cd /Users/abc/Documents/gamelog_program
 
-# Xcode beta の開発パスを設定
-export DEVELOPER_DIR=/Users/abc/Downloads/Xcode-beta.app/Contents/Developer
+# Xcode 27.1+ の開発パスを設定
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 # ① macOS Debug ビルド
 xcodebuild -project GameLog.xcodeproj -scheme GameLog -configuration Debug \

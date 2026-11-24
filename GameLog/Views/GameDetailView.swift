@@ -883,6 +883,19 @@ struct GameDetailView: View {
         max(0, min(total, 1500) - horizontalInset * 2)
     }
 
+    #if os(iOS)
+    private func divisionInsets(in geo: GeometryProxy) -> (leading: CGFloat, trailing: CGFloat) {
+        guard #available(iOS 27.1, *),
+              let division = geo.reservedRegions(kind: .division).first(where: {
+                  $0.frame.height > $0.frame.width && $0.frame.width > 0
+              }) else { return (0, 0) }
+        let left = max(0, min(geo.size.width, division.frame.minX))
+        let right = max(0, min(geo.size.width, division.frame.maxX))
+        let trailingWidth = geo.size.width - right
+        return trailingWidth >= left ? (right, 0) : (0, geo.size.width - left)
+    }
+    #endif
+
     /// 三张卡的来源数据摊平成**一个序列**（顺序：**Xbox → Nintendo → PSN**，见
     /// `externalActivitySection` 的说明）。
     ///
@@ -1026,6 +1039,10 @@ struct GameDetailView: View {
         // macOS 已设背景图时走独立分支：heroBanner 提出内边距层外——左右满幅、顶边零间隙贴住
         // 详情页顶端，下方内容保持原 28 边距与原行距；无背景图分支与历史版本逐像素一致。
         GeometryReader { geo in
+            #if os(iOS)
+            let division = divisionInsets(in: geo)
+            let detailWidth = max(0, geo.size.width - division.leading - division.trailing)
+            #endif
             ScrollView {
                 #if os(macOS)
                 if game.heroImage != nil {
@@ -1073,7 +1090,7 @@ struct GameDetailView: View {
                 }
                 #else
                 VStack(alignment: .leading, spacing: 24) {
-                    editorialHeader(width: geo.size.width)
+                    editorialHeader(width: detailWidth)
                     VStack(alignment: .leading, spacing: 24) {
                         editorialSummary
                         if collectorMode { detailTabPicker }
@@ -1089,9 +1106,9 @@ struct GameDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .appPanelSurface()
                             }
-                            externalRecordsSection(width: max(0, geo.size.width - 40))
+                            externalRecordsSection(width: max(0, detailWidth - 40))
                                 .adaptivePreviewAnchor("external-records")
-                            completionsSection(twoColumn: usesExpandedLayout(width: geo.size.width))
+                            completionsSection(twoColumn: usesExpandedLayout(width: detailWidth))
                                 .id("reading-completions")
                         }
                         if collectorMode && detailTab == .holdings {
@@ -1116,6 +1133,8 @@ struct GameDetailView: View {
                 }
                 .frame(maxWidth: 1000)
                 .frame(maxWidth: .infinity, alignment: .top)
+                .padding(.leading, division.leading)
+                .padding(.trailing, division.trailing)
                 #endif
             }
             #if os(iOS)

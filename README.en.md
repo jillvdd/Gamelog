@@ -149,15 +149,15 @@ The repository includes a curated demo backup file: [GameLog-demo-backup.json](G
 ### Requirements
 
 - **macOS 14.0+** / **iOS 18.0+**
-- **Xcode 27 beta** (requires macOS 27 / iOS 27 SDKs)
+- **Xcode 27.1+** (requires macOS 27 / iOS 27 SDKs)
 
 ### Build Commands
 
 ```bash
 cd /Users/abc/Documents/gamelog_program
 
-# Set Xcode beta toolchain path
-export DEVELOPER_DIR=/Users/abc/Downloads/Xcode-beta.app/Contents/Developer
+# Set Xcode 27.1+ toolchain path
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 # ① Build macOS Debug
 xcodebuild -project GameLog.xcodeproj -scheme GameLog -configuration Debug \

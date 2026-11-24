@@ -149,15 +149,15 @@
 ### 环境需求
 
 - **macOS 14.0+** / **iOS 18.0+**
-- **Xcode 27 beta**（依赖 macOS 27 / iOS 27 SDK）
+- **Xcode 27.1+**（依赖 macOS 27 / iOS 27 SDK）
 
 ### 编译与构建
 
 ```bash
 cd /Users/abc/Documents/gamelog_program
 
-# 设置 Xcode beta 开发目录
-export DEVELOPER_DIR=/Users/abc/Downloads/Xcode-beta.app/Contents/Developer
+# 设置 Xcode 27.1+ 开发目录
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 # ① 构建 macOS Debug 版本
 xcodebuild -project GameLog.xcodeproj -scheme GameLog -configuration Debug \
