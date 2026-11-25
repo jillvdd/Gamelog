@@ -131,17 +131,30 @@ struct iOSLibraryTab: View {
     private var liveGames: [Game] { games.filter(\.isLive) }
     private var liveGroups: [GameGroup] { groups.filter(\.isLive) }
 
+    /// A wide layout can preview the first game without turning it into a
+    /// navigation selection when the interface becomes compact again.
+    private var displayedLibraryGame: Game? {
+        guard !libraryReplacing else { return nil }
+        if let selectedLibraryGame {
+            return selectedLibraryGame.isLive ? selectedLibraryGame : nil
+        }
+        guard horizontalSizeClass == .regular,
+              librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              groupFilter == nil, platformFilter == nil, statusFilter == nil, !favoritesOnly else { return nil }
+        return games.first(where: \.isLive)
+    }
+
     /// 库里出现过的平台：唯一归属 LibraryStats。
     private var platformsInUse: [String] { LibraryStats.platformsInUse(liveGames) }
 
     var body: some View {
+        let displayedGame = displayedLibraryGame
         NavigationSplitView(preferredCompactColumn: $compactColumn) {
             LibraryView(groupFilter: groupFilter, platform: platformFilter,
                 statusFilter: statusFilter, favoritesOnly: favoritesOnly,
                 presentsAsSidebar: horizontalSizeClass == .regular,
                 onSelect: selectLibraryGame,
-                highlightedGameID: selectedLibraryGame?.isLive == true
-                    ? selectedLibraryGame?.persistentModelID : nil,
+                highlightedGameID: displayedGame?.persistentModelID,
                 navigationViewport: navigationViewport, filterContents: AnyView(filterMenuContents),
                 resetFilter: resetFilter, onSearchChange: updateSearch)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
@@ -152,7 +165,7 @@ struct iOSLibraryTab: View {
                     }
                 }
         } detail: {
-            if !libraryReplacing, let game = selectedLibraryGame, game.isLive {
+            if let game = displayedGame {
                 GameDetailView(game: game)
                     .id(game.persistentModelID)
             } else {
@@ -178,8 +191,6 @@ struct iOSLibraryTab: View {
         .onChange(of: platformFilter) { _, _ in clearLibrarySelection() }
         .onChange(of: statusFilter) { _, _ in clearLibrarySelection() }
         .onChange(of: favoritesOnly) { _, _ in clearLibrarySelection() }
-        .onAppear { selectFirstGameIfExpanded() }
-        .onChange(of: horizontalSizeClass) { _, _ in selectFirstGameIfExpanded() }
         .sheet(isPresented: $showingGroupManager) { iOSGroupManagerSheet() }
         // 分组被删除（分组管理页）后，若当前筛选正指向该分组，先清掉引用，
         // 避免 LibraryView 继续访问已删除的模型对象而崩溃（macOS 侧删除前先清选中态，iOS 靠这里兜底）。
@@ -209,14 +220,6 @@ struct iOSLibraryTab: View {
            !query.isEmpty, !selectedLibraryGame.matches(search: query) {
             clearLibrarySelection()
         }
-    }
-
-    private func selectFirstGameIfExpanded() {
-        guard horizontalSizeClass == .regular, selectedLibraryGame == nil,
-              librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              groupFilter == nil, platformFilter == nil, statusFilter == nil, !favoritesOnly,
-              !libraryReplacing, let first = liveGames.first else { return }
-        selectLibraryGame(first)
     }
 
     /// 整合的筛选菜单：状态 / 分组 / 平台 / 全部游戏互斥单选（与 macOS 侧边栏的导航一致）。
