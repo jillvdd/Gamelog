@@ -243,7 +243,7 @@
 "share.section.header" = "ヘッダー集計";
 "share.section.tiles" = "ゲームセル要素";
 "share.section.group" = "グループ統計要素";
-"share.header.gameCount" = "款数";
+"share.header.gameCount" = "ゲーム数";
 "share.field.score" = "スコア";
 "share.field.date" = "最近のクリア";
 "share.field.releaseYear" = "発売年";

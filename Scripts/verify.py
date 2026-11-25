@@ -37,10 +37,25 @@ def main():
     home = out / "isolated-home"
     home.mkdir(exist_ok=True)
     developer = os.environ.get("DEVELOPER_DIR")
-    if not developer:
-        beta = Path.home() / "Downloads/Xcode-beta.app/Contents/Developer"
-        developer = str(beta) if beta.exists() else subprocess.check_output(["xcode-select", "-p"], text=True).strip()
-    developer = Path(developer)
+    if developer:
+        developer = Path(developer)
+    else:
+        candidates: list[Path] = []
+        try:
+            selected = subprocess.check_output(["xcode-select", "-p"], text=True, stderr=subprocess.DEVNULL).strip()
+            if selected:
+                candidates.append(Path(selected))
+        except (subprocess.SubprocessError, OSError):
+            pass
+        candidates.append(Path("/Applications/Xcode.app/Contents/Developer"))
+        candidates.append(Path.home() / "Downloads/Xcode-beta.app/Contents/Developer")
+        developer = next(
+            (p for p in candidates if (p / "Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc").exists()
+             and (not args.build or (p / "usr/bin/xcodebuild").exists())),
+            None,
+        )
+        if developer is None:
+            raise SystemExit("No valid Xcode Developer directory found; set DEVELOPER_DIR.")
     swift = developer / "Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
     sdk = developer / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
     plugins = developer / "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins"

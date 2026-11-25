@@ -141,39 +141,49 @@ extension NintendoAPI {
     /// 照抄一手源的「依次试几种布局」策略（`RFC3339` → `2006-01-02T15:04:05` → `DateOnly`）。
     /// **解析不出返回 nil** —— 时间缺失是正常情况（`ExternalGameRecord.firstPlayedAt` 本就可空），
     /// 不能让它变成一次同步失败。
+    private final class TimestampParserBox: @unchecked Sendable {
+        private let lock = NSLock()
+        /// 带时区的 ISO-8601（含/不含毫秒两种）。
+        private let iso8601Formatters: [ISO8601DateFormatter] = {
+            let withFraction = ISO8601DateFormatter()
+            withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let plain = ISO8601DateFormatter()
+            plain.formatOptions = [.withInternetDateTime]
+            return [withFraction, plain]
+        }()
+
+        /// 不带时区与纯日期两种。Go 的 `time.Parse` 对无时区输入按 UTC 处理，这里保持一致，
+        /// **不要**改成本地时区 —— 那会让同一份数据在不同时区的设备上落到不同日期。
+        private let plainFormatters: [DateFormatter] = {
+            ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"].map { format in
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.timeZone = TimeZone(identifier: "UTC")
+                formatter.dateFormat = format
+                return formatter
+            }
+        }()
+
+        func parse(_ value: String) -> Date? {
+            lock.lock()
+            defer { lock.unlock() }
+            for formatter in iso8601Formatters {
+                if let date = formatter.date(from: value) { return date }
+            }
+            for formatter in plainFormatters {
+                if let date = formatter.date(from: value) { return date }
+            }
+            return nil
+        }
+    }
+
+    private static let timestampParser = TimestampParserBox()
+
     static func parseTimestamp(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        for formatter in iso8601Formatters {
-            if let date = formatter.date(from: trimmed) { return date }
-        }
-        for formatter in plainFormatters {
-            if let date = formatter.date(from: trimmed) { return date }
-        }
-        return nil
+        return timestampParser.parse(trimmed)
     }
-
-    /// 带时区的 ISO-8601（含/不含毫秒两种）。
-    private static let iso8601Formatters: [ISO8601DateFormatter] = {
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return [withFraction, plain]
-    }()
-
-    /// 不带时区与纯日期两种。Go 的 `time.Parse` 对无时区输入按 UTC 处理，这里保持一致，
-    /// **不要**改成本地时区 —— 那会让同一份数据在不同时区的设备上落到不同日期。
-    private static let plainFormatters: [DateFormatter] = {
-        ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"].map { format in
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(identifier: "UTC")
-            formatter.dateFormat = format
-            return formatter
-        }
-    }()
 
     /// 从 `id_token`（JWT）里读出 claim。
     ///

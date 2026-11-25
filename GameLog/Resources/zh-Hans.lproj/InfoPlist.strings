@@ -1,2 +1,4 @@
 /* App display name (Dock / Finder / menu bar) */
 "CFBundleDisplayName" = "我的游戏簿";
+"NSCameraUsageDescription" = "用于拍摄实体游戏收藏照片。";
+"NSPhotoLibraryAddUsageDescription" = "用于将分享长图保存到相册。";

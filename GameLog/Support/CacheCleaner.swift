@@ -20,6 +20,7 @@ enum CacheCleaner {
     }
 
     /// 清空缓存，返回本次释放的磁盘字节数（best effort）。
+    @MainActor
     @discardableResult
     static func clear() -> Int64 {
         let before = diskSize()

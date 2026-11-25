@@ -38,7 +38,24 @@ def main():
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     tag = subprocess.check_output(['git', 'describe', '--tags', '--exact-match', 'HEAD'], cwd=ROOT, text=True).strip()
     assert tag == 'beta-v' + number, 'matching local version tag required'
-    developer = os.environ.get('DEVELOPER_DIR', str(Path.home() / 'Downloads/Xcode-beta.app/Contents/Developer'))
+    developer = os.environ.get('DEVELOPER_DIR')
+    if not developer:
+        candidates = []
+        try:
+            selected = subprocess.check_output(['xcode-select', '-p'], text=True, stderr=subprocess.DEVNULL).strip()
+            if selected:
+                candidates.append(Path(selected))
+        except (subprocess.SubprocessError, OSError):
+            pass
+        candidates.append(Path('/Applications/Xcode.app/Contents/Developer'))
+        candidates.append(Path.home() / 'Downloads/Xcode-beta.app/Contents/Developer')
+        chosen = next(
+            (p for p in candidates if (p / 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc').exists() and (p / 'usr/bin/xcodebuild').exists()),
+            None,
+        )
+        if chosen is None:
+            raise RuntimeError('No valid Xcode Developer directory found; set DEVELOPER_DIR.')
+        developer = str(chosen)
     env = dict(os.environ, DEVELOPER_DIR=developer)
 
     def run(label, command, cwd=ROOT, allow_failure=False):

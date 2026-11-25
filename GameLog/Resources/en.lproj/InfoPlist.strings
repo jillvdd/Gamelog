@@ -1,2 +1,4 @@
 /* App display name (Dock / Finder / menu bar) */
 "CFBundleDisplayName" = "My Gamelog";
+"NSCameraUsageDescription" = "Take photos of your physical game collection.";
+"NSPhotoLibraryAddUsageDescription" = "Save share cards to your photo library.";

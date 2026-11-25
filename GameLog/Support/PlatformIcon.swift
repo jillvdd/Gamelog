@@ -156,12 +156,61 @@ private struct PlatformIconImage: View {
 
 /// 图标加载与「是否灰阶模板」判定（按文件名缓存）。
 enum PlatformIconLoader {
-    private static var templateCache: [String: Bool] = [:]
-    private static var aspectCache: [String: CGFloat] = [:]
-    /// 解码后的图标缓存：图标是 bundle 内固定资源，进程内不变。此前每次 body 求值都
-    /// `NSImage(contentsOf:)` 读盘解码（侧边栏每行 ×每渲染，slotBody 还读两次）——
-    /// 大库下每次 @Query 变化都重复几十次磁盘 I/O（2026-09-05 审计）。
-    private static var imageCache: [String: AppImage] = [:]
+    private final class CacheBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var templateCache: [String: Bool] = [:]
+        private var aspectCache: [String: CGFloat] = [:]
+        /// 解码后的图标缓存：图标是 bundle 内固定资源，进程内不变。此前每次 body 求值都
+        /// `NSImage(contentsOf:)` 读盘解码（侧边栏每行 ×每渲染，slotBody 还读两次）——
+        /// 大库下每次 @Query 变化都重复几十次磁盘 I/O（2026-09-05 审计）。
+        private var imageCache: [String: AppImage] = [:]
+
+        func clearAll() {
+            lock.lock()
+            defer { lock.unlock() }
+            aspectCache.removeAll()
+            templateCache.removeAll()
+            imageCache.removeAll()
+        }
+
+        func aspect(for name: String) -> CGFloat? {
+            lock.lock()
+            defer { lock.unlock() }
+            return aspectCache[name]
+        }
+
+        func setAspect(_ value: CGFloat, for name: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            aspectCache[name] = value
+        }
+
+        func image(for name: String) -> AppImage? {
+            lock.lock()
+            defer { lock.unlock() }
+            return imageCache[name]
+        }
+
+        func setImage(_ img: AppImage, for name: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            imageCache[name] = img
+        }
+
+        func isTemplate(for name: String) -> Bool? {
+            lock.lock()
+            defer { lock.unlock() }
+            return templateCache[name]
+        }
+
+        func setTemplate(_ value: Bool, for name: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            templateCache[name] = value
+        }
+    }
+
+    private static let cache = CacheBox()
     /// 需要白底承托的图标（稀疏深色/彩色字标在深浅主题下都看不清，如 SFC、各代任天堂字标）：
     /// 渲染时垫一块白底圆角块，宽度上限 5× 高（比普通图标更宽，文字不被压扁）。
     private static let whiteBackgroundIcons: Set<String> = [
@@ -170,14 +219,12 @@ enum PlatformIconLoader {
 
     /// 清空 aspect/template/图标缓存（内存态；「清除缓存」功能调用）。
     static func clearCaches() {
-        aspectCache.removeAll()
-        templateCache.removeAll()
-        imageCache.removeAll()
+        cache.clearAll()
     }
 
     /// 图标宽高比（宽/高），仅读文件头不解码整图，按文件名缓存。
     static func aspect(named: String) -> CGFloat? {
-        if let cached = aspectCache[named] { return cached }
+        if let cached = cache.aspect(for: named) { return cached }
         guard let url = Bundle.main.url(forResource: named, withExtension: "png"),
               let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
@@ -185,7 +232,7 @@ enum PlatformIconLoader {
               let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
               h > 0 else { return nil }
         let a = CGFloat(w / h)
-        aspectCache[named] = a
+        cache.setAspect(a, for: named)
         return a
     }
 
@@ -223,14 +270,14 @@ enum PlatformIconLoader {
     }
 
     static func image(named: String) -> AppImage? {
-        if let cached = imageCache[named] { return cached }
+        if let cached = cache.image(for: named) { return cached }
         guard let url = Bundle.main.url(forResource: named, withExtension: "png") else { return nil }
         #if os(macOS)
         guard let img = NSImage(contentsOf: url) else { return nil }
         #else
         guard let img = UIImage(contentsOfFile: url.path) else { return nil }
         #endif
-        imageCache[named] = img
+        cache.setImage(img, for: named)
         return img
     }
 
@@ -241,9 +288,9 @@ enum PlatformIconLoader {
 
     /// 灰阶（全像素近灰）→ 模板着色；有彩色像素（含方形 logo）→ 原样显示。
     static func isTemplate(named: String) -> Bool {
-        if let cached = templateCache[named] { return cached }
+        if let cached = cache.isTemplate(for: named) { return cached }
         let result = computeIsTemplate(named: named)
-        templateCache[named] = result
+        cache.setTemplate(result, for: named)
         return result
     }
 

@@ -286,12 +286,14 @@ struct SharePanelView: View {
             .onChange(of: currencyRaw) { _, _ in scheduleRerender() }
             .onChange(of: languageFollow) { _, _ in scheduleRerender() }
             .onChange(of: languageOverride) { _, _ in scheduleRerender() }
+            #if DEBUG
             .onChange(of: games) { _, newGames in
                 if selectionOrder.isEmpty && CommandLine.arguments.contains("-ShareSelectTop") {
                     let top = Array(newGames.filter(\.isLive).prefix(6))
                     selectionOrder = top.map(\.persistentModelID)
                 }
             }
+            #endif
             .onChange(of: exportFormat) { _, _ in scheduleRerender() }
             .onChange(of: exportQuality) { _, _ in scheduleRerender() }
             .onChange(of: statsRevision) { _, _ in scheduleRerender() }
@@ -1519,10 +1521,15 @@ struct SharePanelView: View {
     private func setup() {
         if !preselected.isEmpty {
             selectionOrder = preselected.map(\.persistentModelID)
-        } else if CommandLine.arguments.contains("-ShareSelectTop") {
-            let topGames = Array(liveGames.prefix(6))
-            selectionOrder = topGames.map(\.persistentModelID)
+        } else {
+            #if DEBUG
+            if CommandLine.arguments.contains("-ShareSelectTop") {
+                let topGames = Array(liveGames.prefix(6))
+                selectionOrder = topGames.map(\.persistentModelID)
+            }
+            #endif
         }
+        #if DEBUG
         if let idx = CommandLine.arguments.firstIndex(of: "-ShareSize"), idx + 1 < CommandLine.arguments.count {
             let val = CommandLine.arguments[idx + 1]
             if let matched = ShareSize.allCases.first(where: { $0.rawValue == val }) {
@@ -1538,22 +1545,27 @@ struct SharePanelView: View {
         if CommandLine.arguments.contains("-ShareTabSelect") {
             compactTab = .select
         }
+        #endif
         overviewTitle = defaultOverviewTitle()
         scheduleRerender()
 
-        Task { @MainActor in
-            for _ in 0..<15 {
-                if !liveGames.isEmpty {
-                    if CommandLine.arguments.contains("-ShareSelectTop") && selectionOrder.isEmpty {
-                        let topGames = Array(liveGames.prefix(6))
-                        selectionOrder = topGames.map(\.persistentModelID)
-                        scheduleRerender()
+        #if DEBUG
+        if CommandLine.arguments.contains("-ShareSelectTop") {
+            Task { @MainActor in
+                for _ in 0..<15 {
+                    if !liveGames.isEmpty {
+                        if selectionOrder.isEmpty {
+                            let topGames = Array(liveGames.prefix(6))
+                            selectionOrder = topGames.map(\.persistentModelID)
+                            scheduleRerender()
+                        }
+                        break
                     }
-                    break
+                    try? await Task.sleep(nanoseconds: 100_000_000)
                 }
-                try? await Task.sleep(nanoseconds: 100_000_000)
             }
         }
+        #endif
     }
 
     private func defaultOverviewTitle() -> String {

@@ -646,11 +646,13 @@ struct LibraryView: View {
                 }
             }
             #endif
+            #if DEBUG
             if CommandLine.arguments.contains("-OpenShare") || CommandLine.arguments.contains("-OpenSingleShare") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                     showingShare = true
                 }
             }
+            #endif
             guard !didMigrateLibraryViewMode else { return }
             didMigrateLibraryViewMode = true
             guard UserDefaults.standard.string(forKey: UserCustomization.libraryViewModeKey) == nil else { return }
@@ -695,7 +697,11 @@ struct LibraryView: View {
             get: { showingShare && !libraryReplacing },
             set: { showingShare = $0 }
         )) {
+            #if DEBUG
             SharePanelView(preselected: CommandLine.arguments.contains("-OpenSingleShare") ? (liveGames.first.map { [$0] } ?? []) : [])
+            #else
+            SharePanelView(preselected: [])
+            #endif
         }
         .sheet(item: Binding(
             get: { libraryReplacing ? nil : (editingGame?.isLive == true ? editingGame : nil) },

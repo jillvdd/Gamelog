@@ -16,32 +16,41 @@ import Foundation
 /// **解析不出返回 nil**：时间缺失是正常情况（`firstPlayedAt` 本就可空），
 /// 不能让它变成一次同步失败。
 enum ExternalTimestamp {
+    private final class FormatterBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private let formatters: [ISO8601DateFormatter] = {
+            let withFraction = ISO8601DateFormatter()
+            withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let plain = ISO8601DateFormatter()
+            plain.formatOptions = [.withInternetDateTime]
+            return [withFraction, plain]
+        }()
+
+        func parse(_ value: String) -> Date? {
+            lock.lock()
+            defer { lock.unlock() }
+            for formatter in formatters {
+                if let date = formatter.date(from: value) { return date }
+            }
+            return nil
+        }
+    }
+
+    private static let formatterBox = FormatterBox()
+
     /// 抹掉小数秒后解析。`nil` / 空串 / 认不出的形状一律返回 nil。
     static func parse(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        for formatter in iso8601Formatters {
-            if let date = formatter.date(from: trimmed) { return date }
-        }
+        if let date = formatterBox.parse(trimmed) { return date }
 
         // 抹掉小数秒：`.` 之后连续的**数字**删掉，保留其后的 `Z` / `+08:00`。
         if let dot = trimmed.firstIndex(of: ".") {
             let tail = trimmed[dot...].dropFirst().drop { $0.isNumber }
             let stripped = String(trimmed[..<dot]) + tail
-            for formatter in iso8601Formatters {
-                if let date = formatter.date(from: stripped) { return date }
-            }
+            if let date = formatterBox.parse(stripped) { return date }
         }
         return nil
     }
-
-    /// 带时区的 ISO-8601（含/不含毫秒两种）。
-    private static let iso8601Formatters: [ISO8601DateFormatter] = {
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return [withFraction, plain]
-    }()
 }
