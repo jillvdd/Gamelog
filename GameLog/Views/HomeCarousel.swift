@@ -99,7 +99,7 @@ struct HomeCarousel: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: dynamicTypeSize.isAccessibilitySize ? 8 : 4) {
             if dynamicTypeSize.isAccessibilitySize {
                 Picker(L10n.tr("home.carousel", lang: language), selection: $page) {
                     ForEach(0..<Self.pageKeys.count, id: \.self) { index in
@@ -381,7 +381,11 @@ struct HomeCarousel: View {
                     Capsule()
                         .fill(i == page ? Color.accentColor : Color.secondary.opacity(0.3))
                         .frame(width: i == page ? 18 : 6, height: 6)
-                        .frame(width: 44, height: 44)
+                        #if os(macOS)
+                        .frame(width: i == page ? 24 : 16, height: 16)
+                        #else
+                        .frame(width: i == page ? 28 : 20, height: 18)
+                        #endif
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -83,9 +83,9 @@ struct ReviewEditorView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let game, game.isLive {
-                editorContent(subtitle: reviewTitle)
+                editorContent(showsTagline: true)
             } else if let group, group.isLive {
-                editorContent(subtitle: nil)
+                editorContent(showsTagline: false)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -157,6 +157,7 @@ struct ReviewEditorView: View {
             guard libraryReplacing || game?.isLive == false || group?.isLive == false else { return }
             game = nil
             group = nil
+            reviewTitle = ""
             session.gameID = nil
             session.groupID = nil
             dismissWindow()
@@ -192,15 +193,23 @@ struct ReviewEditorView: View {
     }
 
     @ViewBuilder
-    private func editorContent(subtitle: String?) -> some View {
+    private func editorContent(showsTagline: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let subtitle, !subtitle.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(verbatim: subtitle)
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+            if showsTagline {
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField(
+                        L10n.tr("game.reviewTitleShortPlaceholder", lang: language),
+                        text: $reviewTitle,
+                        axis: .vertical
+                    )
+                    .textFieldStyle(.plain)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1...3)
+                    .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
+                    .onSubmit {
+                        controller.textView?.window?.makeFirstResponder(controller.textView)
+                    }
                     Divider()
                 }
                 .padding(.horizontal, 32)
@@ -235,11 +244,16 @@ struct ReviewEditorView: View {
         isSaving = true
         let editedGame = game
         let editedGroup = group
+        let title = reviewTitle
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let body = controller.markdown
         let targetID = session.targetID
             Persistence.perform {
                 defer { isSaving = false }
                 if let game = editedGame, game.isLive {
+                    game.reviewTitle = title
                     game.reviewBody = body
                 } else if let group = editedGroup, group.isLive {
                     group.review = body

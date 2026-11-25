@@ -148,7 +148,7 @@ struct HoldingsView: View {
 
     var body: some View {
         // 内联内容（详情页统一 ScrollView 承载）：标题 + 视图切换 + 总览 + 网格/列表。
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
                 LText("detail.holdings")
                     .font(.title3.bold())
@@ -295,20 +295,20 @@ struct HoldingsView: View {
     /// 顶部总览条：版本数 / 总数量 / 总花费 / 总估值四格。
     private var overviewBar: some View {
         // 四项统计用 spacing 区隔，不画分割条。
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 120), spacing: 14, alignment: .top)], alignment: .leading, spacing: 12) {
             overviewCell(value: "\(editionCount)", label: L10n.tr("copy.overviewEditions", lang: language))
             overviewCell(value: "\(totalQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
             overviewCell(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
             overviewCell(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
         }
-        .padding(14)
+        .padding(12)
         .appCardSurface()
     }
 
     private func overviewCell(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: value)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .monospacedDigit()
             Text(verbatim: label)
                 .font(.caption)
@@ -319,7 +319,8 @@ struct HoldingsView: View {
 
     /// 网格视图：首图当主视觉 + 余下 +N 角标。
     private var gridModeContent: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 360), spacing: 16, alignment: .top)], spacing: 16) {
+        let minColumnWidth: CGFloat = dynamicTypeSize.isAccessibilitySize ? 240 : 180
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: minColumnWidth), spacing: 12, alignment: .top)], spacing: 12) {
             ForEach(sortedCopies) { copy in
                 CopyGridCellView(
                     copy: copy,
@@ -346,8 +347,11 @@ struct HoldingsView: View {
     }
 }
 
-/// 网格单元：首图当主视觉（固定方格，1:1），平台眉标 + 版本名×数量 + 静谧更多菜单 + 表格式档案规格 + 价格/估值页脚。
+/// 网格单元：首图当主视觉（紧凑横向比例），平台眉标 + 版本名×数量 + 静谧更多菜单 + 表格式档案规格 + 价格/估值页脚。
 private struct CopyGridCellView: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
@@ -364,6 +368,15 @@ private struct CopyGridCellView: View {
     @State private var showPhotoLibrary = false
 
     private var firstImage: Data? { copy.images.first }
+
+    /// 展柜主图比例：桌面 / iPad 用 3:2，紧凑 iPhone 用 16:10，避免单卡图片占满整屏。
+    private var thumbnailAspect: CGFloat {
+        #if os(iOS)
+        horizontalSizeClass == .compact ? (16.0 / 10.0) : (3.0 / 2.0)
+        #else
+        3.0 / 2.0
+        #endif
+    }
 
     private var specRows: [CopyArchiveSpecGrid.Row] {
         var rows: [CopyArchiveSpecGrid.Row] = [
@@ -400,34 +413,34 @@ private struct CopyGridCellView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 首图主视觉（固定 1:1 方格）+ 多图计数角标。
+        VStack(alignment: .leading, spacing: 8) {
+            // 首图主视觉 + 多图计数角标。
             ZStack(alignment: .topTrailing) {
                 thumbnailGrid
                 if copy.images.count > 1 {
                     Text(verbatim: "+\(copy.images.count - 1)")
                         .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.primary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
                         .background(Capsule().fill(.thinMaterial))
-                        .padding(8)
+                        .padding(6)
                 }
             }
 
             // 平台眉标 + 版本名 × 数量 + 更多菜单。
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     if !copy.platform.isEmpty {
                         CopyPlatformEyebrow(platform: copy.platform, language: language)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(verbatim: copy.version)
-                            .font(.headline)
+                            .font(.callout.weight(.semibold))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(verbatim: "×\(copy.count)")
-                            .font(.subheadline.monospacedDigit())
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -437,17 +450,18 @@ private struct CopyGridCellView: View {
 
             Divider()
 
-            CopyArchiveSpecGrid(rows: specRows, valueFont: .caption)
+            CopyArchiveSpecGrid(rows: specRows, valueFont: .caption, compact: true)
 
             CopyValuationFooter(
                 price: copy.price(for: currency),
                 estValue: copy.estValue(for: currency),
                 currency: currency,
                 language: language,
-                spread: true
+                spread: true,
+                compact: true
             )
         }
-        .padding(12)
+        .padding(10)
         .appCardSurface()
         .overlay(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius).stroke(Color.semantic(.separator)))
         .contextMenu { cardMenuActions }
@@ -465,11 +479,12 @@ private struct CopyGridCellView: View {
         )
     }
 
-    /// 首图方格（固定 1:1，用 §4.22 的安全图案：Color.clear 占位确定尺寸 + overlay Image 覆盖裁剪，
+    /// 首图主视觉（用 §4.22 的安全图案：Color.clear 占位确定尺寸 + overlay Image 覆盖裁剪，
     /// 避免 Image 自带比例撑高单元格导致与相邻卡片重叠）。
     private var thumbnailGrid: some View {
-        Color.clear
-            .aspectRatio(1.0, contentMode: .fit)
+        let aspect = thumbnailAspect
+        return Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 if let data = firstImage, let image = AppImage(data: data) {
                     // 按钮化：按压反馈（原 onTapGesture 无视觉响应）。
@@ -478,19 +493,19 @@ private struct CopyGridCellView: View {
                     } label: {
                         Image(appImage: image)
                             .resizable()
-                            .aspectRatio(contentMode: image.letterboxes(inBoxAspect: 1.0) ? .fit : .fill)
+                            .aspectRatio(contentMode: image.letterboxes(inBoxAspect: aspect) ? .fit : .fill)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 8).fill(Color.semantic(.quaternarySystemFill))
+                        RoundedRectangle(cornerRadius: 7).fill(Color.semantic(.quaternarySystemFill))
                         Image(systemName: "photo")
                             .foregroundStyle(.tertiary)
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
     }
 
     private func pickImages() {
@@ -1087,6 +1102,7 @@ private struct CopyArchiveSpecGrid: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let rows: [Row]
     var valueFont: Font = .caption
+    var compact: Bool = false
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
@@ -1102,7 +1118,9 @@ private struct CopyArchiveSpecGrid: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 5) {
+            Grid(alignment: .leadingFirstTextBaseline,
+                 horizontalSpacing: compact ? 8 : 12,
+                 verticalSpacing: compact ? 3 : 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         Text(verbatim: row.label)
@@ -1142,15 +1160,16 @@ private struct CopyValuationFooter: View {
     let currency: CollectorCurrency
     let language: String
     var spread: Bool = true
+    var compact: Bool = false
 
     @ViewBuilder
     var body: some View {
         let priceText = PriceFormat.string(price, currency: currency)
         let estText = PriceFormat.string(estValue, currency: currency)
         if priceText != nil || estText != nil {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: compact ? 7 : 10) {
                 Divider()
-                HStack(alignment: .top, spacing: spread ? 12 : 28) {
+                HStack(alignment: .top, spacing: spread ? (compact ? 8 : 12) : 28) {
                     if let priceText {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: L10n.tr("copy.price", lang: language))
