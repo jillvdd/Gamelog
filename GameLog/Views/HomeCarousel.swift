@@ -35,6 +35,8 @@ struct HomeCarousel: View {
     @Environment(\.appLanguageCode) private var language
     @State private var showingCoverage = false
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
+    @AppStorage(UserCustomization.bannerTitleKey) private var storedBannerTitle = ""
+    @AppStorage(UserCustomization.bannerSubtitleKey) private var storedBannerSubtitle = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 全库游戏（统计与榜单的唯一依据）。
     let games: [Game]
@@ -141,13 +143,11 @@ struct HomeCarousel: View {
                 page = p
             }
             #endif
-            if spotlight == nil {
-                spotlightID = Self.randomSpotlightID(games: liveGames, avoiding: nil)
-            }
-            if featuredFavorite == nil {
-                featuredFavoriteID = Self.randomFavoriteID(games: favorites, avoiding: nil)
-            }
+            ensureValidSelections()
             reloadUserImages()
+        }
+        .onChange(of: games.count) { _, _ in
+            ensureValidSelections()
         }
         // 库首页重新出现（从设置/详情返回）时刷新用户图，套用设置页可能刚改的横幅/头像。
         .onReceive(NotificationCenter.default.publisher(for: UserCustomization.userImagesChangedNotification)) { _ in
@@ -185,29 +185,34 @@ struct HomeCarousel: View {
     /// `Fatal error: This backing data was detached from a context`（见 `Game.isLive`）。
     private var liveGames: [Game] { games.filter(\.isLive) }
 
-    /// 随机游戏当前游戏：按 ID 在新鲜 games 里解析；ID 失效（游戏已删）自动重抽一款。
-    /// 每次求值都解析（而非缓存 Game 引用）——这是悬空引用崩溃的自愈点。
-    ///
-    /// `liveGames` 那一层过滤与下面 `spotlightID` 的解析同源：两处都读不到死模型。
+    private func ensureValidSelections() {
+        let live = liveGames
+        if spotlightID == nil || !live.contains(where: { $0.persistentModelID == spotlightID }) {
+            spotlightID = Self.randomSpotlightID(games: live, avoiding: nil)
+        }
+        let favs = favorites
+        if featuredFavoriteID == nil || !favs.contains(where: { $0.persistentModelID == featuredFavoriteID }) {
+            featuredFavoriteID = Self.randomFavoriteID(games: favs, avoiding: nil)
+        }
+    }
+
+    /// 随机游戏当前游戏：纯只读派生，禁止在 body 求值期间写 @State。
     private var spotlight: Game? {
         let live = liveGames
         if let spotlightID, let hit = live.first(where: { $0.persistentModelID == spotlightID }) {
             return hit
         }
-        let fresh = Self.randomSpotlightID(games: live, avoiding: nil)
-        if fresh != spotlightID { spotlightID = fresh }
-        return fresh.flatMap { id in live.first { $0.persistentModelID == id } }
+        return live.first
     }
 
-    /// 最爱置顶当前游戏：同 spotlight 口径（只在 favorites 里解析与重抽）。
+    /// 最爱置顶当前游戏：纯只读派生，禁止在 body 求值期间写 @State。
     private var featuredFavorite: Game? {
+        let favs = favorites
         if let featuredFavoriteID,
-           let hit = favorites.first(where: { $0.persistentModelID == featuredFavoriteID }) {
+           let hit = favs.first(where: { $0.persistentModelID == featuredFavoriteID }) {
             return hit
         }
-        let fresh = Self.randomFavoriteID(games: favorites, avoiding: nil)
-        if fresh != featuredFavoriteID { featuredFavoriteID = fresh }
-        return fresh.flatMap { id in favorites.first { $0.persistentModelID == id } }
+        return favs.first
     }
 
     /// 设计基准宽（layoutUnit = 卡片宽 / 此值）。
@@ -504,14 +509,12 @@ struct HomeCarousel: View {
 
     /// 横幅标题：用户自定义（空则回退 app 名）。
     private var bannerTitle: String {
-        let t = UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey) ?? ""
-        return t.isEmpty ? L10n.tr("app.menu", lang: language) : t
+        storedBannerTitle.isEmpty ? L10n.tr("app.menu", lang: language) : storedBannerTitle
     }
 
     /// 横幅副标题：用户自定义（空则回退「共 N 款游戏」）。
     private var bannerSubtitle: String {
-        let t = UserDefaults.standard.string(forKey: UserCustomization.bannerSubtitleKey) ?? ""
-        return t.isEmpty ? L10n.tr("home.bannerSubtitleDefault", [liveGames.count], lang: language) : t
+        storedBannerSubtitle.isEmpty ? L10n.tr("home.bannerSubtitleDefault", [liveGames.count], lang: language) : storedBannerSubtitle
     }
 
     /// 大头像：用户头像，未设时同理占位（圆框 + 描边）；随卡片缩放（更大更大气）。

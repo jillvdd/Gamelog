@@ -77,6 +77,7 @@ struct SharePanelView: View {
     @State private var overviewTitle = ""
     @State private var groupTitle = ""
     @State private var renderedData: Data?
+    @State private var cachedPreviewImage: AppImage?
     private enum PreviewFailure {
         case rendering, preparingFile
 
@@ -348,7 +349,7 @@ struct SharePanelView: View {
                     Text(verbatim: L10n.tr("share.mode.stats", lang: language))
                         .font(.headline)
                         .lineLimit(1)
-                } else if !preselected.isEmpty, let game = preselected.first {
+                } else if let game = preselected.first, game.isLive {
                     Text(verbatim: game.displayName(for: language))
                         .font(.headline)
                         .lineLimit(1)
@@ -525,8 +526,8 @@ struct SharePanelView: View {
 
     private var jumpToSelectionLinkText: String {
         if mode == .groups {
-            if let group = selectedGroup {
-                return "\(group.name) (\(group.games.count))"
+            if let group = selectedGroup, group.isLive {
+                return "\(group.name) (\(group.games.filter(\.isLive).count))"
             } else {
                 return L10n.tr("share.noneSelectedGroup", lang: language)
             }
@@ -540,10 +541,8 @@ struct SharePanelView: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    if !liveGroups.isEmpty {
-                        modeSegment
-                            .frame(width: 156)
-                    }
+                    modeSegment
+                        .frame(width: liveGroups.isEmpty ? 132 : 156)
                     searchField
                 }
                 if mode == .games {
@@ -594,8 +593,8 @@ struct SharePanelView: View {
 
     private var selectionCountFooterText: String {
         if mode == .groups {
-            if let group = selectedGroup {
-                return "\(group.name) (\(group.games.count))"
+            if let group = selectedGroup, group.isLive {
+                return "\(group.name) (\(group.games.filter(\.isLive).count))"
             } else {
                 return L10n.tr("share.noneSelectedGroup", lang: language)
             }
@@ -881,9 +880,14 @@ struct SharePanelView: View {
         }
     }
 
+    private var availableModes: [ShareMode] {
+        liveGroups.isEmpty ? [.games, .stats] : ShareMode.allCases
+    }
+
     private var modeSegment: some View {
-        SegmentSlider(
-            titles: ShareMode.allCases.map { mode in
+        let modes = availableModes
+        return SegmentSlider(
+            titles: modes.map { mode in
                 switch mode {
                 case .games: return L10n.tr("share.byGames", lang: language)
                 case .groups: return L10n.tr("share.byGroups", lang: language)
@@ -891,13 +895,12 @@ struct SharePanelView: View {
                 }
             },
             selection: Binding(
-                get: { ShareMode.allCases.firstIndex(of: mode) ?? 0 },
+                get: { modes.firstIndex(of: mode) ?? 0 },
                 set: {
                     // 索引夹住再取：`Picker` 的 tag 由外部枚举驱动，越界取值是 Swift 层崩溃
                     // （`Index out of range`），而这里崩一次就是分享面板白屏闪退。
-                    let all = ShareMode.allCases
-                    guard !all.isEmpty, (0..<all.count).contains($0) else { return }
-                    mode = all[$0]
+                    guard !modes.isEmpty, (0..<modes.count).contains($0) else { return }
+                    mode = modes[$0]
                     triggerSelectionHaptic()
                 }
             )
@@ -1143,7 +1146,8 @@ struct SharePanelView: View {
 
     private var previewColumn: some View {
         VStack(spacing: 0) {
-            if let data = renderedData, let image = AppImage(data: data) {
+            if let image = cachedPreviewImage {
+                Image(appImage: image)
                 Image(appImage: image)
                     .resizable()
                     .scaledToFit()
@@ -1196,7 +1200,8 @@ struct SharePanelView: View {
     private var fullscreenViewer: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            if let data = renderedData, let image = UIImage(data: data) {
+            if let image = cachedPreviewImage {
+                Image(uiImage: image)
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
@@ -1219,7 +1224,6 @@ struct SharePanelView: View {
 
     private var regularControls: some View {
         VStack(spacing: 8) {
-            #if os(macOS)
             WrappingLayout(spacing: 8, lineSpacing: 8) {
                 sizePicker
                 themePicker
@@ -1228,16 +1232,6 @@ struct SharePanelView: View {
                 styleSettingsButton
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            #else
-            HStack(spacing: 8) {
-                sizePicker
-                themePicker
-                formatPicker
-                languageMenuButton
-                styleSettingsButton
-                Spacer(minLength: 0)
-            }
-            #endif
             HStack(spacing: 8) {
                 if mode == .groups {
                     BorderedTextField(text: groupTitleBinding, placeholder: L10n.tr("share.groupTitle", lang: language))
@@ -1629,6 +1623,7 @@ struct SharePanelView: View {
 
     private func applyRendered(_ data: Data) {
         renderedData = data
+        cachedPreviewImage = AppImage(data: data)
         do {
         #if os(iOS)
             // Each render has its own directory so a presented system sheet can keep
@@ -1665,6 +1660,7 @@ struct SharePanelView: View {
 
     private func clearPreview() {
         renderedData = nil
+        cachedPreviewImage = nil
         shareURL = nil
     }
 

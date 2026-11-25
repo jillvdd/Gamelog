@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// `UIDocumentPickerViewController(forOpeningContentTypes:asCopy:)`。
 /// 写法与真机验证可用的最小复现 App 完全同构（HANDOVER §29.17 方向 1）：
 /// 裸 pageSheet present + delegate 强持有，回调把 URL 丢回 SwiftUI 层。
+@MainActor
 enum DocumentPicker {
     /// 强持有协调器直到 didPick/cancel 回调结束，防 ARC 提前释放。
     private static var holders: [Coordinator] = []
@@ -16,10 +17,13 @@ enum DocumentPicker {
         onPicked: @escaping (URL) -> Void,
         onCancel: (() -> Void)? = nil
     ) {
-        // 拿不到锚点必须留痕：`guard … else { return }` 静默返回时，用户点了「导入备份」
-        // 却什么都没发生，也没有任何东西可查（2026-09-29 审计 P3）。
-        guard let root = Self.topMostViewController() else {
-            NSLog("GameLog DocumentPicker: no foreground window to present from")
+        // 拿不到可用锚点或处于转场/销毁中时立刻释放状态并回调 cancel。
+        guard let root = Self.topMostViewController(),
+              root.view.window != nil,
+              !root.isBeingDismissed,
+              !root.isBeingPresented,
+              root.presentedViewController == nil else {
+            NSLog("GameLog DocumentPicker: no ready foreground controller to present from")
             onCancel?()
             return
         }
@@ -29,6 +33,10 @@ enum DocumentPicker {
         picker.delegate = coordinator
         holders.append(coordinator)
         root.present(picker, animated: true)
+        if root.presentedViewController !== picker {
+            holders.removeAll { $0 === coordinator }
+            onCancel?()
+        }
     }
 
     private static func topMostViewController(base: UIViewController? = nil) -> UIViewController? {
@@ -52,10 +60,10 @@ enum DocumentPicker {
            let selected = tab.selectedViewController {
             return topMostViewController(base: selected)
         }
-        if let presented = resolved.presentedViewController {
+        if let presented = resolved.presentedViewController, !presented.isBeingDismissed {
             return topMostViewController(base: presented)
         }
-        return resolved
+        return resolved.isBeingDismissed ? resolved.presentingViewController : resolved
     }
 
     private final class Coordinator: NSObject, UIDocumentPickerDelegate {

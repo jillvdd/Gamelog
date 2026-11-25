@@ -119,7 +119,7 @@ struct LibraryView: View {
     /// 分组模式下工具栏平台菜单的候选：本组内出现的平台（预设世代倒序 + 自定义排最后）。
     private var groupPlatforms: [String] {
         guard let group = groupFilter, group.isLive else { return [] }
-        return Presets.ordered(group.games.flatMap { $0.completions.map(\.platform) })
+        return LibraryStats.platformsInUse(group.games.filter(\.isLive))
     }
 
     private var visibleGames: [Game] {
@@ -275,45 +275,51 @@ struct LibraryView: View {
     /// 分组内容：游戏网格/列表在上，统计与评价区块在下；空分组也显示区块。
     /// 统计始终反映整个分组，不受搜索/平台筛选影响。
     private func groupContent(group: GameGroup) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                if visibleGames.isEmpty {
-                    ContentUnavailableView {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 48))
-                    } description: {
-                        LText(group.games.filter(\.isLive).isEmpty ? "group.noGames" : "library.noResult")
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
-                } else {
-                    // 分组页与「我的最爱」页的分支完全相同，故两处逐字一致。
-                    #if os(iOS)
-                    switch resultViewMode {
-                    // `.squareGrid` 只做在 macOS：`available` 不含它，`resolved(_:)` 也拦得住。
-                    // 并进网格臂只为让 switch 穷尽。
-                    case .grid, .squareGrid: gameGrid(visibleGames)
-                    case .wideCard: gameWideCards(visibleGames)
-                    case .list: gameList(visibleGames)
-                    }
-                    #else
-                    switch viewMode {
-                    case .grid: gameGrid(visibleGames)
-                    case .squareGrid: gameSquareGrid(visibleGames)
-                    // `.wideCard` 是 iOS 专属，同理由 `available` 挡在外面。
-                    case .wideCard: gameGrid(visibleGames)
-                    case .list: gameList(visibleGames)
-                    }
-                    #endif
-                }
+        Group {
+            if group.isLive {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        if visibleGames.isEmpty {
+                            ContentUnavailableView {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 48))
+                            } description: {
+                                LText(group.games.filter(\.isLive).isEmpty ? "group.noGames" : "library.noResult")
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                        } else {
+                            // 分组页与「我的最爱」页的分支完全相同，故两处逐字一致。
+                            #if os(iOS)
+                            switch resultViewMode {
+                            // `.squareGrid` 只做在 macOS：`available` 不含它，`resolved(_:)` 也拦得住。
+                            // 并进网格臂只为让 switch 穷尽。
+                            case .grid, .squareGrid: gameGrid(visibleGames)
+                            case .wideCard: gameWideCards(visibleGames)
+                            case .list: gameList(visibleGames)
+                            }
+                            #else
+                            switch viewMode {
+                            case .grid: gameGrid(visibleGames)
+                            case .squareGrid: gameSquareGrid(visibleGames)
+                            // `.wideCard` 是 iOS 专属，同理由 `available` 挡在外面。
+                            case .wideCard: gameGrid(visibleGames)
+                            case .list: gameList(visibleGames)
+                            }
+                            #endif
+                        }
 
-                Divider()
-                GroupStatsSection(group: group)
-                GroupReviewSection(group: group)
+                        Divider()
+                        GroupStatsSection(group: group)
+                        GroupReviewSection(group: group)
+                    }
+                    .padding()
+                    .frame(maxWidth: 1500)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+            } else {
+                Color.clear
             }
-            .padding()
-            .frame(maxWidth: 1500)
-            .frame(maxWidth: .infinity, alignment: .top)
         }
     }
 
@@ -497,6 +503,7 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func cardMenu(for game: Game) -> some View {
+        if game.isLive {
         #if os(macOS)
         // macOS 上下文菜单顶层既不渲染 SF Symbol、系统 Toggle 勾选也不落屏（用户实测）——
         // 用 Unicode 字形 ♥(实心)/♡(空心) 直接进菜单文字：文字一定渲染，实心/空心即状态。
@@ -572,6 +579,7 @@ struct LibraryView: View {
         } label: {
             Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
         }
+        }
     }
 
     var body: some View {
@@ -607,6 +615,9 @@ struct LibraryView: View {
             resetNavigationContext()
         }
         .onChange(of: statusFilter) { _, _ in
+            resetNavigationContext()
+        }
+        .onChange(of: favoritesOnly) { _, _ in
             resetNavigationContext()
         }
         // 整库替换（备份导入/自动备份恢复/AirDrop 导入）后：栈上的旧 Game 引用已 detached，
@@ -687,7 +698,7 @@ struct LibraryView: View {
             SharePanelView(preselected: CommandLine.arguments.contains("-OpenSingleShare") ? (liveGames.first.map { [$0] } ?? []) : [])
         }
         .sheet(item: Binding(
-            get: { libraryReplacing ? nil : editingGame },
+            get: { libraryReplacing ? nil : (editingGame?.isLive == true ? editingGame : nil) },
             set: { editingGame = $0 }
         )) { game in
             // 纵深守卫：游戏可能已被别处删掉（合并 / 清空导入数据 / 整库替换），
@@ -876,11 +887,7 @@ struct LibraryView: View {
     /// 库内容（不含 NavigationStack；macOS 由本视图自己的栈包装，iOS 复用外层栈）。
     private var libraryContent: some View {
         Group {
-            if presentsAsSidebar && groupFilter == nil && !favoritesOnly {
-                // Rebind the native list's scroll proxy when columns collapse or expand.
-                // Only the master list changes identity; the selected detail remains mounted.
-                sidebarLibrary.id(navigationViewport.width)
-            } else if let group = groupFilter {
+            if let group = groupFilter {
                 groupContent(group: group)
             } else if favoritesOnly {
                 favoritesContent
@@ -900,6 +907,10 @@ struct LibraryView: View {
                 } description: {
                     LText("library.noResult")
                 }
+            } else if presentsAsSidebar {
+                // Rebind the native list's scroll proxy when columns collapse or expand.
+                // Only the master list changes identity; the selected detail remains mounted.
+                sidebarLibrary.id(navigationViewport.width)
             } else {
                 ScrollViewReader { proxy in
                 #if os(iOS)

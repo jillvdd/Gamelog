@@ -273,7 +273,10 @@ struct RootView: View {
         }
         // 守卫判据是 `isLive`（`modelContext != nil`），不是 `isDeleted` —— 后者在 save()
         // 之后会翻回 false（见 `Game.isLive`）。改名面板自己也在 body 里挡一道，这里是第二道。
-        .sheet(item: $renameGroup) { group in
+        .sheet(item: Binding(
+            get: { renameGroup?.isLive == true ? renameGroup : nil },
+            set: { renameGroup = $0 }
+        )) { group in
             RenameGroupSheet(group: group)
         }
         .confirmationDialog(
@@ -363,6 +366,7 @@ struct RenameGroupSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(L10n.tr("common.save", lang: language)) {
                     Persistence.perform {
+                        guard group.isLive else { return }
                         group.name = trimmed
                         guard Persistence.commit(context) else { return }
                         dismiss()

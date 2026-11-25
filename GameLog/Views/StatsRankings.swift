@@ -41,9 +41,14 @@ enum Rankings {
         games.compactMap { game in
             let hours: Double? = {
                 if let platform {
-                    let comps = game.completions.filter { $0.platform == platform }
+                    let comps = game.completions.filter { $0.isLive && $0.platform == platform }
                     let logged = comps.compactMap(\.playtime).reduce(0, +)
-                    return logged > 0 ? logged : nil
+                    if logged > 0 { return logged }
+                    let extHours = game.externalRecords
+                        .filter { $0.isLive && $0.platform == platform }
+                        .compactMap(\.playedHours)
+                        .reduce(0, +)
+                    return extHours > 0 ? extHours : nil
                 } else {
                     return LibraryStats.gamePlaytime(game)
                 }
@@ -73,6 +78,8 @@ struct RankingBoard: View {
     let title: String
     let entries: [RankingEntry]
     var limit: Int? = nil
+    var rankOffset: Int = 0
+    var totalCount: Int? = nil
     var isPlaytime: Bool = false
     var showCovers: Bool = true
     /// 点击游戏名的回调。
@@ -95,7 +102,7 @@ struct RankingBoard: View {
                     .font(.headline)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 Spacer()
-                if let count = entries.count as Int?, count > 0 {
+                if let count = (totalCount ?? entries.count) as Int?, count > 0 {
                     Text(verbatim: "\(count)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.tertiary)
@@ -112,7 +119,7 @@ struct RankingBoard: View {
                     .padding(.vertical, 8)
             } else {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
-                    row(rank: index + 1, entry: entry)
+                    row(rank: rankOffset + index + 1, entry: entry)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
                         .background(index.isMultiple(of: 2) ? Color.clear : stripeColor)
@@ -237,28 +244,38 @@ struct ValueRankingEntry: Identifiable {
 /// 价值榜计算：游戏 / 平台（机器）/ 分组 三种口径的总估值排名。
 enum ValueRankings {
 
+    private static func valueSort(_ lhs: ValueRankingEntry, _ rhs: ValueRankingEntry) -> Bool {
+        let lv = lhs.value ?? -1
+        let rv = rhs.value ?? -1
+        if lv != rv { return lv > rv }
+        return lhs.label.localizedCaseInsensitiveCompare(rhs.label) == .orderedAscending
+    }
+
     /// 按游戏价值：每个游戏的总估值排序（无持有/无估值排末）。
     static func byGame(games: [Game], language: String, currency: CollectorCurrency? = nil) -> [ValueRankingEntry] {
         games.map { game in
             let v = game.totalEstimate(for: currency?.legacyLanguage ?? language)
             return ValueRankingEntry(
-                id: "game:\(game.persistentModelID.hashValue)",
+                id: "game:\(game.localId?.uuidString ?? "\(game.persistentModelID)")",
                 label: game.displayName(for: language),
                 value: v,
                 valueText: (currency.flatMap { PriceFormat.string(v, currency: $0) } ?? PriceFormat.string(v, language: language)) ?? "—",
                 game: game
             )
         }
-        .sorted { ($0.value ?? -1) > ($1.value ?? -1) }
+        .sorted(by: valueSort)
     }
 
-    /// 按机器（平台）价值：平台下所有游戏的总估值求和排序。
+    /// 按机器（平台）价值：每份持有版本按自身平台归集总估值，避免多平台游戏重复计入各平台。
     static func byPlatform(games: [Game], language: String, currency: CollectorCurrency? = nil) -> [ValueRankingEntry] {
+        let legacyLang = currency?.legacyLanguage ?? language
         var byPlatform: [String: Double] = [:]
         for game in games {
-            guard let v = game.totalEstimate(for: currency?.legacyLanguage ?? language) else { continue }
-            for p in game.platformList {
-                byPlatform[p, default: 0] += v
+            for copy in game.copies where copy.isLive {
+                guard let v = copy.estValue(for: legacyLang) else { continue }
+                let platform = copy.platform.isEmpty ? game.platform : copy.platform
+                guard !platform.isEmpty else { continue }
+                byPlatform[platform, default: 0] += v
             }
         }
         return byPlatform.map { (platform, total) in
@@ -270,24 +287,24 @@ enum ValueRankings {
                 game: nil
             )
         }
-        .sorted { ($0.value ?? -1) > ($1.value ?? -1) }
+        .sorted(by: valueSort)
     }
 
-    /// 按分组价值：分组下所有游戏的总估值求和排序。
+    /// 按分组价值：分组下所有在库游戏的总估值求和排序。
     /// 全组都无估值（含空分组）→ value = nil 显示「—」，与按游戏/按机器口径一致（此前空组显示 ¥0）。
     static func byGroup(groups: [GameGroup], language: String, currency: CollectorCurrency? = nil) -> [ValueRankingEntry] {
         groups.map { group in
-            let vals = group.games.compactMap { $0.totalEstimate(for: currency?.legacyLanguage ?? language) }
+            let vals = group.games.filter(\.isLive).compactMap { $0.totalEstimate(for: currency?.legacyLanguage ?? language) }
             let total: Double? = vals.isEmpty ? nil : vals.reduce(0, +)
             return ValueRankingEntry(
-                id: "group:\(group.persistentModelID.hashValue)",
+                id: "group:\(group.persistentModelID)",
                 label: group.name,
                 value: total,
                 valueText: (currency.flatMap { PriceFormat.string(total, currency: $0) } ?? PriceFormat.string(total, language: language)) ?? "—",
                 game: nil
             )
         }
-        .sorted { ($0.value ?? -1) > ($1.value ?? -1) }
+        .sorted(by: valueSort)
     }
 }
 
@@ -476,27 +493,22 @@ struct OverallRankingView: View {
         return Rankings.byDimension(Dimension.allCases[board - 1], games: liveGames, platform: selectedPlatform)
     }
 
-    private var pageCount: Int {
-        let total: Int
+    private var allBoardEntries: [RankingEntry] {
         if category == 0 {
-            total = entries(for: selectedBoard).count
+            return entries(for: selectedBoard)
         } else if category == 1 {
-            total = Rankings.byPlaytime(games: liveGames, platform: selectedPlatform).count
+            return Rankings.byPlaytime(games: liveGames, platform: selectedPlatform)
         } else {
-            total = 1
+            return []
         }
+    }
+
+    private var pageCount: Int {
+        let total = category == 2 ? 1 : allBoardEntries.count
         return max(1, Int(ceil(Double(total) / Double(Self.pageSize))))
     }
 
-    private var currentEntries: [RankingEntry] {
-        let all: [RankingEntry]
-        if category == 0 {
-            all = entries(for: selectedBoard)
-        } else if category == 1 {
-            all = Rankings.byPlaytime(games: liveGames, platform: selectedPlatform)
-        } else {
-            all = []
-        }
+    private func slicedEntries(from all: [RankingEntry]) -> [RankingEntry] {
         let start = page * Self.pageSize
         guard start < all.count else { return [] }
         return Array(all.dropFirst(start).prefix(Self.pageSize))
@@ -511,8 +523,9 @@ struct OverallRankingView: View {
     @Query private var groups: [GameGroup]
 
     private var valueEntries: [ValueRankingEntry] {
+        let filteredGames = selectedPlatform.map { p in liveGames.filter { $0.platformList.contains(p) } } ?? liveGames
         switch valuePage {
-        case 0: return ValueRankings.byGame(games: liveGames, language: language, currency: currency)
+        case 0: return ValueRankings.byGame(games: filteredGames, language: language, currency: currency)
         case 1: return ValueRankings.byPlatform(games: liveGames, language: language, currency: currency)
         default: return ValueRankings.byGroup(groups: liveGroups, language: language, currency: currency)
         }
@@ -547,6 +560,9 @@ struct OverallRankingView: View {
                 }
 
             ScrollView {
+                let boardEntries = allBoardEntries
+                let pageEntries = slicedEntries(from: boardEntries)
+                let vals = category == 2 ? valueEntries : []
                 VStack(alignment: .leading, spacing: 16) {
                     if hideToolbarGlass {
                         HStack(spacing: 8) {
@@ -554,9 +570,7 @@ struct OverallRankingView: View {
                                 .foregroundStyle(.yellow)
                             LText("stats.overallRanking")
                                 .font(.title2.bold())
-                            let count = category == 0 ? entries(for: selectedBoard).count
-                                : category == 1 ? Rankings.byPlaytime(games: liveGames, platform: selectedPlatform).count
-                                : valueEntries.count
+                            let count = category == 2 ? vals.count : boardEntries.count
                             Text(verbatim: "(\(count))")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -566,22 +580,26 @@ struct OverallRankingView: View {
                     if category == 0 {
                         RankingBoard(
                             title: boardTitles[selectedBoard],
-                            entries: currentEntries,
+                            entries: pageEntries,
+                            rankOffset: page * Self.pageSize,
+                            totalCount: boardEntries.count,
                             isPlaytime: false,
-                            onSelect: { selectedGame = $0 }
+                            onSelect: { if $0.isLive { selectedGame = $0 } }
                         )
                     } else if category == 1 {
                         RankingBoard(
                             title: L10n.tr("stats.playtimeRankings", lang: language),
-                            entries: currentEntries,
+                            entries: pageEntries,
+                            rankOffset: page * Self.pageSize,
+                            totalCount: boardEntries.count,
                             isPlaytime: true,
-                            onSelect: { selectedGame = $0 }
+                            onSelect: { if $0.isLive { selectedGame = $0 } }
                         )
                     } else {
                         ValueRankingBoard(
                             title: valueTitles[valuePage],
-                            entries: valueEntries,
-                            onSelect: { selectedGame = $0 }
+                            entries: vals,
+                            onSelect: { if $0.isLive { selectedGame = $0 } }
                         )
                     }
                 }

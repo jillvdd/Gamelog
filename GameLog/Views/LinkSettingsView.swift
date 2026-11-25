@@ -331,7 +331,7 @@ struct LinkSettingsView: View {
                                                        language: AppLanguage(localeCode: language))
             syncing.remove(localId)
             // 账号已不在库里（解绑了）：这轮结果无处可归属，直接丢弃。
-            guard accounts.contains(where: { $0.localId == localId }) else { return }
+            guard accounts.contains(where: { $0.isLive && $0.localId == localId }) else { return }
             banner = result.isSuccess
                 ? L10n.tr("account.syncDone", [displayName, result.summary.processed], lang: language)
                 : L10n.tr("account.syncFailed", [displayName], lang: language)

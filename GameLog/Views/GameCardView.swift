@@ -784,7 +784,7 @@ struct NewGroupSheet: View {
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
     private var isDuplicate: Bool {
-        !trimmed.isEmpty && groups.contains { $0.name == trimmed }
+        !trimmed.isEmpty && groups.contains { $0.isLive && $0.name == trimmed }
     }
 
     var body: some View {

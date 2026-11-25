@@ -111,25 +111,25 @@ private struct IOSActionSheetModifier: ViewModifier {
             coordinator.dismiss = { isPresented = false }
             coordinator.retry = retry
             if !isPresented {
+                if let alert = coordinator.presentedAlert {
+                    alert.dismiss(animated: true)
+                    coordinator.presentedAlert = nil
+                }
                 coordinator.isAlertPresented = false
+                coordinator.retryScheduled = false
                 coordinator.attemptsLeft = maxAnchoringAttempts
                 return
             }
             guard !coordinator.isAlertPresented else { return }
-            // 呈现锚点必须是**挂在窗口上的最顶层 VC**，而不是本 Representable 自带的那个
-            // 0×0 UIViewController（2026-09-29 审计 P3）：
-            // - iPad 的 `.actionSheet` 走 popover，`sourceView` 所在 view 没有 window 时系统
-            //   直接硬崩 `"Popovers cannot be presented from a view which does not have a window"`
-            //   —— 首帧未完成、或弹窗挂在正在转场/sheet 内的视图上时就会踩到。
-            // - 顺带修掉「sheet 被 SwiftUI 的 0×0 背景视图遮住、层级不对」的老毛病。
-            // 拿不到锚点时**不 present、也不复位绑定**（复位等于把这次点击吞掉），改为短暂延时重试，
-            // 有界重试耗尽后才放弃并复位，避免绑定永久滞留 true 让按钮看起来失灵。
-            guard let anchor = topPresentedViewController(), anchor.view.window != nil else {
+            guard let anchor = topPresentedViewController(),
+                  anchor.view.window != nil,
+                  !anchor.isBeingDismissed,
+                  !anchor.isBeingPresented,
+                  anchor.presentedViewController == nil else {
                 if coordinator.attemptsLeft > 0 {
                     coordinator.attemptsLeft -= 1
                     coordinator.scheduleRetry()
                 } else {
-                    // 放弃：复位绑定要等本次视图更新结束，否则就是「在 view update 里改状态」。
                     DispatchQueue.main.async { isPresented = false }
                 }
                 return
@@ -141,12 +141,16 @@ private struct IOSActionSheetModifier: ViewModifier {
                         title: action.title,
                         style: action.isDestructive ? .destructive : .default
                     ) { _ in
+                        coordinator.presentedAlert = nil
+                        coordinator.isAlertPresented = false
                         action.action()
                         isPresented = false
                     }
                 )
             }
             alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
+                coordinator.presentedAlert = nil
+                coordinator.isAlertPresented = false
                 isPresented = false
             })
             // popover 锚点**只在 iPad 设置**：iPad 的 `.actionSheet` 走 popover，缺 sourceView 会硬崩；
@@ -163,12 +167,18 @@ private struct IOSActionSheetModifier: ViewModifier {
                     height: 0
                 )
                 popover.permittedArrowDirections = []
-                // 仅在实际 popover 上监听点外部关闭；普通 alert 的 presentationController
-                // 不允许修改 delegate（iOS 18 会抛出异常）。
                 popover.delegate = coordinator
             }
             anchor.present(alert, animated: true)
-            coordinator.isAlertPresented = true
+            if anchor.presentedViewController === alert {
+                coordinator.presentedAlert = alert
+                coordinator.isAlertPresented = true
+            } else if coordinator.attemptsLeft > 0 {
+                coordinator.attemptsLeft -= 1
+                coordinator.scheduleRetry()
+            } else {
+                DispatchQueue.main.async { isPresented = false }
+            }
         }
 
         /// 无窗口锚点的容忍次数（× 0.1s ≈ 1s）。首帧转场期足够完成，超时视为真的没有可呈现的场景。
@@ -176,19 +186,26 @@ private struct IOSActionSheetModifier: ViewModifier {
 
         final class Coordinator: NSObject, UIPopoverPresentationControllerDelegate {
             var isAlertPresented = false
+            weak var presentedAlert: UIAlertController?
+            var retryScheduled = false
             var dismiss: (() -> Void)?
             var retry: (() -> Void)?
             var attemptsLeft = 10
 
             func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+                presentedAlert = nil
                 isAlertPresented = false
                 dismiss?()
             }
 
             /// 0.1s 后再走一遍 `updateUIViewController`（`attempt` 变了 → SwiftUI 重算 → 重新调用）。
             func scheduleRetry() {
+                guard !retryScheduled else { return }
+                retryScheduled = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                    self?.retry?()
+                    guard let self else { return }
+                    self.retryScheduled = false
+                    self.retry?()
                 }
             }
         }

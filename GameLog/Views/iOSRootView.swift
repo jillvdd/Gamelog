@@ -115,6 +115,9 @@ struct iOSLibraryTab: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @AppStorage("librarySort") private var sortRaw = LibrarySort.recentEdit.rawValue
+    @AppStorage(UserCustomization.libraryShowDemosKey) private var showDemos = true
+    @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     @Query(sort: \GameGroup.name) private var groups: [GameGroup]
     @Query(sort: \Game.createdAt) private var games: [Game]
 
@@ -141,7 +144,10 @@ struct iOSLibraryTab: View {
         guard horizontalSizeClass == .regular,
               librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               groupFilter == nil, platformFilter == nil, statusFilter == nil, !favoritesOnly else { return nil }
-        return games.first(where: \.isLive)
+        let sort = LibrarySort(rawValue: sortRaw) ?? .completionDate
+        let currency = CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language)
+        let filtered = LibraryQuery.filter(games: liveGames, showDemos: showDemos)
+        return LibraryQuery.sorted(filtered, by: sort, language: language, currency: currency).first
     }
 
     /// 库里出现过的平台：唯一归属 LibraryStats。
@@ -186,6 +192,14 @@ struct iOSLibraryTab: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
             clearLibrarySelection()
+            resetFilter()
+            librarySearch = ""
+            showingGroupManager = false
+        }
+        .onChange(of: compactColumn) { _, newColumn in
+            if horizontalSizeClass != .regular, newColumn == .sidebar {
+                selectedLibraryGame = nil
+            }
         }
         .onChange(of: groupFilter?.persistentModelID) { _, _ in clearLibrarySelection() }
         .onChange(of: platformFilter) { _, _ in clearLibrarySelection() }

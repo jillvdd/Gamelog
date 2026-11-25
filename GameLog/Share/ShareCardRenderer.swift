@@ -118,17 +118,19 @@ enum ShareCardRenderer {
     ) -> [Data] {
         let chunks = grid9Chunks(games: games)
         return chunks.indices.compactMap { i in
-            let chunkTitle = chunks.count > 1 ? "\(title) \(i + 1)/\(chunks.count)" : title
-            let content = ShareCardContent.overview(chunks[i], title: chunkTitle, size: .square)
-            let base = content.canvasSize
-            let side = max(base.width, base.height)
-            let view = ZStack(alignment: .top) {
-                theme.background
-                ShareCardView(content: content, theme: theme)
+            autoreleasepool {
+                let chunkTitle = chunks.count > 1 ? "\(title) \(i + 1)/\(chunks.count)" : title
+                let content = ShareCardContent.overview(chunks[i], title: chunkTitle, size: .square)
+                let base = content.canvasSize
+                let side = max(base.width, base.height)
+                let view = ZStack(alignment: .top) {
+                    theme.background
+                    ShareCardView(content: content, theme: theme)
+                }
+                .frame(width: side, height: side)
+                .environment(\.appLanguageCode, language)
+                return renderView(view, canvas: CGSize(width: side, height: side), scale: scale, format: format)
             }
-            .frame(width: side, height: side)
-            .environment(\.appLanguageCode, language)
-            return renderView(view, canvas: CGSize(width: side, height: side), scale: scale, format: format)
         }
     }
 

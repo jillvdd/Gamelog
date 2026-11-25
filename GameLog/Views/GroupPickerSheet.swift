@@ -75,7 +75,10 @@ struct GroupPickerSheet: View {
     /// 某分组的勾选绑定：读写都带 `isLive` 守卫 —— 分组可能在面板开着时被整库替换删掉。
     private func binding(for group: GameGroup) -> Binding<Bool> {
         Binding(
-            get: { game.groups.contains { $0.persistentModelID == group.persistentModelID } },
+            get: {
+                game.isLive && group.isLive
+                    && game.groups.contains { $0.isLive && $0.persistentModelID == group.persistentModelID }
+            },
             set: { on in
                 Persistence.perform {
                     guard game.isLive, group.isLive else { return }

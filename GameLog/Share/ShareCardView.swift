@@ -1168,11 +1168,11 @@ private struct OverviewCard: View {
 
     /// 收藏价值段文本（花费/估值，有其一即显示）。
     private var collectionValueText: String? {
-        let copies = games.flatMap(\.copies)
+        let copies = games.filter(\.isLive).flatMap { $0.copies.filter(\.isLive) }
         let spent = copies.compactMap { $0.price(for: currency) }
         let estimate = copies.compactMap { $0.estValue(for: currency) }
-        let s = spent.isEmpty ? nil : PriceFormat.string(spent.reduce(0, +), currency: currency)
-        let e = estimate.isEmpty ? nil : PriceFormat.string(estimate.reduce(0, +), currency: currency)
+        let s = spent.isEmpty ? nil : PriceFormat.string(spent.reduce(0, +), currency: currency, includeCode: false)
+        let e = estimate.isEmpty ? nil : PriceFormat.string(estimate.reduce(0, +), currency: currency, includeCode: false)
         switch (s, e) {
         case let (s?, e?): return "\(currency.rawValue) \(s) (\(spent.count)/\(copies.count)) / \(e) (\(estimate.count)/\(copies.count))"
         case let (s?, nil): return "\(currency.rawValue) \(s) (\(spent.count)/\(copies.count))"
@@ -1182,11 +1182,12 @@ private struct OverviewCard: View {
     }
 
     private var summaryText: String {
-        let totalClears = games.flatMap(\.completions).count
+        let live = games.filter(\.isLive)
+        let totalClears = live.flatMap { $0.completions.filter(\.isLive) }.count
         return ShareOverviewStatsConfig.load().compactMap { item -> String? in
             switch item {
             case .gameCount:
-                return L10n.tr("share.count", [games.count], lang: language)
+                return L10n.tr("share.count", [live.count], lang: language)
             case .averageScore:
                 return averageScore.map { String(format: "%.1f", $0) }
             case .completionCount:
@@ -1327,24 +1328,27 @@ private struct GroupShareCard: View {
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: UserDefaults.standard.string(forKey: "appLanguage") ?? "zh-Hans") }
 
-    private var isPhone: Bool { size == .phone }
+    private var isPhone: Bool { size != .desktop }
 
     /// 组内游戏按当前语言显示名排序（与库排序一致）。
     private var games: [Game] {
-        group.games.sorted {
+        guard group.isLive else { return [] }
+        return group.games.filter(\.isLive).sorted {
             $0.displayName(for: language).localizedCaseInsensitiveCompare($1.displayName(for: language)) == .orderedAscending
         }
     }
 
     /// 一句话分组评价：去 Markdown 记号取首段，截断约 60 字。
     private var reviewQuote: String? {
+        guard group.isLive else { return nil }
         let trimmed = group.review.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let blocks = MarkdownReview.parse(trimmed)
+        let listJoiner = language == "en" ? ", " : "、"
         let plain = blocks.map { block -> String in
             switch block {
             case .heading(_, let text): return text
-            case .list(let items): return items.joined(separator: "、")
+            case .list(let items): return items.joined(separator: listJoiner)
             case .paragraph(let text): return text
             }
         }
@@ -1352,7 +1356,8 @@ private struct GroupShareCard: View {
         .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !plain.isEmpty else { return nil }
         if plain.count <= 60 { return plain }
-        return String(plain.prefix(60)) + "……"
+        let ellipsis = language == "en" ? "..." : "……"
+        return String(plain.prefix(60)) + ellipsis
     }
 
     private var averageScore: Double? {
@@ -1361,7 +1366,7 @@ private struct GroupShareCard: View {
         return ScoreMath.roundScore(scores.reduce(0, +) / Double(scores.count))
     }
 
-    private var completionCount: Int { games.flatMap(\.completions).count }
+    private var completionCount: Int { games.flatMap { $0.completions.filter(\.isLive) }.count }
 
     /// 最高分游戏（并列取先）。
     private var topGame: (game: Game, score: Double)? {
@@ -1369,12 +1374,13 @@ private struct GroupShareCard: View {
     }
 
     /// 收藏价值（与统计页同口径：组内全部持有档案的价格/估值求和）。
+    private var liveCopies: [PhysicalCopy] { games.flatMap { $0.copies.filter(\.isLive) } }
     private var totalSpent: Double? {
-        let vals = games.flatMap(\.copies).compactMap { $0.price(for: currency) }
+        let vals = liveCopies.compactMap { $0.price(for: currency) }
         return vals.isEmpty ? nil : vals.reduce(0, +)
     }
     private var totalEstimate: Double? {
-        let vals = games.flatMap(\.copies).compactMap { $0.estValue(for: currency) }
+        let vals = liveCopies.compactMap { $0.estValue(for: currency) }
         return vals.isEmpty ? nil : vals.reduce(0, +)
     }
 
@@ -1448,12 +1454,12 @@ private struct GroupShareCard: View {
             ShareTopGameTile(game: topGame?.game, score: topGame?.score,
                              theme: theme, isPhone: isPhone)
         case .collectionValue:
-            ShareCollectionValueTile(spent: PriceFormat.string(totalSpent, currency: currency),
-                                    estimate: PriceFormat.string(totalEstimate, currency: currency),
+            ShareCollectionValueTile(spent: PriceFormat.string(totalSpent, currency: currency, includeCode: false),
+                                    estimate: PriceFormat.string(totalEstimate, currency: currency, includeCode: false),
                                     theme: theme, isPhone: isPhone,
-                                    pricedCount: games.flatMap(\.copies).filter { $0.price(for: currency) != nil }.count,
-                                    estimatedCount: games.flatMap(\.copies).filter { $0.estValue(for: currency) != nil }.count,
-                                    copyCount: games.flatMap(\.copies).count)
+                                    pricedCount: liveCopies.filter { $0.price(for: currency) != nil }.count,
+                                    estimatedCount: liveCopies.filter { $0.estValue(for: currency) != nil }.count,
+                                    copyCount: liveCopies.count)
         }
     }
 
@@ -2004,8 +2010,8 @@ private struct StatsShareCard: View {
 
             if stats.spentTotal != nil || stats.estimateTotal != nil {
                 ShareCollectionValueTile(
-                    spent: PriceFormat.string(stats.spentTotal, currency: currency),
-                    estimate: PriceFormat.string(stats.estimateTotal, currency: currency),
+                    spent: PriceFormat.string(stats.spentTotal, currency: currency, includeCode: false),
+                    estimate: PriceFormat.string(stats.estimateTotal, currency: currency, includeCode: false),
                     theme: theme, isPhone: true,
                     pricedCount: stats.pricedCount, estimatedCount: stats.estimatedCount, copyCount: stats.copyCount
                 )

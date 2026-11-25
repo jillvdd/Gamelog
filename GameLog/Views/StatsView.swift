@@ -63,7 +63,7 @@ struct StatsView: View {
     // MARK: - 收藏家派生
 
     private var collectorTotals: LibraryStats.CollectorTotals {
-        LibraryStats.collectorTotals(liveGames.flatMap(\.copies), currency: currency)
+        LibraryStats.collectorTotals(liveGames.flatMap { $0.copies.filter(\.isLive) }, currency: currency)
     }
     private var totalCopyCount: Int { collectorTotals.editionCount }
     private var totalCopyQuantity: Int { collectorTotals.totalQuantity }
@@ -71,7 +71,7 @@ struct StatsView: View {
     private var totalEstimate: Double? { collectorTotals.totalEstimate }
 
     private var topCopies: [(copy: PhysicalCopy, value: Double)] {
-        LibraryStats.topValuedCopies(liveGames.flatMap(\.copies), currency: currency, limit: 3)
+        LibraryStats.topValuedCopies(liveGames.flatMap { $0.copies.filter(\.isLive) }, currency: currency, limit: 3)
     }
 
     // MARK: - Body
@@ -568,7 +568,7 @@ struct StatsView: View {
                                     .foregroundStyle(.secondary)
                                     .frame(width: 16, alignment: .leading)
 
-                                if let g = item.copy.game {
+                                if let g = item.copy.game, g.isLive {
                                     Button {
                                         selectedGame = g
                                     } label: {

@@ -67,8 +67,8 @@ enum LibraryQuery {
                        showDemos: Bool = true) -> [Game] {
         var result: [Game]
         if let group {
-            // 分组视图直接以双向关系为准：关系变化（右键移出/加入）立即反映。
-            result = group.games
+            // 分组视图直接以双向关系为准：关系变化（右键移出/加入）立即反映；先滤除已销毁实例。
+            result = group.isLive ? group.games.filter(\.isLive) : []
         } else {
             result = games
         }

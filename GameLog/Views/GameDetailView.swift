@@ -547,9 +547,7 @@ struct GameDetailView: View {
     /// 状态机选中值：绑定局部 @State 隔离，避免每次点击时因 game 模型变化导致 Picker 重绘重载。
     /// 初始值在 init 中取自 game.statusValue，确保首帧即正确（不闪一下「已通关」再滑过去）。
     @State private var detailStatus: GameStatus
-    #if os(iOS)
     @State private var statusSelectionRevision = 0
-    #endif
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -984,20 +982,23 @@ struct GameDetailView: View {
     }
 
     #if os(macOS)
-    /// 仅在离开详情页时把本地选中的状态写回模型；未变更则跳过（避免无谓的 SwiftData 写入）。
-    /// 游戏被删除（删除确认 → dismiss → onDisappear）时模型已删，写回会访问失效对象。
-    ///
-    /// ⚠️ 判据是 `isLive`（`modelContext != nil`），**不是 `isDeleted`** —— 后者在
-    /// `save()` 之后会翻回 false，恰好守不住「删除已落盘」这一刻（见 `Game.isLive`）。
-    private func persistStatusIfChanged() {
-        let requestedStatus = detailStatus
+    private func commitMacStatusIfChanged(_ requestedStatus: GameStatus) {
+        guard game.isLive, requestedStatus != game.statusValue else { return }
+        statusSelectionRevision &+= 1
+        let revision = statusSelectionRevision
         Persistence.perform {
-            guard game.isLive else { return }
+            guard revision == statusSelectionRevision, game.isLive else { return }
             guard requestedStatus != game.statusValue else { return }
             game.statusValue = requestedStatus
-            guard Persistence.commit(context) else { return }
-
+            guard Persistence.commit(context) else {
+                detailStatus = game.statusValue
+                return
+            }
         }
+    }
+
+    private func persistStatusIfChanged() {
+        commitMacStatusIfChanged(detailStatus)
     }
 
     #endif
@@ -1023,7 +1024,7 @@ struct GameDetailView: View {
     /// 构造时即把状态滑块初始值设为游戏当前状态，避免首帧先用默认值画「已通关」再弹簧滑过去。
     init(game: Game) {
         self.game = game
-        _detailStatus = State(initialValue: game.statusValue)
+        _detailStatus = State(initialValue: game.isLive ? game.statusValue : .completed)
     }
 
     var body: some View {
@@ -1159,7 +1160,7 @@ struct GameDetailView: View {
             if detailStatus != newValue { detailStatus = newValue }
         }
         #if os(macOS)
-        // Keep the deferred slider save on macOS. iOS menu choices commit independently.
+        .onChange(of: detailStatus) { _, newValue in commitMacStatusIfChanged(newValue) }
         .onDisappear { persistStatusIfChanged() }
         #endif
         // 全屏毛玻璃下推 + 「隐藏上方毛玻璃」开关由全局 appToolbar() 统一处理。
@@ -1237,23 +1238,31 @@ struct GameDetailView: View {
             #endif
         }
         .sheet(isPresented: $showingEditGame) {
-            #if os(macOS)
-            GameEditView(game: game)
-            #else
-            NavigationStack { GameEditView(game: game) }
-            #endif
+            if game.isLive {
+                #if os(macOS)
+                GameEditView(game: game)
+                #else
+                NavigationStack { GameEditView(game: game) }
+                #endif
+            } else {
+                Color.clear
+            }
         }
         .sheet(isPresented: $showingAddCompletion) {
-            #if os(macOS)
-            CompletionEditView(game: game, completion: nil)
-            #else
-            NavigationStack { CompletionEditView(game: game, completion: nil) }
-            #endif
+            if game.isLive {
+                #if os(macOS)
+                CompletionEditView(game: game, completion: nil)
+                #else
+                NavigationStack { CompletionEditView(game: game, completion: nil) }
+                #endif
+            } else {
+                Color.clear
+            }
         }
         .sheet(item: $editingCompletion) { completion in
             // 纵深守卫：本条通关记录可能已被删掉（删除游戏会级联删通关记录，而 sheet 由
             // 父视图的 item 绑定撑着）—— 编辑页读它的字段就是 SwiftData fatal（见 `Completion.isLive`）。
-            if completion.isLive {
+            if game.isLive && completion.isLive {
                 #if os(macOS)
                 CompletionEditView(game: game, completion: completion)
                 #else
@@ -1263,10 +1272,20 @@ struct GameDetailView: View {
                 Color.clear
             }
         }
-        .sheet(isPresented: $showingShare) { SharePanelView(preselected: [game]) }
+        .sheet(isPresented: $showingShare) {
+            if game.isLive {
+                SharePanelView(preselected: [game])
+            } else {
+                Color.clear
+            }
+        }
         #if os(iOS)
         .sheet(isPresented: $showingReviewEditor) {
-            ReviewEditSheet(game: game)
+            if game.isLive {
+                ReviewEditSheet(game: game)
+            } else {
+                Color.clear
+            }
         }
         #endif
         .platformConfirmDialog(
@@ -2176,7 +2195,7 @@ struct GameDetailView: View {
     }
 
     private var completionCount: some View {
-        Text(verbatim: "(\(game.completions.count))")
+        Text(verbatim: "(\(game.completions.filter(\.isLive).count))")
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: true, vertical: false)
