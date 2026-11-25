@@ -66,67 +66,47 @@ struct GameChoiceRow: View {
 /// ⚠️ 徽章与同步按钮/转圈**同时在**（2026-09-18）：此前的写法是「同步中转圈 **或** 徽章」，
 /// 于是同步一开始徽章就消失——而那恰恰是用户最需要看它的时刻（凭证失效时更要盯着同步结果）。
 /// 所以转圈改成与徽章并列，占的是同步按钮那一格。
-struct ExternalAccountRow: View {
+/// 账号行主体（展示名 + 品牌 + 上次同步状态 + 凭证状态徽章），不含尾部同步按钮。
+/// 与 `ExternalAccountSyncButton` 分离后，列表页可把 `NavigationLink` 只包在主体上、
+/// 把同步按钮作为同级 sibling 放在 `NavigationLink` 之外，避免点同步误触发详情页跳转。
+struct ExternalAccountRowContent: View {
     let account: LinkedAccount
-    let syncing: Bool
-    /// 行内同步按钮的动作。由列表页给；结果照旧写回列表页那一行 banner（不做每行独立回执）。
-    var onSync: () -> Void
 
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                identity.fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 8)
-                actions
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                identity
-                actions
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    identity
+                    CredentialBadge(state: account.credentialState)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    identity
+                    CredentialBadge(state: account.credentialState)
+                        .fixedSize()
+                        .layoutPriority(1)
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: account.displayName)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(.primary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
             Text(verbatim: subtitle)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private var actions: some View {
-        #if os(iOS)
-        let spacing: CGFloat = 4
-        #else
-        let spacing: CGFloat = 10
-        #endif
-        return HStack(spacing: spacing) {
-            CredentialBadge(state: account.credentialState)
-            if syncing {
-                ProgressView().controlSize(.small)
-                    #if os(iOS)
-                    .frame(minWidth: 44, minHeight: 44)
-                    #endif
-            } else {
-                Button(action: onSync) {
-                    Image(systemName: AccountUI.syncIcon)
-                        #if os(iOS)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                        #endif
-                }
-                .buttonStyle(.borderless)
-                .help(L10n.tr("account.detail.sync", lang: language))
-                .accessibilityLabel(L10n.tr("account.detail.sync", lang: language))
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 副标题**一律以平台打头**：一个任天堂账号和一个 PSN 账号的账号名可能长得很像，
@@ -148,6 +128,63 @@ struct ExternalAccountRow: View {
     }
 }
 
+/// 账号行尾部同步按钮（或同步中的转圈指示器）。
+/// 与 `CredentialBadge` 并列、独立于 `NavigationLink` 命中区域之外。
+struct ExternalAccountSyncButton: View {
+    let account: LinkedAccount
+    let syncing: Bool
+    var onSync: () -> Void
+
+    @Environment(\.appLanguageCode) private var language
+
+    var body: some View {
+        if syncing {
+            ProgressView()
+                .controlSize(.small)
+                #if os(macOS)
+                .frame(width: 28, height: 28)
+                #else
+                .frame(minWidth: 44, minHeight: 44)
+                #endif
+                .accessibilityLabel(L10n.tr("account.syncing", lang: language))
+        } else {
+            let syncLabel = L10n.tr("account.detail.syncAccount", [account.displayName], lang: language)
+            Button(action: onSync) {
+                Image(systemName: AccountUI.syncIcon)
+                    #if os(macOS)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    #else
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    #endif
+            }
+            #if os(macOS)
+            .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.92))
+            #else
+            .buttonStyle(.borderless)
+            #endif
+            .help(syncLabel)
+            .accessibilityLabel(syncLabel)
+        }
+    }
+}
+
+struct ExternalAccountRow: View {
+    let account: LinkedAccount
+    let syncing: Bool
+    /// 行内同步按钮的动作。由列表页给；结果照旧写回列表页那一行 banner（不做每行独立回执）。
+    var onSync: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ExternalAccountRowContent(account: account)
+            ExternalAccountSyncButton(account: account, syncing: syncing, onSync: onSync)
+        }
+    }
+}
+
 // MARK: - 外部记录行
 
 /// 一条外部游玩记录（账号详情页的列表）。三行：标题 + 状态标签 / 平台·首次·最近·时长 / 关联结果，
@@ -162,21 +199,28 @@ struct ExternalRecordRow: View {
         if !record.isLive {
             Color.clear
         } else {
-            VStack(alignment: .leading, spacing: 3) {
-                // 标题截断、标签靠右钉住：标签是这条记录唯一的状态说明，被长标题挤掉就白做了。
-                HStack(spacing: 6) {
-                    Text(verbatim: record.titleName)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
-                    statusTags
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    // 标题截断、标签靠右钉住：标签是这条记录唯一的状态说明，被长标题挤掉就白做了。
+                    HStack(spacing: 6) {
+                        Text(verbatim: record.titleName)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        statusTags
+                    }
+                    metaLine
+                    trophyLine
+                    achievementLine
+                    linkStatusLine
                 }
-                metaLine
-                trophyLine
-                achievementLine
-                linkStatusLine
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
     }

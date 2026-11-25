@@ -209,12 +209,12 @@ struct SettingsView: View {
                 }
             })
             .platformConfirmDialog(
-                L10n.tr("common.confirm", lang: language),
+                L10n.tr("settings.cacheClear", lang: language),
                 isPresented: $showingCacheConfirm,
                 message: L10n.tr("settings.cacheClearConfirm", lang: language),
                 cancelTitle: L10n.tr("common.cancel", lang: language),
                 actions: [
-                    ConfirmAction(title: L10n.tr("settings.cacheClear", lang: language)) { clearCache() }
+                    ConfirmAction(title: L10n.tr("settings.cacheClearShort", lang: language)) { clearCache() }
                 ]
             )
         #else
@@ -246,12 +246,12 @@ struct SettingsView: View {
             AboutView()
         }
         .platformConfirmDialog(
-            L10n.tr("common.confirm", lang: language),
+            L10n.tr("settings.cacheClear", lang: language),
             isPresented: $showingCacheConfirm,
             message: L10n.tr("settings.cacheClearConfirm", lang: language),
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
-                ConfirmAction(title: L10n.tr("settings.cacheClear", lang: language)) { clearCache() }
+                ConfirmAction(title: L10n.tr("settings.cacheClearShort", lang: language)) { clearCache() }
             ]
         )
         #endif
@@ -294,13 +294,19 @@ struct SettingsView: View {
                 LabeledContent(L10n.tr("settings.icon", lang: language)) {
                     HStack(spacing: 10) {
                         iconPreview
-                        Menu(L10n.tr(iconFile.isEmpty ? "settings.action.chooseMenu" : "settings.action.changeMenu", lang: language)) {
-                            Button(L10n.tr("settings.chooseFromFiles", lang: language)) { pickImage(for: .icon) }
-                            Button(L10n.tr("image.photoLibrary", lang: language)) { showingIconLibrary = true }
+                        Menu(L10n.tr(iconFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language)) {
+                            Button { pickImage(for: .icon) } label: {
+                                Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
+                            }
+                            Button { showingIconLibrary = true } label: {
+                                Label(L10n.tr("image.photoLibrary", lang: language), systemImage: "photo.on.rectangle")
+                            }
                             if !iconFile.isEmpty {
                                 Divider()
-                                Button(L10n.tr("settings.restoreIcon", lang: language), role: .destructive) {
+                                Button(role: .destructive) {
                                     removeIcon()
+                                } label: {
+                                    Label(L10n.tr("settings.restoreIcon", lang: language), systemImage: "trash")
                                 }
                             }
                         }
@@ -312,14 +318,11 @@ struct SettingsView: View {
                     Toggle(L10n.tr("settings.autoMatchCover", lang: language), isOn: $autoMatchCover)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
+                        Toggle(isOn: $autoMatchCover) {
                             LText("settings.autoMatchCover")
-                            Spacer()
-                            Toggle("", isOn: $autoMatchCover)
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .accessibilityLabel(L10n.tr("settings.autoMatchCover", lang: language))
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .toggleStyle(.switch)
                         HStack(spacing: 8) {
                             LText("settings.autoMatchCoverHint")
                                 .font(.caption)
@@ -329,7 +332,6 @@ struct SettingsView: View {
                                 openWindow(id: "linkSettings")
                             }
                             .buttonStyle(.bordered)
-                            .controlSize(.small)
                         }
                     }
                 }
@@ -350,10 +352,11 @@ struct SettingsView: View {
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
 
                 LabeledContent(L10n.tr("settings.tempCache", lang: language)) {
                     HStack(spacing: 10) {
@@ -364,7 +367,6 @@ struct SettingsView: View {
                             showingCacheConfirm = true
                         }
                         .buttonStyle(.bordered)
-                        .controlSize(.small)
                         .disabled(cacheSizeBytes == 0)
                     }
                 }
@@ -408,13 +410,19 @@ struct SettingsView: View {
                     LabeledContent(L10n.tr("settings.avatar", lang: language)) {
                         HStack(spacing: 10) {
                             avatarPreview(size: 32)
-                            Menu(L10n.tr(avatarFile.isEmpty ? "settings.action.chooseMenu" : "settings.action.changeMenu", lang: language)) {
-                                Button(L10n.tr("settings.chooseFromFiles", lang: language)) { pickImage(for: .avatar) }
-                                Button(L10n.tr("image.photoLibrary", lang: language)) { showingAvatarLibrary = true }
+                            Menu(L10n.tr(avatarFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language)) {
+                                Button { pickImage(for: .avatar) } label: {
+                                    Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
+                                }
+                                Button { showingAvatarLibrary = true } label: {
+                                    Label(L10n.tr("image.photoLibrary", lang: language), systemImage: "photo.on.rectangle")
+                                }
                                 if !avatarFile.isEmpty {
                                     Divider()
-                                    Button(L10n.tr("settings.removeAvatar", lang: language), role: .destructive) {
+                                    Button(role: .destructive) {
                                         removeAvatar()
+                                    } label: {
+                                        Label(L10n.tr("settings.removeAvatar", lang: language), systemImage: "trash")
                                     }
                                 }
                             }
@@ -435,14 +443,22 @@ struct SettingsView: View {
                     LabeledContent(L10n.tr("settings.bannerBackground", lang: language)) {
                         HStack(spacing: 10) {
                             bannerBackgroundPreview(width: 64, height: 32)
-                            Menu(L10n.tr(bannerBackgroundFile.isEmpty ? "settings.action.chooseMenu" : "settings.action.changeMenu", lang: language)) {
-                                Button(L10n.tr("settings.chooseFromFiles", lang: language)) { pickBannerBackgroundFromFiles() }
-                                Button(L10n.tr("image.photoLibrary", lang: language)) { showingBannerLibrary = true }
-                                Button(L10n.tr("settings.searchBannerBackground", lang: language)) { showingBannerSearch = true }
+                            Menu(L10n.tr(bannerBackgroundFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language)) {
+                                Button { pickBannerBackgroundFromFiles() } label: {
+                                    Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
+                                }
+                                Button { showingBannerLibrary = true } label: {
+                                    Label(L10n.tr("image.photoLibrary", lang: language), systemImage: "photo.on.rectangle")
+                                }
+                                Button { showingBannerSearch = true } label: {
+                                    Label(L10n.tr("settings.searchBannerBackground", lang: language), systemImage: "magnifyingglass")
+                                }
                                 if !bannerBackgroundFile.isEmpty {
                                     Divider()
-                                    Button(L10n.tr("settings.removeBanner", lang: language), role: .destructive) {
+                                    Button(role: .destructive) {
                                         removeBannerBackground()
+                                    } label: {
+                                        Label(L10n.tr("settings.removeBanner", lang: language), systemImage: "trash")
                                     }
                                 }
                             }
@@ -611,7 +627,6 @@ struct SettingsView: View {
                 } label: {
                     iOSDisclosureRow(titleKey: "settings.dataBackups", value: lastBackupText)
                 }
-                .buttonStyle(.plain)
 
                 LabeledContent(L10n.tr("settings.tempCache", lang: language)) {
                     Text(verbatim: ByteFormat.fileSize(cacheSizeBytes))
@@ -619,7 +634,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Button(L10n.tr("settings.cacheClear", lang: language), role: .destructive) {
+                Button(L10n.tr("settings.cacheClear", lang: language)) {
                     showingCacheConfirm = true
                 }
                 .disabled(cacheSizeBytes == 0)
@@ -638,7 +653,6 @@ struct SettingsView: View {
                 } label: {
                     iOSDisclosureRow(titleKey: "about.menu", value: appVersion)
                 }
-                .buttonStyle(.plain)
             }
         }
         .formStyle(.grouped)
@@ -665,6 +679,7 @@ struct SettingsView: View {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         } else {
@@ -681,6 +696,7 @@ struct SettingsView: View {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
@@ -946,36 +962,49 @@ private struct SettingsProfileHomeView: View {
                 inlineTextField("settings.username", text: usernameBinding)
 
                 LabeledContent(L10n.tr("settings.avatar", lang: language)) {
-                    HStack(spacing: 12) {
-                        avatarThumbnail
-                        Menu(L10n.tr(avatarFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language)) {
-                            Button {
-                                photoPickerTarget = .avatar
-                                showingPhotosPicker = true
-                            } label: {
-                                Label(L10n.tr("image.fromPhotos", lang: language), systemImage: "photo.on.rectangle")
-                            }
-                            Button {
-                                pickFromFiles(target: .avatar)
-                            } label: {
-                                Label(L10n.tr("image.fromFiles", lang: language), systemImage: "folder")
-                            }
+                    Menu {
+                        Button {
+                            photoPickerTarget = .avatar
+                            showingPhotosPicker = true
+                        } label: {
+                            Label(L10n.tr("image.fromPhotos", lang: language), systemImage: "photo.on.rectangle")
+                        }
+                        Button {
+                            pickFromFiles(target: .avatar)
+                        } label: {
+                            Label(L10n.tr("image.fromFiles", lang: language), systemImage: "folder")
+                        }
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
                             Button {
                                 openAvatarCamera()
                             } label: {
                                 Label(L10n.tr("image.takePhoto", lang: language), systemImage: "camera")
                             }
-                            if !avatarFile.isEmpty {
-                                Divider()
-                                Button(role: .destructive) {
-                                    removeAvatar()
-                                } label: {
-                                    Label(L10n.tr("settings.removeAvatar", lang: language), systemImage: "trash")
-                                }
+                        }
+                        if !avatarFile.isEmpty {
+                            Divider()
+                            Button(role: .destructive) {
+                                removeAvatar()
+                            } label: {
+                                Label(L10n.tr("settings.removeAvatar", lang: language), systemImage: "trash")
                             }
                         }
-                        .fixedSize()
+                    } label: {
+                        HStack(spacing: 10) {
+                            avatarThumbnail
+                                .accessibilityHidden(true)
+                            HStack(spacing: 4) {
+                                Text(verbatim: L10n.tr(avatarFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language))
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                     }
+                    .fixedSize()
                 }
             }
 
@@ -984,36 +1013,47 @@ private struct SettingsProfileHomeView: View {
                 inlineTextField("settings.bannerSubtitle", text: bannerSubtitleBinding)
 
                 LabeledContent(L10n.tr("settings.bannerBackground", lang: language)) {
-                    HStack(spacing: 12) {
-                        bannerThumbnail
-                        Menu(L10n.tr(bannerBackgroundFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language)) {
-                            Button {
-                                photoPickerTarget = .banner
-                                showingPhotosPicker = true
+                    Menu {
+                        Button {
+                            photoPickerTarget = .banner
+                            showingPhotosPicker = true
+                        } label: {
+                            Label(L10n.tr("image.fromPhotos", lang: language), systemImage: "photo.on.rectangle")
+                        }
+                        Button {
+                            pickFromFiles(target: .banner)
+                        } label: {
+                            Label(L10n.tr("image.fromFiles", lang: language), systemImage: "folder")
+                        }
+                        Button {
+                            showingBannerSearch = true
+                        } label: {
+                            Label(L10n.tr("settings.searchBannerShort", lang: language), systemImage: "magnifyingglass")
+                        }
+                        if !bannerBackgroundFile.isEmpty {
+                            Divider()
+                            Button(role: .destructive) {
+                                removeBannerBackground()
                             } label: {
-                                Label(L10n.tr("image.fromPhotos", lang: language), systemImage: "photo.on.rectangle")
-                            }
-                            Button {
-                                pickFromFiles(target: .banner)
-                            } label: {
-                                Label(L10n.tr("image.fromFiles", lang: language), systemImage: "folder")
-                            }
-                            Button {
-                                showingBannerSearch = true
-                            } label: {
-                                Label(L10n.tr("cover.titleHero", lang: language), systemImage: "magnifyingglass")
-                            }
-                            if !bannerBackgroundFile.isEmpty {
-                                Divider()
-                                Button(role: .destructive) {
-                                    removeBannerBackground()
-                                } label: {
-                                    Label(L10n.tr("settings.removeBanner", lang: language), systemImage: "trash")
-                                }
+                                Label(L10n.tr("settings.removeBanner", lang: language), systemImage: "trash")
                             }
                         }
-                        .fixedSize()
+                    } label: {
+                        HStack(spacing: 10) {
+                            bannerThumbnail
+                                .accessibilityHidden(true)
+                            HStack(spacing: 4) {
+                                Text(verbatim: L10n.tr(bannerBackgroundFile.isEmpty ? "settings.action.choose" : "settings.action.change", lang: language))
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                     }
+                    .fixedSize()
                 }
 
                 Picker(L10n.tr("settings.spotlightBackdrop", lang: language), selection: $spotlightBackdropRaw) {
@@ -1066,12 +1106,9 @@ private struct SettingsProfileHomeView: View {
                 onCancel: { showingAvatarCamera = false }
             )
         }
-        .platformConfirmDialog(
-            L10n.tr("image.cameraUnavailable", lang: language),
-            isPresented: $showingNoCamera,
-            cancelTitle: L10n.tr("common.confirm", lang: language),
-            actions: []
-        )
+        .alert(L10n.tr("image.cameraUnavailable", lang: language), isPresented: $showingNoCamera) {
+            Button(L10n.tr("common.ok", lang: language), role: .cancel) {}
+        }
         .sheet(item: $cropSession) { session in
             ImageCropSheet(
                 kind: session.kind,

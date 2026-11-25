@@ -35,7 +35,7 @@ struct BannerSearchSheet: View {
                 LText("cover.titleHero")
                     .font(.headline)
                 Spacer()
-                Button(L10n.tr("cover.close", lang: language)) {
+                Button(L10n.tr("common.close", lang: language)) {
                     closeSheet()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -43,18 +43,29 @@ struct BannerSearchSheet: View {
             .padding(.horizontal, 16)
             #endif
 
-            BorderedTextField(text: $searchText, placeholder: L10n.tr("library.search", lang: language), onSubmit: { searchNow() })
-                .onChange(of: searchText) { _, newValue in
-                    scheduleSearch(newValue)
-                }
+            searchBar
                 .padding(.horizontal, 16)
 
             if let errorMessage {
-                HStack {
+                HStack(spacing: 10) {
                     Text(verbatim: errorMessage)
                         .font(.callout)
                         .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(macOS)
                     Button(L10n.tr("common.retry", lang: language)) { retry() }
+                        .appStandardButton()
+                        .controlSize(.small)
+                    #else
+                    Button {
+                        retry()
+                    } label: {
+                        Text(verbatim: L10n.tr("common.retry", lang: language))
+                            .frame(minWidth: 44, minHeight: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .appStandardButton()
+                    #endif
                 }
                 .padding(.horizontal, 16)
             }
@@ -83,15 +94,26 @@ struct BannerSearchSheet: View {
         .padding(.vertical, 16)
         .frame(width: 640, height: 520, alignment: .top)
         #else
+        // iOS 调用方（SettingsView）外层已包 NavigationStack，此处保持单层导航栈。
         .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .navigationTitle(L10n.tr("cover.titleHero", lang: language))
+        .navigationTitle(selectedGame?.name ?? L10n.tr("cover.titleHero", lang: language))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.tr("common.cancel", lang: language)) {
+            if selectedGame != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        goBackToResults()
+                    } label: {
+                        Label(L10n.tr("common.back", lang: language), systemImage: "chevron.backward")
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.tr("common.close", lang: language)) {
                     closeSheet()
                 }
+                .keyboardShortcut(.cancelAction)
             }
         }
         #endif
@@ -121,11 +143,82 @@ struct BannerSearchSheet: View {
         }
     }
 
+    private var searchBar: some View {
+        #if os(macOS)
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            BorderedTextField(
+                text: $searchText,
+                placeholder: L10n.tr("library.search", lang: language),
+                onSubmit: { searchNow() }
+            )
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.tr("library.clearSearch", lang: language))
+                .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
+            }
+        }
+        .onChange(of: searchText) { _, newValue in
+            scheduleSearch(newValue)
+        }
+        #else
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(L10n.tr("library.search", lang: language), text: $searchText)
+                .submitLabel(.search)
+                .onSubmit { searchNow() }
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.9))
+                .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, searchText.isEmpty ? 10 : 0)
+        .frame(minHeight: 44)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.semantic(.controlBackground))
+        )
+        .onChange(of: searchText) { _, newValue in
+            scheduleSearch(newValue)
+        }
+        #endif
+    }
+
     private func closeSheet() {
         generation += 1
         searchTask?.cancel()
         pendingCrop = nil
         dismiss()
+    }
+
+    private func goBackToResults() {
+        generation += 1
+        downloadingURL = nil
+        selectedGame = nil
+        candidates = []
+        errorMessage = nil
+        retryAction = nil
     }
 
     // MARK: - 搜索结果（名 + 类型）
@@ -150,36 +243,41 @@ struct BannerSearchSheet: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(PressFeedbackButtonStyle(pressedOpacity: 0.55))
+            .buttonStyle(PressFeedbackButtonStyle(pressedOpacity: 0.55, allowsScaling: false))
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     // MARK: - 背景候选（hero / 342×482 / 660×930，混排网格）
 
     private func candidatesSection(_ game: SteamGridDBGameHit) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            #if os(macOS)
+            HStack(spacing: 8) {
                 Button {
-                    generation += 1
-                    downloadingURL = nil
-                    selectedGame = nil
-                    candidates = []
-                    errorMessage = nil
-                    retryAction = nil
+                    goBackToResults()
                 } label: {
-                    LText("common.back")
-                        .font(.callout)
-                        .foregroundStyle(Color.accentColor)
-                        .contentShape(Rectangle())
+                    Label(L10n.tr("common.back", lang: language), systemImage: "chevron.backward")
                 }
-                .buttonStyle(PressFeedbackButtonStyle())
-                Spacer()
+                .appStandardButton()
+                .controlSize(.small)
+                Spacer(minLength: 8)
                 Text(verbatim: game.name)
                     .font(.headline)
                     .lineLimit(1)
-                Spacer()
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                Button {} label: {
+                    Label(L10n.tr("common.back", lang: language), systemImage: "chevron.backward")
+                }
+                .appStandardButton()
+                .controlSize(.small)
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
+            #endif
 
             if candidates.isEmpty {
                 if errorMessage == nil {
@@ -192,16 +290,17 @@ struct BannerSearchSheet: View {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
                         ForEach(candidates) { grid in
-                            candidateCell(grid)
+                            candidateCell(grid, gameName: game.name)
                         }
                     }
                     .padding(.bottom, 16)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
         }
     }
 
-    private func candidateCell(_ grid: SteamGridDBGrid) -> some View {
+    private func candidateCell(_ grid: SteamGridDBGrid, gameName: String) -> some View {
         let ratio = CGFloat(grid.width) / max(CGFloat(grid.height), 1)
         return Button {
             download(grid)
@@ -224,18 +323,22 @@ struct BannerSearchSheet: View {
                         }
                     }
                     .clipped()
+                    .frame(minHeight: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
 
                 if downloadingURL == grid.url {
                     ProgressView()
+                        .tint(.white)
                         .padding(4)
                         .background(.black.opacity(0.5), in: Circle())
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94))
+        .disabled(downloadingURL == grid.url)
+        .accessibilityLabel("\(gameName) \(grid.width)×\(grid.height)")
     }
 
     // MARK: - 逻辑（防抖即时搜索 + 代际守卫）
@@ -316,6 +419,7 @@ struct BannerSearchSheet: View {
 
     /// 下载选中图 → 进裁切小窗（不直接存：让用户自选背景区域，裁完比例才与横幅一致）。
     private func download(_ grid: SteamGridDBGrid) {
+        guard downloadingURL != grid.url else { return }
         downloadingURL = grid.url
         errorMessage = nil
         retryAction = nil

@@ -74,8 +74,8 @@ struct ExternalRecordLinkSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L10n.tr("common.done", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSaving)
             }
@@ -188,7 +188,9 @@ struct ExternalRecordLinkSheet: View {
                     Button { bind(to: game) } label: {
                         GameChoiceRow(game: game)
                     }
-                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                    #endif
                 }
             }
         }
@@ -196,11 +198,15 @@ struct ExternalRecordLinkSheet: View {
 
     private var browseSection: some View {
         Section(L10n.tr("account.link.allGames", lang: language)) {
+            #if os(macOS)
+            BorderedTextField(text: $search,
+                              placeholder: L10n.tr("account.link.search", lang: language))
+                .autocorrectionDisabled()
+            #else
             TextField(L10n.tr("account.link.search", lang: language), text: $search)
                 .autocorrectionDisabled()
-                #if os(iOS)
                 .textInputAutocapitalization(.never)
-                #endif
+            #endif
             if searchResults.isEmpty {
                 LText("account.link.noMatch")
                     .font(.callout)
@@ -210,7 +216,9 @@ struct ExternalRecordLinkSheet: View {
                     Button { bind(to: game) } label: {
                         GameChoiceRow(game: game)
                     }
-                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                    #endif
                 }
             }
         }

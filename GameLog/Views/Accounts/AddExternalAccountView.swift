@@ -156,20 +156,24 @@ struct AddExternalAccountView: View {
         }
 
         Section {
+            #if os(macOS)
+            BorderedTextField(text: $pastedCallback,
+                              placeholder: L10n.tr("account.add.nintendoPastePlaceholder", lang: language))
+                .autocorrectionDisabled()
+            #else
             // 用 `axis: .vertical` 的多行输入：粘进来的是完整 URL，单行框会把它藏掉大半。
             TextField(L10n.tr("account.add.nintendoPastePlaceholder", lang: language),
                       text: $pastedCallback, axis: .vertical)
                 .lineLimit(2...4)
                 .autocorrectionDisabled()
-                #if os(iOS)
                 .textInputAutocapitalization(.never)
-                #endif
+            #endif
             Button { completeNintendo(callback: pastedCallback) } label: {
                 Label(L10n.tr("account.add.nintendoPasteConfirm", lang: language),
-                      systemImage: "checkmark.circle")
+                      systemImage: "link")
             }
             #if os(macOS)
-            .appStandardButton()
+            .appPrimaryButton()
             #endif
             .disabled(!canSubmitPastedCallback)
         } header: {
@@ -207,7 +211,7 @@ struct AddExternalAccountView: View {
                     openURL(signInURL)
                 } label: {
                     Label(L10n.tr("account.add.psnSignIn", lang: language),
-                          systemImage: "person.crop.circle.badge.checkmark")
+                          systemImage: "safari")
                 }
                 #if os(macOS)
                 .appStandardButton()
@@ -218,7 +222,7 @@ struct AddExternalAccountView: View {
                     openURL(npssoURL)
                 } label: {
                     Label(L10n.tr("account.add.psnNpssoPage", lang: language),
-                          systemImage: "doc.on.clipboard")
+                          systemImage: "safari")
                 }
                 #if os(macOS)
                 .appStandardButton()
@@ -233,14 +237,16 @@ struct AddExternalAccountView: View {
             // 长度门（满 64 位才放行）兼作「粘对了吗」的即时反馈。
             SecureField(L10n.tr("account.add.npssoPlaceholder", lang: language), text: $npsso)
                 .autocorrectionDisabled()
-                #if os(iOS)
+                #if os(macOS)
+                .textFieldStyle(.roundedBorder)
+                #else
                 .textInputAutocapitalization(.never)
                 #endif
             Button { linkPlayStation() } label: {
                 Label(L10n.tr("account.add.npssoConfirm", lang: language), systemImage: "link")
             }
             #if os(macOS)
-            .appStandardButton()
+            .appPrimaryButton()
             #endif
             .disabled(!canSubmitNPSSO)
         } header: {
@@ -270,7 +276,7 @@ struct AddExternalAccountView: View {
                     openURL(dashboardURL)
                 } label: {
                     Label(L10n.tr("account.add.xboxDashboard", lang: language),
-                          systemImage: "key")
+                          systemImage: "safari")
                 }
                 #if os(macOS)
                 .appStandardButton()
@@ -287,14 +293,16 @@ struct AddExternalAccountView: View {
             // 与 NPSSO 同级，不该明晃晃摆在屏幕上。
             SecureField(L10n.tr("account.add.xboxKeyPlaceholder", lang: language), text: $xboxAPIKey)
                 .autocorrectionDisabled()
-                #if os(iOS)
+                #if os(macOS)
+                .textFieldStyle(.roundedBorder)
+                #else
                 .textInputAutocapitalization(.never)
                 #endif
             Button { linkXbox() } label: {
                 Label(L10n.tr("account.add.xboxKeyConfirm", lang: language), systemImage: "link")
             }
             #if os(macOS)
-            .appStandardButton()
+            .appPrimaryButton()
             #endif
             .disabled(!canSubmitXboxKey)
         } header: {

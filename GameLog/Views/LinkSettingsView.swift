@@ -69,6 +69,9 @@ struct LinkSettingsView: View {
 
     /// key 是否明文显示。
     @State private var showKey = false
+    /// 复制按钮短暂显示 ✓ 回执状态。
+    @State private var keyCopied = false
+    @State private var keyCopyResetTask: Task<Void, Never>?
     /// key 验证状态（改动时自动校验，✓/✗）。
     @State private var keyStatus: SteamGridDBKeyStatus = .idle
     /// 最近一次已验证为有效的 key（避免重复请求）。
@@ -118,6 +121,7 @@ struct LinkSettingsView: View {
                 if backupOnly {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(L10n.tr("common.close", lang: language)) { dismiss() }
+                            .keyboardShortcut(.cancelAction)
                     }
                 }
             }
@@ -150,19 +154,26 @@ struct LinkSettingsView: View {
         // 这三个 modifier 是 key 校验的**唯一驱动**，必须跟着这一节走：
         // 留在设置页就会静默失效（那一页已经不认识这个 key 了）。
         .onAppear { if !backupOnly { validateKey() } }
-        .onChange(of: steamGridDBKey) { _, _ in if !backupOnly { validateKey() } }
+        .onChange(of: steamGridDBKey) { _, _ in
+            keyCopyResetTask?.cancel()
+            keyCopied = false
+            if !backupOnly { validateKey() }
+        }
         .onChange(of: autoBackup) { _, enabled in if enabled { AutoBackup.shared.scheduleWrite() } }
         .onChange(of: showingImportConfirm) { _, isPresented in
             if !isPresented { pendingImportURL = nil }
         }
-        .onDisappear { keyValidationTask?.cancel() }
+        .onDisappear {
+            keyValidationTask?.cancel()
+            keyCopyResetTask?.cancel()
+        }
         .platformConfirmDialog(
-            L10n.tr("common.confirm", lang: language),
+            L10n.tr("backup.importTitle", lang: language),
             isPresented: $showingImportConfirm,
             message: L10n.tr("backup.importConfirm", lang: language),
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
-                ConfirmAction(title: L10n.tr("common.confirm", lang: language)) {
+                ConfirmAction(title: L10n.tr("backup.importAction", lang: language), isDestructive: true) {
                     if let url = pendingImportURL {
                         pendingImportURL = nil
                         importBackupData(from: url, requestAccess: true)
@@ -173,12 +184,12 @@ struct LinkSettingsView: View {
             ]
         )
         .platformConfirmDialog(
-            L10n.tr("common.confirm", lang: language),
+            L10n.tr("backup.restoreTitle", lang: language),
             isPresented: $showingAutoRestoreConfirm,
             message: L10n.tr("backup.autobackupRestoreConfirm", lang: language),
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
-                ConfirmAction(title: L10n.tr("common.confirm", lang: language)) { restoreFromAutoBackup() }
+                ConfirmAction(title: L10n.tr("backup.restoreAction", lang: language), isDestructive: true) { restoreFromAutoBackup() }
             ]
         )
     }
@@ -200,28 +211,68 @@ struct LinkSettingsView: View {
                 SecureField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
             }
         }
+        .autocorrectionDisabled()
+        #if os(iOS)
+        .textInputAutocapitalization(.never)
+        .textFieldStyle(.plain)
+        #else
         .textFieldStyle(.roundedBorder)
+        #endif
     }
 
     @ViewBuilder
     private var steamGridDBActionButtons: some View {
+        let hasKey = !steamGridDBKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let toggleLabel = L10n.tr(showKey ? "settings.apiKeyHide" : "settings.apiKeyShow", lang: language)
+        let copyLabel = L10n.tr(keyCopied ? "settings.apiKeyCopied" : "settings.apiKeyCopy", lang: language)
+
         Button {
             showKey.toggle()
         } label: {
             Image(systemName: showKey ? "eye.slash" : "eye")
+                #if os(iOS)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                #else
+                .frame(width: 16, height: 16)
+                #endif
         }
+        #if os(iOS)
+        .buttonStyle(.borderless)
+        #else
         .appStandardButton()
-        .help(L10n.tr(showKey ? "links.hideKey" : "links.showKey", lang: language))
-        .accessibilityLabel(L10n.tr(showKey ? "links.hideKey" : "links.showKey", lang: language))
+        .frame(width: 28, height: 26)
+        #endif
+        .help(toggleLabel)
+        .accessibilityLabel(toggleLabel)
 
         Button {
             copyKey()
         } label: {
-            Image(systemName: "doc.on.doc")
+            Group {
+                if keyCopied {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.green)
+                } else {
+                    Image(systemName: "doc.on.doc")
+                }
+            }
+            #if os(iOS)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            #else
+            .frame(width: 16, height: 16)
+            #endif
         }
+        #if os(iOS)
+        .buttonStyle(.borderless)
+        #else
         .appStandardButton()
-        .help(L10n.tr("links.copyKey", lang: language))
-        .accessibilityLabel(L10n.tr("links.copyKey", lang: language))
+        .frame(width: 28, height: 26)
+        #endif
+        .disabled(!hasKey)
+        .help(copyLabel)
+        .accessibilityLabel(copyLabel)
     }
 
     private var steamGridDBSection: some View {
@@ -229,8 +280,12 @@ struct LinkSettingsView: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 10) {
                     steamGridDBField
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        #if os(iOS)
+                        HStack(spacing: 0) { steamGridDBActionButtons }
+                        #else
                         steamGridDBActionButtons
+                        #endif
                         Spacer(minLength: 0)
                         if keyStatus != .idle {
                             keyStatusIcon
@@ -241,7 +296,11 @@ struct LinkSettingsView: View {
             } else {
                 HStack(spacing: 8) {
                     steamGridDBField
+                    #if os(iOS)
+                    HStack(spacing: 0) { steamGridDBActionButtons }
+                    #else
                     steamGridDBActionButtons
+                    #endif
                     if keyStatus != .idle {
                         keyStatusIcon
                             .frame(width: 20, height: 20)
@@ -264,12 +323,28 @@ struct LinkSettingsView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(liveAccounts) { account in
-                    NavigationLink(value: account.localId) {
-                        ExternalAccountRow(account: account,
-                                           syncing: isAccountSyncing(account.localId)) {
+                    HStack(spacing: 8) {
+                        NavigationLink(value: account.localId) {
+                            ExternalAccountRowContent(account: account)
+                        }
+                        ExternalAccountSyncButton(
+                            account: account,
+                            syncing: isAccountSyncing(account.localId)
+                        ) {
                             sync(account)
                         }
                     }
+                    #if !os(macOS)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button {
+                            sync(account)
+                        } label: {
+                            Label(L10n.tr("account.detail.sync", lang: language), systemImage: AccountUI.syncIcon)
+                        }
+                        .tint(.accentColor)
+                        .disabled(isAccountSyncing(account.localId))
+                    }
+                    #endif
                 }
             }
             #if os(macOS)
@@ -334,10 +409,8 @@ struct LinkSettingsView: View {
                 Button(L10n.tr("backup.export", lang: language)) { export() }
                     .appStandardButton()
                     .disabled(isExporting)
-                Button {
+                Button(L10n.tr("backup.share", lang: language)) {
                     shareBackup()
-                } label: {
-                    Label(L10n.tr("backup.share", lang: language), systemImage: "square.and.arrow.up")
                 }
                 .appStandardButton()
                 .disabled(isExporting)
@@ -416,26 +489,38 @@ struct LinkSettingsView: View {
         case .checking:
             ProgressView()
                 .controlSize(.small)
+                .accessibilityLabel(L10n.tr("settings.apiKeyChecking", lang: language))
         case .valid:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-                .help(L10n.tr("links.keyValid", lang: language))
+                .help(L10n.tr("settings.apiKeyValid", lang: language))
+                .accessibilityLabel(L10n.tr("settings.apiKeyValid", lang: language))
         case .invalid:
             Image(systemName: "xmark.circle.fill")
                 .foregroundStyle(.red)
-                .help(L10n.tr("links.keyInvalid", lang: language))
+                .help(L10n.tr("settings.apiKeyInvalid", lang: language))
+                .accessibilityLabel(L10n.tr("settings.apiKeyInvalid", lang: language))
         }
     }
 
     /// 复制 key（复制净化后的值，不带网页粘贴进来的多余文字）。
     private func copyKey() {
         let key = SteamGridDBClient.sanitizedKey(steamGridDBKey)
+        guard !key.isEmpty else { return }
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(key, forType: .string)
         #else
         UIPasteboard.general.string = key
         #endif
+        keyCopyResetTask?.cancel()
+        keyCopied = true
+        AccessibilityNotification.Announcement(L10n.tr("settings.apiKeyCopied", lang: language)).post()
+        keyCopyResetTask = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            keyCopied = false
+        }
     }
 
     /// 校验 key 可用性：取净化后的 key，调 SteamGridDB 搜索接口，200=✓、失败=✗。
@@ -583,9 +668,11 @@ struct LinkSettingsView: View {
     @ViewBuilder
     private var backupInfoRow: some View {
         if let date = AutoBackup.lastBackupDate {
+            let dateText = L10n.date(date, date: .abbreviated, time: .shortened, language: language)
+            let sizeSuffix = L10n.tr("backup.sizeSuffix", [ByteFormat.fileSize(Int64(AutoBackup.lastBackupSize))], lang: language)
             Text(verbatim: L10n.tr(
                 "backup.lastBackup",
-                ["\(L10n.date(date, date: .abbreviated, time: .shortened, language: language))（\(ByteFormat.fileSize(Int64(AutoBackup.lastBackupSize)))）"],
+                ["\(dateText)\(sizeSuffix)"],
                 lang: language
             ))
             .font(.callout)

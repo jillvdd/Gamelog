@@ -60,10 +60,11 @@ struct AboutView: View {
                 LabeledContent("X (Twitter)") {
                     Text(verbatim: "@jill05617147")
                 }
-                LabeledContent("微博") {
+                LabeledContent(L10n.tr("about.weibo", lang: language)) {
                     Text(verbatim: "@JILL_MK3")
                 }
             }
+            .textSelection(.enabled)
             .frame(maxWidth: .infinity)
         }
         .padding(24)
@@ -81,6 +82,7 @@ struct AboutView: View {
             Image(appImage: icon)
                 .resizable()
                 .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
             Image(systemName: "app.dashed")
                 .font(.system(size: 44))

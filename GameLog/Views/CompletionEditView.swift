@@ -7,7 +7,6 @@ struct CompletionEditView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     let game: Game
     let completion: Completion?   // nil = 追加
@@ -57,6 +56,7 @@ struct CompletionEditView: View {
                 )
                 DateMenuPicker(title: L10n.tr("completion.date", lang: language), selection: $date)
                     .disabled(dateIsNone)
+                    .opacity(dateIsNone ? 0.45 : 1)
                 Toggle(L10n.tr("completion.noDate", lang: language), isOn: $dateIsNone)
                 PresetOrCustomPicker(
                     title: L10n.tr("completion.degree", lang: language),
@@ -73,24 +73,16 @@ struct CompletionEditView: View {
                     )
                 }
                 #else
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: L10n.tr("completion.playtime", lang: language))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        TextField(L10n.tr("completion.playtime", lang: language), text: $playtimeText)
-                            .disabled(playtimeIsNone)
-                            .opacity(playtimeIsNone ? 0.45 : 1)
-                    }
-                    .padding(.vertical, 2)
-                } else {
-                    LabeledContent(L10n.tr("completion.playtime", lang: language)) {
-                        TextField(L10n.tr("completion.playtime", lang: language), text: $playtimeText)
-                            .multilineTextAlignment(.trailing)
-                            .disabled(playtimeIsNone)
-                            .opacity(playtimeIsNone ? 0.45 : 1)
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: L10n.tr("completion.playtime", lang: language))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField(L10n.tr("completion.playtime", lang: language), text: $playtimeText)
+                        .keyboardType(.decimalPad)
+                        .disabled(playtimeIsNone)
+                        .opacity(playtimeIsNone ? 0.45 : 1)
                 }
+                .padding(.vertical, 2)
                 #endif
                 Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
                 VStack(alignment: .leading, spacing: 6) {
@@ -130,15 +122,18 @@ struct CompletionEditView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(L10n.tr("common.save", lang: language)) { save() }
-                    .keyboardShortcut(.defaultAction)
+                    #if os(macOS)
+                    .appPrimaryButton()
+                    #endif
+                    .keyboardShortcut("s", modifiers: .command)
                     .disabled(isSaving)
             }
         }
         .alert(
-            L10n.tr("common.confirm", lang: language),
+            L10n.tr("validation.cannotSave", lang: language),
             isPresented: Binding(get: { validationError != nil }, set: { if !$0 { validationError = nil } })
         ) {
-            Button(L10n.tr("common.confirm", lang: language)) { validationError = nil }
+            Button(L10n.tr("common.ok", lang: language)) { validationError = nil }
         } message: {
             Text(verbatim: validationError ?? "")
         }

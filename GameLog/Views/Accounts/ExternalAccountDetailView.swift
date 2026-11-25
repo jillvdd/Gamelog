@@ -127,7 +127,7 @@ struct ExternalAccountDetailView: View {
             message: L10n.tr("account.purge.confirm", lang: language),
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
-                ConfirmAction(title: L10n.tr("account.purge.action", lang: language),
+                ConfirmAction(title: L10n.tr("account.purge.confirmAction", lang: language),
                               isDestructive: true) { purge() }
             ]
         )
@@ -176,6 +176,7 @@ struct ExternalAccountDetailView: View {
                 #if os(macOS)
                 .appStandardButton()
                 #endif
+                .disabled(isAccountSyncing)
                 LText("account.detail.relinkHint")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -321,7 +322,9 @@ struct ExternalAccountDetailView: View {
                         let isSelected = filter == item
                         Button {
                             guard filter != item else { return }
-                            filter = item
+                            withAnimation(SurfaceStyle.segmentSpring) {
+                                filter = item
+                            }
                         } label: {
                             Text(verbatim: filterTitle(for: item))
                                 .font(.subheadline.weight(isSelected ? .semibold : .medium))
@@ -333,14 +336,19 @@ struct ExternalAccountDetailView: View {
                                 .background(
                                     Capsule().fill(isSelected ? Color.accentColor.opacity(0.14) : Color.semantic(.quaternarySystemFill))
                                 )
-                                .contentShape(Capsule())
+                                #if !os(macOS)
+                                .frame(minHeight: 44)
+                                #endif
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
                         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                         .id(item)
                     }
                 }
+                #if os(macOS)
                 .padding(.vertical, 2)
+                #endif
             }
             .onChange(of: filter) { _, item in
                 withAnimation(SurfaceStyle.segmentSpring) { proxy.scrollTo(item, anchor: .center) }
@@ -349,7 +357,7 @@ struct ExternalAccountDetailView: View {
     }
 
     private var recordsSection: some View {
-        Section(L10n.tr("account.detail.records", lang: language)) {
+        Section {
             recordFilterChips
 
             // 搜索框放在分段控件**之下**：先选档再筛词，与用户的动作顺序一致。
@@ -382,9 +390,15 @@ struct ExternalAccountDetailView: View {
                     Button { recordToLinkID = record.persistentModelID } label: {
                         ExternalRecordRow(record: record)
                     }
-                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                    #endif
                 }
             }
+        } header: {
+            Text(verbatim: L10n.tr("account.detail.records", lang: language))
+        } footer: {
+            LText("account.detail.recordsHint")
         }
     }
 
@@ -458,10 +472,16 @@ struct ExternalAccountDetailView: View {
             Button(role: .destructive) { showingPurgeConfirm = true } label: {
                 Text(verbatim: L10n.tr("account.purge.action", lang: language))
             }
+            #if os(macOS)
+            .appStandardButton()
+            #endif
             .disabled(isAccountSyncing)
             Button(role: .destructive) { showingUnbindConfirm = true } label: {
                 Text(verbatim: L10n.tr("account.detail.unbind", lang: language))
             }
+            #if os(macOS)
+            .appStandardButton()
+            #endif
             .disabled(isAccountSyncing)
             if let purgeReceipt {
                 Text(verbatim: purgeReceipt)

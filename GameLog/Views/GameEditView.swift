@@ -5,6 +5,8 @@ import SwiftData
 import AppKit
 import UniformTypeIdentifiers
 #else
+import PhotosUI
+import UIKit
 import UniformTypeIdentifiers
 #endif
 
@@ -53,82 +55,109 @@ struct PresetOrCustomPicker: View {
     var body: some View {
         Group {
             if isCustom {
-            VStack(alignment: .leading, spacing: 4) {
-                BorderedTextField(text: customTextBinding, placeholder: title)
-                Button {
-                    value = presets.first ?? ""
-                    isCustom = false
-                } label: {
-                    Text(verbatim: L10n.tr("common.back", lang: language))
+                #if os(macOS)
+                VStack(alignment: .leading, spacing: 4) {
+                    BorderedTextField(text: customTextBinding, placeholder: title)
+                    Button {
+                        value = presets.first ?? ""
+                        isCustom = false
+                    } label: {
+                        Text(verbatim: L10n.tr("common.back", lang: language))
+                    }
+                    .appStandardButton()
+                    .controlSize(.small)
                 }
-                .appStandardButton()
-                .controlSize(.small)
-            }
-        } else {
-            LabeledContent(title) {
-                Menu {
-                    if collapsible {
-                        ForEach(quickPresets, id: \.self) { p in
-                            option(p)
-                        }
-                        if let extra = extraSelection {
-                            option(extra)
-                        }
-                        Menu {
-                            ForEach(remainingPresets, id: \.self) { p in
+                #else
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField(title, text: customTextBinding)
+                    Button {
+                        value = presets.first ?? ""
+                        isCustom = false
+                    } label: {
+                        Text(verbatim: L10n.tr("common.back", lang: language))
+                            .frame(minWidth: 44, minHeight: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .appStandardButton()
+                    .controlSize(.regular)
+                }
+                .padding(.vertical, 2)
+                #endif
+            } else {
+                LabeledContent(title) {
+                    Menu {
+                        if collapsible {
+                            ForEach(quickPresets, id: \.self) { p in
                                 option(p)
                             }
+                            if let extra = extraSelection {
+                                option(extra)
+                            }
+                            Menu {
+                                ForEach(remainingPresets, id: \.self) { p in
+                                    option(p)
+                                }
+                            } label: {
+                                Text(verbatim: L10n.tr("preset.allPlatforms", lang: language))
+                            }
+                        } else {
+                            ForEach(presets, id: \.self) { p in
+                                option(p)
+                            }
+                        }
+                        Divider()
+                        Button {
+                            isCustom = true
+                            customText = ""
+                            value = ""
                         } label: {
-                            Text(verbatim: L10n.tr("preset.allPlatforms", lang: language))
+                            Text(verbatim: L10n.tr("common.custom", lang: language))
                         }
-                    } else {
-                        ForEach(presets, id: \.self) { p in
-                            option(p)
-                        }
-                    }
-                    Divider()
-                    Button {
-                        isCustom = true
-                        customText = ""
-                        value = ""
                     } label: {
-                        Text(verbatim: L10n.tr("common.custom", lang: language))
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        if category == .platform {
-                            PlatformIcon(platform: value, size: 14)
+                        HStack(spacing: 6) {
+                            if category == .platform {
+                                PlatformIcon(platform: value, size: 14)
+                            }
+                            Text(verbatim: Presets.display(value, category: category, language: language))
+                            #if !os(macOS)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                            #endif
                         }
-                        Text(verbatim: Presets.display(value, category: category, language: language))
+                        #if !os(macOS)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                        #endif
                     }
+                    .menuStyle(.button)
                 }
-                #if os(macOS)
-                .menuStyle(.borderlessButton)
-                #else
-                .menuStyle(.button)
-                #endif
             }
-        }
         }
         .onAppear { sync(to: value) }
         .onChange(of: value) { _, newValue in sync(to: newValue) }
     }
 
-    /// 单个平台选项，当前选中的右侧带对勾。
+    /// 单个选项：使用原生 `Toggle` 让 `UIMenu` / `NSMenu` 渲染前置对勾，同时保留平台图标。
     private func option(_ p: String) -> some View {
-        Button {
-            value = p
-        } label: {
-            HStack(spacing: 8) {
-                if category == .platform {
+        Toggle(isOn: Binding(
+            get: { value == p },
+            set: { isOn in
+                if isOn { value = p }
+            }
+        )) {
+            if category == .platform {
+                Label {
+                    Text(verbatim: Presets.display(p, category: category, language: language))
+                } icon: {
                     PlatformIcon(platform: p, size: 16)
                 }
+            } else {
                 Text(verbatim: Presets.display(p, category: category, language: language))
-                Spacer()
-                if value == p {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
@@ -231,13 +260,16 @@ struct ScoreSliderRow: View {
             Toggle(L10n.tr(titleKey, lang: language), isOn: isEnabled)
                 .labelsHidden()
                 .toggleStyle(.switch)
+                #if os(macOS)
                 .controlSize(.mini)
+                #endif
         }
     }
 
     private var scoreSlider: some View {
         Slider(value: snapped, in: 1...10)
             .accessibilityLabel(L10n.tr(titleKey, lang: language))
+            .accessibilityValue(enabled ? String(format: "%.1f / 10", value) : L10n.tr("score.unrated", lang: language))
             .disabled(!enabled)
             .opacity(enabled ? 1 : 0.35)
     }
@@ -285,10 +317,16 @@ struct GameEditView: View {
     @State private var logoSize: LogoBannerSize = .medium
     @State private var logoVertical: LogoBannerVertical = .bottom
     @State private var logoHorizontal: LogoBannerHorizontal = .leading
-    // 搜索面板 / 选图器当前服务的图类（showingPicker 控制呈现，targetPickerKind 保留至异步回调读取）。
+    // 搜索面板 / 选图器当前服务的图类（targetPickerKind 保留至异步回调读取）。
     @State private var activeSearchKind: ArtworkKind?
-    @State private var showingPicker = false
     @State private var targetPickerKind: ArtworkKind?
+    #if os(macOS)
+    @State private var showingPicker = false
+    #else
+    @State private var showingPhotosPicker = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showingCamera = false
+    #endif
     @State private var reviewTitle = ""
     @State private var reviewBody = ""
     @State private var groupIDs: Set<PersistentIdentifier> = []
@@ -358,8 +396,9 @@ struct GameEditView: View {
         ScrollViewReader { proxy in
         Form {
             Section {
+                #if os(macOS)
                 LabeledContent(L10n.tr("game.status", lang: language)) {
-                    Picker("", selection: $status) {
+                    Picker(L10n.tr("game.status", lang: language), selection: $status) {
                         ForEach(GameStatus.allCases) { s in
                             Text(verbatim: L10n.tr(s.labelKey, lang: language)).tag(s)
                         }
@@ -368,6 +407,14 @@ struct GameEditView: View {
                     // Seven translated states exceed a standard macOS sheet width.
                     .pickerStyle(.menu)
                 }
+                #else
+                Picker(L10n.tr("game.status", lang: language), selection: $status) {
+                    ForEach(GameStatus.allCases) { s in
+                        Text(verbatim: L10n.tr(s.labelKey, lang: language)).tag(s)
+                    }
+                }
+                .pickerStyle(.menu)
+                #endif
                 if isCreating && status.isCompletedOrLongRunning {
                     LText("validation.completedRequirements")
                         .font(.caption)
@@ -414,26 +461,50 @@ struct GameEditView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(aliases, id: \.self) { alias in
-                                    HStack(spacing: 4) {
+                                    #if os(macOS)
+                                    HStack(spacing: 2) {
                                         Text(verbatim: alias)
                                             .font(.caption)
+                                            .padding(.leading, 10)
+                                            .padding(.vertical, 5)
                                         Button {
                                             aliases.removeAll { $0 == alias }
                                         } label: {
                                             Image(systemName: "xmark.circle.fill")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
-                                                .padding(.vertical, 2)
-                                                .padding(.leading, 2)
+                                                .padding(.vertical, 4)
+                                                .padding(.leading, 4)
+                                                .padding(.trailing, 7)
                                                 .contentShape(Rectangle())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.9))
+                                        .help(L10n.tr("game.removeAlias", [alias], lang: language))
                                         .accessibilityLabel(L10n.tr("game.removeAlias", [alias], lang: language))
                                     }
-                                    .padding(.leading, 10)
-                                    .padding(.trailing, 7)
-                                    .padding(.vertical, 5)
                                     .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                                    #else
+                                    Button {
+                                        aliases.removeAll { $0 == alias }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Text(verbatim: alias)
+                                                .font(.caption)
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .accessibilityHidden(true)
+                                        }
+                                        .padding(.leading, 10)
+                                        .padding(.trailing, 7)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.95))
+                                    .accessibilityLabel(L10n.tr("game.removeAlias", [alias], lang: language))
+                                    #endif
                                 }
                             }
                             .padding(.vertical, 1)
@@ -450,11 +521,17 @@ struct GameEditView: View {
                         TextField(L10n.tr("game.aliasPlaceholder", lang: language), text: $aliasInput)
                             .onSubmit(addAlias)
                         #endif
-                        Button(L10n.tr("game.aliasAdd", lang: language)) { addAlias() }
-                            #if os(iOS)
-                            .buttonStyle(.borderless)
-                            #endif
-                            .disabled(aliasInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button {
+                            addAlias()
+                        } label: {
+                            Text(verbatim: L10n.tr("game.aliasAdd", lang: language))
+                                #if os(iOS)
+                                .frame(minWidth: 44, minHeight: 36)
+                                .contentShape(Rectangle())
+                                #endif
+                        }
+                        .appStandardButton()
+                        .disabled(aliasInput.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
                 .padding(.vertical, 2)
@@ -486,29 +563,7 @@ struct GameEditView: View {
 
             // 五类图：kind 表驱动（封面恒显示；其余 Toggle 门控，关 = 保存时清空）。
             // 接线（开关触发/改名触发自动匹配、面板与选图器、删除）全部由 kind 参数化。
-            Section {
-                ForEach(ArtworkKind.allCases.filter { !$0.isToggleGated }) { kind in
-                    artworkRow(kind)
-                }
-                ForEach(ArtworkKind.allCases.filter(\.isToggleGated)) { kind in
-                    Toggle(L10n.tr(kind.labelKey, lang: language), isOn: gatedBinding(kind))
-                        .task(id: artworkGated[kind] ?? false) {
-                            await autoMatchOnToggle(kind)
-                        }
-                    if artworkGated[kind] == true {
-                        artworkRow(kind)
-                        if kind == .logo {
-                            // Logo 源图尺寸比例各异：详情页横幅内的大小/位置三档可调。
-                            EnumPickerRow(title: L10n.tr("game.logoSize", lang: language),
-                                          cases: LogoBannerSize.allCases, selection: $logoSize, language: language)
-                            EnumPickerRow(title: L10n.tr("game.logoVertical", lang: language),
-                                          cases: LogoBannerVertical.allCases, selection: $logoVertical, language: language)
-                            EnumPickerRow(title: L10n.tr("game.logoHorizontal", lang: language),
-                                          cases: LogoBannerHorizontal.allCases, selection: $logoHorizontal, language: language)
-                        }
-                    }
-                }
-            }
+            artworkSection
 
             // 评价
             Section {
@@ -576,13 +631,15 @@ struct GameEditView: View {
                         formTextFieldRow(
                             "\(L10n.tr("copy.price", lang: language)) (\(holdingCurrency.rawValue))",
                             text: $holdingPriceText,
-                            placeholder: "0"
+                            placeholder: "0",
+                            isNumeric: true
                         )
                         .id("validation.price")
                         formTextFieldRow(
                             "\(L10n.tr("copy.estValue", lang: language)) (\(holdingCurrency.rawValue))",
                             text: $holdingEstText,
-                            placeholder: "0"
+                            placeholder: "0",
+                            isNumeric: true
                         )
                         .id("validation.estimate")
                         #endif
@@ -602,6 +659,7 @@ struct GameEditView: View {
                 Section(L10n.tr("game.firstCompletion", lang: language)) {
                     DateMenuPicker(title: L10n.tr("completion.date", lang: language), selection: $completionDate)
                         .disabled(completionDateIsNone)
+                        .opacity(completionDateIsNone ? 0.45 : 1)
                     Toggle(L10n.tr("completion.noDate", lang: language), isOn: $completionDateIsNone)
                     PresetOrCustomPicker(
                         title: L10n.tr("completion.degree", lang: language),
@@ -612,7 +670,8 @@ struct GameEditView: View {
                     formTextFieldRow(
                         L10n.tr("completion.playtime", lang: language),
                         text: $playtimeText,
-                        isEnabled: !playtimeIsNone
+                        isEnabled: !playtimeIsNone,
+                        isNumeric: true
                     )
                     .id("validation.playtime")
                     Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
@@ -655,15 +714,18 @@ struct GameEditView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(L10n.tr("common.save", lang: language)) { save() }
-                    .keyboardShortcut(.defaultAction)
+                    #if os(macOS)
+                    .appPrimaryButton()
+                    #endif
+                    .keyboardShortcut("s", modifiers: .command)
                     .disabled(isSaving)
             }
         }
         .alert(
-            L10n.tr("common.confirm", lang: language),
+            L10n.tr("validation.cannotSave", lang: language),
             isPresented: Binding(get: { validationError != nil }, set: { if !$0 { validationError = nil } })
         ) {
-            Button(L10n.tr("common.confirm", lang: language)) {
+            Button(L10n.tr("common.ok", lang: language)) {
                 validationError = nil
                 if let target = validationTarget {
                     validationTarget = nil
@@ -677,12 +739,33 @@ struct GameEditView: View {
             CoverSearchSheet(kind: kind, imageData: artworkBinding(kind), initialTerm: searchName)
         }
         #if !os(macOS)
-        .imageSourcePicker(isPresented: $showingPicker, onImages: { datas in
-            if let kind = targetPickerKind, let data = datas.first {
-                artworkData[kind] = data
+        .photosPicker(isPresented: $showingPhotosPicker, selection: $selectedPhotoItem, matching: .images)
+        .onChange(of: selectedPhotoItem) { _, item in
+            guard let item else { return }
+            let kind = targetPickerKind
+            Task {
+                if let kind, let data = try? await item.loadTransferable(type: Data.self) {
+                    artworkData[kind] = data
+                }
+                selectedPhotoItem = nil
+                targetPickerKind = nil
             }
-            targetPickerKind = nil
-        })
+        }
+        .fullScreenCover(isPresented: $showingCamera) {
+            ArtworkCameraCaptureView(
+                onCapture: { image in
+                    showingCamera = false
+                    if let kind = targetPickerKind, let data = image.jpegData(compressionQuality: 0.9) {
+                        artworkData[kind] = data
+                    }
+                    targetPickerKind = nil
+                },
+                onCancel: {
+                    showingCamera = false
+                    targetPickerKind = nil
+                }
+            )
+        }
         #endif
         #if os(macOS)
         // macOS 照片图库选择器：与 iOS 相册分支同口径——取 first 原样入库，不压缩。
@@ -706,7 +789,8 @@ struct GameEditView: View {
         _ title: String,
         text: Binding<String>,
         placeholder: String? = nil,
-        isEnabled: Bool = true
+        isEnabled: Bool = true,
+        isNumeric: Bool = false
     ) -> some View {
         #if os(macOS)
         LabeledContent(title) {
@@ -718,6 +802,7 @@ struct GameEditView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             TextField(placeholder ?? title, text: text)
+                .keyboardType(isNumeric ? .decimalPad : .default)
                 .disabled(!isEnabled)
                 .opacity(isEnabled ? 1 : 0.45)
         }
@@ -750,7 +835,36 @@ struct GameEditView: View {
 
     // MARK: - 五类图接线（kind 表驱动）
 
-    /// 单类图的录入行（预览比例/缩略宽/按钮列全部查 kind 表）。
+    /// 单类图的录入行（预览比例/缩略宽/菜单操作全部查 kind 表）。
+    private var artworkSection: some View {
+        Section {
+            ForEach(ArtworkKind.allCases.filter { !$0.isToggleGated }) { kind in
+                artworkRow(kind)
+            }
+            ForEach(ArtworkKind.allCases.filter(\.isToggleGated)) { kind in
+                Toggle(L10n.tr(kind.labelKey, lang: language), isOn: gatedBinding(kind))
+                    .task(id: artworkGated[kind] ?? false) {
+                        await autoMatchOnToggle(kind)
+                    }
+                if artworkGated[kind] == true {
+                    artworkRow(kind)
+                    if kind == .logo {
+                        EnumPickerRow(title: L10n.tr("game.logoSize", lang: language),
+                                      cases: LogoBannerSize.allCases, selection: $logoSize, language: language)
+                        EnumPickerRow(title: L10n.tr("game.logoVertical", lang: language),
+                                      cases: LogoBannerVertical.allCases, selection: $logoVertical, language: language)
+                        EnumPickerRow(title: L10n.tr("game.logoHorizontal", lang: language),
+                                      cases: LogoBannerHorizontal.allCases, selection: $logoHorizontal, language: language)
+                    }
+                }
+            }
+        } footer: {
+            if steamGridDBKey.isEmpty {
+                LText("settings.autoMatchCoverHint")
+            }
+        }
+    }
+
     @ViewBuilder
     private func artworkRow(_ kind: ArtworkKind) -> some View {
         ArtworkRow(
@@ -760,16 +874,29 @@ struct GameEditView: View {
             thumbWidth: kind.previewThumbWidth,
             isAutoMatching: artworkMatching.contains(kind),
             onPick: {
-                if ImageImport.supportsPanel {
-                    pickImageFromPanel { artworkData[kind] = $0 }
-                } else {
-                    targetPickerKind = kind
-                    showingPicker = true
+                #if os(macOS)
+                pickImageFromPanel { artworkData[kind] = $0 }
+                #else
+                DocumentPicker.present(types: ImageImport.allowedTypes) { url in
+                    if let data = try? Data(contentsOf: url) {
+                        artworkData[kind] = data
+                    }
                 }
+                #endif
             },
             onPickFromLibrary: {
                 targetPickerKind = kind
+                #if os(macOS)
                 showingPicker = true
+                #else
+                showingPhotosPicker = true
+                #endif
+            },
+            onTakePhoto: {
+                #if !os(macOS)
+                targetPickerKind = kind
+                showingCamera = true
+                #endif
             },
             onSearch: { activeSearchKind = kind },
             onDelete: { artworkData[kind] = nil }
@@ -1083,7 +1210,7 @@ struct GameEditView: View {
 
 // MARK: - 图像录入行（封面 / 横向封面 / 背景图 / Logo 四类共用）
 
-/// 图像录入行：左侧按类型比例的缩略预览（无图显示占位），右侧标题 + 选择图片 / 搜索 / 删除按钮。
+/// 图像录入行：左侧按类型比例的缩略预览（无图显示占位），右侧标题 + 收拢为单个原生 `Menu` 的选图/搜索/删除入口。
 /// `aspect` = 宽高比（nil = Logo 等不定比例，contain 显示 + 衬底，避免透明 PNG 深色模式隐形）。
 struct ArtworkRow: View {
     let titleKey: String
@@ -1092,22 +1219,37 @@ struct ArtworkRow: View {
     var thumbWidth: CGFloat = 72
     /// 仅封面行用：自动匹配进行中在缩略图上盖 spinner（由 GameEditView 传入其 @State）。
     var isAutoMatching = false
+    /// 从文件选择（macOS = NSOpenPanel，iOS = DocumentPicker）。
     let onPick: () -> Void
-    /// 「照片图库…」按钮（nil = 不显示）。仅 macOS 渲染：iOS 编辑页保持原三按钮不变。
+    /// 从照片图库选择（macOS = photoLibraryPicker，iOS = PhotosPicker）。
     var onPickFromLibrary: (() -> Void)? = nil
+    /// 拍照（仅 iOS 具备相机硬件时显示）。
+    var onTakePhoto: (() -> Void)? = nil
     let onSearch: () -> Void
     let onDelete: () -> Void
 
-    /// 搜索按钮文案按图类区分（复用搜索面板标题 key：搜索封面/搜索 1:1 封面/搜索横向封面/搜索背景图/搜索 Logo）。
-    private var searchCoverTitleKey: String {
+    /// 搜索菜单项带省略号文案（搜索封面… / 搜索方形封面… / 搜索横向封面… / 搜索背景图… / 搜索 Logo…）。
+    private var searchCoverEllipsisKey: String {
         switch titleKey {
-        case "game.square": return "cover.titleSquare"
-        case "game.landscape": return "cover.titleLandscape"
-        case "game.hero": return "cover.titleHero"
-        case "game.logo": return "cover.titleLogo"
-        default: return "cover.title"
+        case "game.square": return "cover.titleSquareEllipsis"
+        case "game.landscape": return "cover.titleLandscapeEllipsis"
+        case "game.hero": return "cover.titleHeroEllipsis"
+        case "game.logo": return "cover.titleLogoEllipsis"
+        default: return "cover.titleEllipsis"
         }
     }
+
+    private var hasImage: Bool { data != nil }
+
+    private var triggerTitle: String {
+        L10n.tr(hasImage ? "settings.action.change" : "settings.action.choose", lang: language)
+    }
+
+    #if !os(macOS)
+    private var cameraAvailable: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+    #endif
 
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1206,24 +1348,119 @@ struct ArtworkRow: View {
 
     @ViewBuilder
     private var actionButtons: some View {
-        Button(L10n.tr("game.chooseCover", lang: language), action: onPick)
+        VStack(alignment: .leading, spacing: 6) {
+            Menu {
+                #if os(macOS)
+                Button(action: onPick) {
+                    Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
+                }
+                if let onPickFromLibrary {
+                    Button(action: onPickFromLibrary) {
+                        Label(L10n.tr("image.photoLibrary", lang: language), systemImage: "photo.on.rectangle")
+                    }
+                }
+                Button(action: onSearch) {
+                    Label(L10n.tr(searchCoverEllipsisKey, lang: language), systemImage: "magnifyingglass")
+                }
+                .disabled(steamGridDBKey.isEmpty)
+                #else
+                if let onPickFromLibrary {
+                    Button(action: onPickFromLibrary) {
+                        Label(L10n.tr("image.fromPhotos", lang: language), systemImage: "photo.on.rectangle")
+                    }
+                }
+                Button(action: onPick) {
+                    Label(L10n.tr("image.fromFiles", lang: language), systemImage: "folder")
+                }
+                if let onTakePhoto, cameraAvailable {
+                    Button(action: onTakePhoto) {
+                        Label(L10n.tr("image.takePhoto", lang: language), systemImage: "camera")
+                    }
+                }
+                Button(action: onSearch) {
+                    Label(L10n.tr(searchCoverEllipsisKey, lang: language), systemImage: "magnifyingglass")
+                }
+                .disabled(steamGridDBKey.isEmpty)
+                #endif
+
+                if hasImage {
+                    Divider()
+                    Button(role: .destructive, action: onDelete) {
+                        Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(verbatim: triggerTitle)
+                    #if !os(macOS)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    #endif
+                }
+                #if !os(macOS)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                #endif
+            }
+            #if os(macOS)
+            .menuStyle(.button)
             .appStandardButton()
-            .controlSize(.small)
-        #if os(macOS)
-        if let onPickFromLibrary {
-            Button(L10n.tr("image.photoLibrary", lang: language), action: onPickFromLibrary)
-                .appStandardButton()
-                .controlSize(.small)
-        }
-        #endif
-        Button(L10n.tr(searchCoverTitleKey, lang: language), action: onSearch)
-            .appStandardButton()
-            .controlSize(.small)
-            .disabled(steamGridDBKey.isEmpty)
-        if data != nil {
-            Button(L10n.tr("common.delete", lang: language), role: .destructive, action: onDelete)
-                .appStandardButton()
-                .controlSize(.small)
+            .controlSize(.regular)
+            .fixedSize()
+            .help(steamGridDBKey.isEmpty ? L10n.tr("settings.autoMatchCoverHint", lang: language) : triggerTitle)
+            #else
+            .menuStyle(.button)
+            .fixedSize()
+            #endif
+            .accessibilityLabel("\(L10n.tr(titleKey, lang: language)), \(triggerTitle)")
         }
     }
 }
+
+#if !os(macOS)
+/// 相机拍摄视图（UIImagePickerController 封装）：供 `GameEditView` 图槽菜单直接拉起相机。
+private struct ArtworkCameraCaptureView: UIViewControllerRepresentable {
+    var onCapture: (UIImage) -> Void
+    var onCancel: () -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCapture: onCapture, onCancel: onCancel)
+    }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let onCapture: (UIImage) -> Void
+        let onCancel: () -> Void
+
+        init(onCapture: @escaping (UIImage) -> Void, onCancel: @escaping () -> Void) {
+            self.onCapture = onCapture
+            self.onCancel = onCancel
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            if let image = info[.originalImage] as? UIImage {
+                onCapture(image)
+            } else {
+                onCancel()
+            }
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onCancel()
+        }
+    }
+}
+#endif

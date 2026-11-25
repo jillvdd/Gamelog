@@ -114,29 +114,38 @@ struct GameMergeSheet: View {
             }
 
             Section(L10n.tr("account.merge.choose", lang: language)) {
+                #if os(macOS)
+                BorderedTextField(text: $search,
+                                  placeholder: L10n.tr("account.merge.search", lang: language))
+                    .autocorrectionDisabled()
+                #else
                 TextField(L10n.tr("account.merge.search", lang: language), text: $search)
                     .autocorrectionDisabled()
-                    #if os(iOS)
                     .textInputAutocapitalization(.never)
-                    #endif
+                #endif
                 if candidates(source).isEmpty {
                     LText("account.link.noMatch")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(candidates(source).prefix(50)) { game in
+                        let isSelected = targetID == game.persistentModelID
                         Button { targetID = game.persistentModelID } label: {
                             HStack {
                                 GameChoiceRow(game: game, trailing: counts(of: game))
                                 Spacer(minLength: 8)
-                                if targetID == game.persistentModelID {
+                                if isSelected {
                                     Image(systemName: "checkmark")
                                         .foregroundStyle(.tint)
+                                        .accessibilityHidden(true)
                                 }
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        #if os(macOS)
+                        .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                        #endif
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                     }
                 }
             }
@@ -163,6 +172,12 @@ struct GameMergeSheet: View {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSaving)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L10n.tr("account.merge.confirm", lang: language), role: .destructive) {
+                    showingConfirm = true
+                }
+                .disabled(target == nil || isSaving)
             }
         }
     }

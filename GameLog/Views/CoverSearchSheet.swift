@@ -73,21 +73,21 @@ struct CoverSearchSheet: View {
                 LText(kind.searchTitleKey)
                     .font(.headline)
                 Spacer()
-                Button(L10n.tr("cover.close", lang: language)) { closeSheet() }
+                Button(L10n.tr("common.close", lang: language)) { closeSheet() }
                     .keyboardShortcut(.cancelAction)
             }
 
-            BorderedTextField(text: $searchText, placeholder: L10n.tr("library.search", lang: language), onSubmit: { searchNow() })
-                .onChange(of: searchText) { _, newValue in
-                    scheduleSearch(newValue)
-                }
+            searchBar
 
             if let errorMessage {
-                HStack {
+                HStack(spacing: 10) {
                     Text(verbatim: errorMessage)
                         .font(.callout)
                         .foregroundStyle(.red)
+                    Spacer(minLength: 8)
                     Button(L10n.tr("common.retry", lang: language)) { retry() }
+                        .appStandardButton()
+                        .controlSize(.small)
                 }
             }
 
@@ -115,10 +115,7 @@ struct CoverSearchSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VStack(spacing: 10) {
-                    BorderedTextField(text: $searchText, placeholder: L10n.tr("library.search", lang: language), onSubmit: { searchNow() })
-                        .onChange(of: searchText) { _, newValue in
-                            scheduleSearch(newValue)
-                        }
+                    searchBar
 
                     if let errorMessage {
                         HStack(spacing: 10) {
@@ -126,8 +123,14 @@ struct CoverSearchSheet: View {
                                 .font(.callout)
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Button(L10n.tr("common.retry", lang: language)) { retry() }
-                                .frame(minHeight: 44)
+                            Button {
+                                retry()
+                            } label: {
+                                Text(verbatim: L10n.tr("common.retry", lang: language))
+                                    .frame(minWidth: 44, minHeight: 32)
+                                    .contentShape(Rectangle())
+                            }
+                            .appStandardButton()
                         }
                     }
                 }
@@ -167,7 +170,7 @@ struct CoverSearchSheet: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.tr("cover.close", lang: language)) {
+                    Button(L10n.tr("common.close", lang: language)) {
                         closeSheet()
                     }
                     .keyboardShortcut(.cancelAction)
@@ -176,6 +179,68 @@ struct CoverSearchSheet: View {
         }
     }
     #endif
+
+    private var searchBar: some View {
+        #if os(macOS)
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            BorderedTextField(
+                text: $searchText,
+                placeholder: L10n.tr("library.search", lang: language),
+                onSubmit: { searchNow() }
+            )
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.tr("library.clearSearch", lang: language))
+                .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
+            }
+        }
+        .onChange(of: searchText) { _, newValue in
+            scheduleSearch(newValue)
+        }
+        #else
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(L10n.tr("library.search", lang: language), text: $searchText)
+                .submitLabel(.search)
+                .onSubmit { searchNow() }
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.9))
+                .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, searchText.isEmpty ? 10 : 0)
+        .frame(minHeight: 44)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.semantic(.controlBackground))
+        )
+        .onChange(of: searchText) { _, newValue in
+            scheduleSearch(newValue)
+        }
+        #endif
+    }
 
     private func closeSheet() {
         downloadGeneration += 1
@@ -218,8 +283,10 @@ struct CoverSearchSheet: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(PressFeedbackButtonStyle(pressedOpacity: 0.55))
+            .buttonStyle(PressFeedbackButtonStyle(pressedOpacity: 0.55, allowsScaling: false))
         }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     /// 搜索结果行的封面缩略图：已抓到的显示，未抓到的显示占位。
@@ -255,21 +322,28 @@ struct CoverSearchSheet: View {
     private func gridsSection(_ game: SteamGridDBGameHit) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             #if os(macOS)
-            HStack {
+            HStack(spacing: 8) {
                 Button {
                     goBackToResults()
                 } label: {
-                    LText("common.back")
-                        .font(.callout)
-                        .foregroundStyle(Color.accentColor)
-                        .contentShape(Rectangle())
+                    Label(L10n.tr("common.back", lang: language), systemImage: "chevron.backward")
                 }
-                .buttonStyle(PressFeedbackButtonStyle())
-                Spacer()
+                .appStandardButton()
+                .controlSize(.small)
+                Spacer(minLength: 8)
                 Text(verbatim: game.name)
                     .font(.headline)
                     .lineLimit(1)
-                Spacer()
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                Button {} label: {
+                    Label(L10n.tr("common.back", lang: language), systemImage: "chevron.backward")
+                }
+                .appStandardButton()
+                .controlSize(.small)
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             #endif
 
@@ -283,7 +357,7 @@ struct CoverSearchSheet: View {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 10) {
                         ForEach(grids) { grid in
-                            gridCell(grid)
+                            gridCell(grid, gameName: game.name)
                         }
                     }
                     // 分页加载（尺寸过滤查询；heroes/logos 一次全量返回）。
@@ -299,9 +373,15 @@ struct CoverSearchSheet: View {
                                     }
                                     Text(verbatim: L10n.tr("cover.loadMore", lang: language))
                                 }
+                                #if os(iOS)
+                                .frame(minHeight: 32)
+                                .contentShape(Rectangle())
+                                #endif
                             }
                             .appStandardButton()
+                            #if os(macOS)
                             .controlSize(.small)
+                            #endif
                             .disabled(isLoadingMoreGrids || downloadingGrid != nil)
                             Text(verbatim: "\(grids.count) / \(gridTotal)")
                                 .font(.caption)
@@ -312,6 +392,7 @@ struct CoverSearchSheet: View {
                         .padding(.top, 4)
                     }
                 }
+                .scrollDismissesKeyboard(.interactively)
                 #if os(iOS)
                 .contentMargins(.horizontal, 16, for: .scrollContent)
                 .contentMargins(.bottom, 16, for: .scrollContent)
@@ -331,11 +412,12 @@ struct CoverSearchSheet: View {
         #endif
     }
 
-    private func gridCell(_ grid: SteamGridDBGrid) -> some View {
+    private func gridCell(_ grid: SteamGridDBGrid, gameName: String) -> some View {
         // 封面格按钮化：按压缩放反馈（原 onTapGesture 无视觉响应）。
         // 浏览用 thumb 缩略图（全尺寸图数百 KB/张，数百张会拖垮带宽），点选下载才取 url 全图；
-        // 宽高比用图片真实比例。
-        Button {
+        // 宽高比用图片真实比例，同时保底 48pt 触控高度防止扁平 Logo 过矮。
+        let ratio = CGFloat(grid.width) / max(CGFloat(grid.height), 1)
+        return Button {
             download(grid)
         } label: {
             ZStack(alignment: .bottomTrailing) {
@@ -354,7 +436,9 @@ struct CoverSearchSheet: View {
                                     .overlay(ProgressView())
                             }
                         }
+                        .aspectRatio(ratio, contentMode: .fit)
                         .padding(6)
+                        .frame(maxWidth: .infinity, minHeight: 48)
                         .background(Rectangle().fill(Color(red: 0.88, green: 0.88, blue: 0.90)))
                         .overlay(Rectangle().strokeBorder(Color.semantic(.separator), lineWidth: 0.5))
                     } else {
@@ -370,20 +454,25 @@ struct CoverSearchSheet: View {
                                     .overlay(ProgressView())
                             }
                         }
+                        .aspectRatio(ratio, contentMode: .fit)
+                        .frame(minHeight: 48)
                     }
                 }
-                .aspectRatio(CGFloat(grid.width) / max(CGFloat(grid.height), 1), contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
                 if downloadingGrid == grid.id {
                     ProgressView()
+                        .tint(.white)
                         .padding(4)
                         .background(.black.opacity(0.5), in: Circle())
                 }
             }
+            .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94))
+        .disabled(downloadingGrid == grid.id)
+        .accessibilityLabel("\(gameName) \(grid.width)×\(grid.height)")
     }
 
     // MARK: - 逻辑
@@ -568,6 +657,7 @@ struct CoverSearchSheet: View {
     }
 
     private func download(_ grid: SteamGridDBGrid) {
+        guard downloadingGrid != grid.id else { return }
         downloadingGrid = grid.id
         isLoadingMoreGrids = false
         errorMessage = nil

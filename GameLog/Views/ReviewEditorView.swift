@@ -38,6 +38,10 @@ struct ReviewEditorView: View {
     @State private var game: Game?
     @State private var group: GameGroup?
     @State private var reviewTitle = ""
+    @State private var initialReviewTitle = ""
+    @State private var initialReviewBody = ""
+    @State private var didSnapshotLoadedBody = false
+    @State private var showingDiscardConfirm = false
     @State private var didFocusInitialTarget = false
     @FocusState private var isTaglineFocused: Bool
 
@@ -45,6 +49,23 @@ struct ReviewEditorView: View {
 
     private var hasLiveTarget: Bool {
         !libraryReplacing && ((game?.isLive == true) || (group?.isLive == true))
+    }
+
+    private var canFormatBody: Bool {
+        hasLiveTarget && !isTaglineFocused
+    }
+
+    private var hasUnsavedChanges: Bool {
+        guard hasLiveTarget else { return false }
+        let currentTitle = game != nil ? Self.normalizedTitle(reviewTitle) : ""
+        return currentTitle != initialReviewTitle || controller.markdown != initialReviewBody
+    }
+
+    private static func normalizedTitle(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var resolvedTitle: String {
@@ -61,16 +82,18 @@ struct ReviewEditorView: View {
         hasLiveTarget ? L10n.tr("review.editor", lang: language) : ""
     }
 
-    private var paragraphStyleBinding: Binding<ParagraphStyle> {
+    private var paragraphStyleBinding: Binding<ParagraphStyle?> {
         Binding(
             get: {
                 switch controller.activeKind {
                 case .heading1: .heading1
                 case .heading2, .heading3: .heading2
-                case .body, .list: .body
+                case .body: .body
+                case .list: nil
                 }
             },
             set: { newValue in
+                guard let newValue else { return }
                 switch newValue {
                 case .body: controller.setBody()
                 case .heading1: controller.setHeading1()
@@ -81,6 +104,37 @@ struct ReviewEditorView: View {
     }
 
     var body: some View {
+        applyReviewToolbar(to: editorRoot)
+            .alert(
+                L10n.tr("review.discardTitle", lang: language),
+                isPresented: $showingDiscardConfirm
+            ) {
+                Button(L10n.tr("review.discardAction", lang: language), role: .destructive) {
+                    dismissWindow()
+                }
+                Button(L10n.tr("common.cancel", lang: language), role: .cancel) {}
+            } message: {
+                Text(verbatim: L10n.tr("review.discardMessage", lang: language))
+            }
+            .task(id: session.targetID) { load() }
+            .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
+                guard libraryReplacing || game?.isLive == false || group?.isLive == false else { return }
+                game = nil
+                group = nil
+                reviewTitle = ""
+                initialReviewTitle = ""
+                initialReviewBody = ""
+                didSnapshotLoadedBody = false
+                showingDiscardConfirm = false
+                session.gameID = nil
+                session.groupID = nil
+                dismissWindow()
+            }
+            .disabled(isSaving)
+            .interactiveDismissDisabled(isSaving)
+    }
+
+    private var editorRoot: some View {
         Group {
             if libraryReplacing {
                 ProgressView()
@@ -95,82 +149,115 @@ struct ReviewEditorView: View {
             }
         }
         .id(session.targetID) // 切换编辑目标时重建编辑器实例
-        .frame(minWidth: 600, minHeight: 440)
+        .frame(minWidth: 660, minHeight: 440)
         .background(Color.semantic(.textBackground))
         .navigationTitle(resolvedTitle)
         .navigationSubtitle(resolvedSubtitle)
-        .toolbar {
-            ToolbarItemGroup(placement: .principal) {
-                Picker(L10n.tr("review.main", lang: language), selection: paragraphStyleBinding) {
-                    Text(L10n.tr("review.main", lang: language)).tag(ParagraphStyle.body)
-                    Text(L10n.tr("review.title", lang: language)).tag(ParagraphStyle.heading1)
-                    Text(L10n.tr("review.subtitle", lang: language)).tag(ParagraphStyle.heading2)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(!hasLiveTarget)
+    }
 
-                formatToggleButton(
-                    systemImage: "bold",
-                    label: L10n.tr("review.bold", lang: language),
-                    isActive: controller.isBold
-                ) {
-                    controller.toggleBold()
-                }
-                .keyboardShortcut("b", modifiers: .command)
-
-                formatToggleButton(
-                    systemImage: "italic",
-                    label: L10n.tr("review.italic", lang: language),
-                    isActive: controller.isItalic
-                ) {
-                    controller.toggleItalic()
-                }
-                .keyboardShortcut("i", modifiers: .command)
-
-                formatToggleButton(
-                    systemImage: "list.bullet",
-                    label: L10n.tr("review.list", lang: language),
-                    isActive: controller.activeKind == .list
-                ) {
-                    controller.toggleList()
-                }
+    @ViewBuilder
+    private func applyReviewToolbar<Content: View>(to content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.toolbar {
+                paragraphStyleToolbarItem
+                ToolbarSpacer(.fixed, placement: .principal)
+                inlineFormatToolbarGroup
+                cancelToolbarItem
+                saveToolbarItem
             }
-
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.tr("common.cancel", lang: language)) {
-                    dismissWindow()
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(isSaving)
-            }
-
-            ToolbarItem(placement: .confirmationAction) {
-                Button(L10n.tr("review.save", lang: language)) {
-                    saveCurrent()
-                }
-                .keyboardShortcut("s", modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .disabled(isSaving || !hasLiveTarget)
+        } else {
+            content.toolbar {
+                paragraphStyleToolbarItem
+                inlineFormatToolbarGroup
+                cancelToolbarItem
+                saveToolbarItem
             }
         }
-        .task(id: session.targetID) { load() }
-        .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
-            guard libraryReplacing || game?.isLive == false || group?.isLive == false else { return }
-            game = nil
-            group = nil
-            reviewTitle = ""
-            session.gameID = nil
-            session.groupID = nil
+    }
+
+    @ToolbarContentBuilder
+    private var paragraphStyleToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Picker(L10n.tr("review.paragraphStyle", lang: language), selection: paragraphStyleBinding) {
+                Text(verbatim: L10n.tr("review.main", lang: language)).tag(ParagraphStyle?.some(.body))
+                Text(verbatim: L10n.tr("review.title", lang: language)).tag(ParagraphStyle?.some(.heading1))
+                Text(verbatim: L10n.tr("review.subtitle", lang: language)).tag(ParagraphStyle?.some(.heading2))
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help(L10n.tr("review.paragraphStyle", lang: language))
+            .accessibilityLabel(L10n.tr("review.paragraphStyle", lang: language))
+            .disabled(!canFormatBody)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var inlineFormatToolbarGroup: some ToolbarContent {
+        ToolbarItemGroup(placement: .principal) {
+            formatToggleButton(
+                systemImage: "bold",
+                label: L10n.tr("review.bold", lang: language),
+                isActive: controller.isBold
+            ) {
+                controller.toggleBold()
+            }
+            .keyboardShortcut("b", modifiers: .command)
+
+            formatToggleButton(
+                systemImage: "italic",
+                label: L10n.tr("review.italic", lang: language),
+                isActive: controller.isItalic
+            ) {
+                controller.toggleItalic()
+            }
+            .keyboardShortcut("i", modifiers: .command)
+
+            formatToggleButton(
+                systemImage: "list.bullet",
+                label: L10n.tr("review.list", lang: language),
+                isActive: controller.activeKind == .list
+            ) {
+                controller.toggleList()
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var cancelToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(L10n.tr("common.cancel", lang: language)) {
+                handleCancel()
+            }
+            .keyboardShortcut(.cancelAction)
+            .disabled(isSaving)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var saveToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button(L10n.tr("review.save", lang: language)) {
+                saveCurrent()
+            }
+            .keyboardShortcut("s", modifiers: .command)
+            .appPrimaryButton()
+            .disabled(isSaving || !hasLiveTarget)
+        }
+    }
+
+    private func handleCancel() {
+        if hasUnsavedChanges {
+            showingDiscardConfirm = true
+        } else {
             dismissWindow()
         }
-        .disabled(isSaving)
-        .interactiveDismissDisabled(isSaving)
     }
 
     private func load() {
         didFocusInitialTarget = false
+        showingDiscardConfirm = false
         // Use FetchDescriptor lookup rather than context.model(for:) so deleted targets never fault.
         if let gid = session.groupID,
            let resolved = ((try? context.fetch(FetchDescriptor<GameGroup>())) ?? [])
@@ -178,7 +265,10 @@ struct ReviewEditorView: View {
             group = resolved
             game = nil
             reviewTitle = ""
+            initialReviewTitle = ""
             controller.load(markdown: resolved.review)
+            initialReviewBody = controller.markdown
+            didSnapshotLoadedBody = controller.textView != nil
             focusBodyEditor()
             return
         }
@@ -188,13 +278,19 @@ struct ReviewEditorView: View {
             game = nil
             group = nil
             reviewTitle = ""
+            initialReviewTitle = ""
+            initialReviewBody = ""
+            didSnapshotLoadedBody = false
             controller.load(markdown: "")
             return
         }
         game = resolved
         group = nil
         reviewTitle = resolved.reviewTitle
+        initialReviewTitle = Self.normalizedTitle(resolved.reviewTitle)
         controller.load(markdown: resolved.reviewBody)
+        initialReviewBody = controller.markdown
+        didSnapshotLoadedBody = controller.textView != nil
         focusBodyEditor()
     }
 
@@ -267,6 +363,12 @@ struct ReviewEditorView: View {
 
             ReviewRichEditorRepresentable(maxContentWidth: Self.maxReadingWidth) { textView in
                 controller.register(textView)
+                DispatchQueue.main.async {
+                    if !didSnapshotLoadedBody {
+                        initialReviewBody = controller.markdown
+                        didSnapshotLoadedBody = true
+                    }
+                }
                 focusBodyEditor()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -286,14 +388,16 @@ struct ReviewEditorView: View {
 
     private func formatToggleButton(systemImage: String, label: String, isActive: Bool,
                                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .foregroundStyle(isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+        Toggle(isOn: Binding(
+            get: { isActive },
+            set: { _ in action() }
+        )) {
+            Label(label, systemImage: systemImage)
         }
+        .toggleStyle(.button)
         .help(label)
         .accessibilityLabel(label)
-        .accessibilityAddTraits(isActive ? .isSelected : [])
-        .disabled(!hasLiveTarget)
+        .disabled(!canFormatBody)
     }
 
     /// 保存当前编辑目标：游戏写回 reviewTitle/reviewBody，分组写回单字段 review。
@@ -303,10 +407,7 @@ struct ReviewEditorView: View {
         isSaving = true
         let editedGame = game
         let editedGroup = group
-        let title = reviewTitle
-            .replacingOccurrences(of: "\r\n", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = Self.normalizedTitle(reviewTitle)
         let body = controller.markdown
         let targetID = session.targetID
             Persistence.perform {

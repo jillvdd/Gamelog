@@ -46,42 +46,67 @@ struct ImageCropSheet: View {
     @State private var offset: CGSize = .zero
     /// 本次拖拽前的累计偏移基准（DragGesture.translation 相对每次手势起点，需自行累积）。
     @State private var dragBase: CGSize = .zero
+    @State private var isDragging = false
     @State private var scale: CGFloat = 1.0
+    @State private var pinchBaseScale: CGFloat? = nil
     @State private var canvasSide: CGFloat = 440
 
     /// 遮罩边长 = 画布边长 × 此比例。
     private let maskRatio: CGFloat = 0.85
+    /// 最小缩放下限与 `maskRatio` 对齐（0.85），避免缩得过小时遮罩内露出空边。
+    private static let minScale: CGFloat = 0.85
+    private static let maxScale: CGFloat = 8.0
+
+    private var isAtDefaultCrop: Bool {
+        scale == 1.0 && offset == .zero
+    }
 
     var body: some View {
         #if os(macOS)
         sheetContent(side: 440, controlWidth: 440, spacing: 16)
             .padding(24)
         #else
-        GeometryReader { geo in
-            let isCompactHeight = geo.size.height < 500
-            let verticalPadding: CGFloat = isCompactHeight ? 12 : 16
-            let horizontalPadding: CGFloat = 16
-            let spacing: CGFloat = isCompactHeight ? 10 : 16
-            let axExtra: CGFloat = dynamicTypeSize.isAccessibilitySize ? 36 : 0
-            // 预留标题 + 缩放栏 + 取消/保存按钮高度，避免外屏横屏（466pt）把底部操作栏挤出屏幕。
-            let reservedHeight: CGFloat = verticalPadding * 2 + spacing * 3 + 124 + axExtra
-            let availableWidth = max(140, geo.size.width - horizontalPadding * 2)
-            let availableHeight = max(120, geo.size.height - reservedHeight)
-            let side = min(440, availableWidth, availableHeight)
-            let controlWidth = min(440, availableWidth)
+        NavigationStack {
+            GeometryReader { geo in
+                let isCompactHeight = geo.size.height < 440
+                let verticalPadding: CGFloat = isCompactHeight ? 12 : 16
+                let horizontalPadding: CGFloat = 16
+                let spacing: CGFloat = isCompactHeight ? 10 : 16
+                let axExtra: CGFloat = dynamicTypeSize.isAccessibilitySize ? 28 : 0
+                // 标题与取消/保存位于顶部 inline 导航栏，视口内仅预留上下边距、间距与 44pt 缩放栏。
+                let reservedHeight: CGFloat = verticalPadding * 2 + spacing + 48 + axExtra
+                let availableWidth = max(140, geo.size.width - horizontalPadding * 2)
+                let availableHeight = max(120, geo.size.height - reservedHeight)
+                let side = min(440, availableWidth, availableHeight)
+                let controlWidth = min(440, availableWidth)
 
-            sheetContent(side: side, controlWidth: controlWidth, spacing: spacing)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+                sheetContent(side: side, controlWidth: controlWidth, spacing: spacing)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, verticalPadding)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+            }
+            .navigationTitle(L10n.tr(kind.titleKey, lang: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
+                        .keyboardShortcut(.cancelAction)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.save", lang: language)) { confirm() }
+                        .keyboardShortcut("s", modifiers: .command)
+                }
+            }
         }
         #endif
     }
 
     private func sheetContent(side: CGFloat, controlWidth: CGFloat, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
+            #if os(macOS)
             LText(kind.titleKey)
                 .font(.headline)
+            #endif
 
             canvas(side: side)
 
@@ -89,44 +114,54 @@ struct ImageCropSheet: View {
                 LText("crop.zoom")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Slider(value: $scale, in: 0.8...8)
+                Slider(value: $scale, in: Self.minScale...Self.maxScale)
+                    .accessibilityLabel(L10n.tr("crop.zoom", lang: language))
+                    .accessibilityValue(String(format: "%.1f×", scale))
                     .onChange(of: scale) { _, newScale in
                         offset = clampedOffset(offset, side: canvasSide, scale: newScale)
-                        dragBase = offset
+                        if !isDragging {
+                            dragBase = offset
+                        }
                     }
                 Button {
                     offset = .zero
                     dragBase = .zero
                     scale = 1.0
+                    pinchBaseScale = nil
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
-                        #if os(iOS)
-                        // 触控目标补足 44×44（HIG）；macOS 悬停有 help 提示，保持紧凑。
+                        #if os(macOS)
+                        .frame(width: 28, height: 28)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        #else
+                        // 触控目标补足 44×44（HIG），与同族 `BannerCropSheet` 的重置按钮同一口径。
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         #endif
                 }
+                #if os(macOS)
+                .appStandardButton()
+                .controlSize(.small)
+                #else
                 .buttonStyle(.borderless)
+                #endif
+                .disabled(isAtDefaultCrop)
                 .help(L10n.tr("crop.reset", lang: language))
+                .accessibilityLabel(L10n.tr("crop.reset", lang: language))
             }
             .frame(width: controlWidth)
 
-            HStack {
+            #if os(macOS)
+            HStack(spacing: 12) {
+                Spacer()
                 Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
                     .keyboardShortcut(.cancelAction)
-                    #if !os(macOS)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    #endif
-                Spacer()
                 Button(L10n.tr("common.save", lang: language)) { confirm() }
+                    .appPrimaryButton()
                     .keyboardShortcut(.defaultAction)
-                    #if !os(macOS)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    #endif
             }
             .frame(width: controlWidth)
+            #endif
         }
     }
 
@@ -166,10 +201,12 @@ struct ImageCropSheet: View {
         .frame(width: side, height: side)
         .clipped()
         .contentShape(Rectangle())
+        .accessibilityLabel(L10n.tr(kind.titleKey, lang: language))
         .gesture(
             DragGesture()
                 // translation 相对每次手势起点：以 dragBase 累积，否则第二次拖动会把图片拉回中心附近。
                 .onChanged { value in
+                    isDragging = true
                     let proposed = CGSize(
                         width: dragBase.width + value.translation.width,
                         height: dragBase.height + value.translation.height
@@ -177,7 +214,19 @@ struct ImageCropSheet: View {
                     offset = clampedOffset(proposed, side: side, scale: scale)
                 }
                 .onEnded { _ in
+                    isDragging = false
                     dragBase = offset
+                }
+        )
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    let base = pinchBaseScale ?? scale
+                    if pinchBaseScale == nil { pinchBaseScale = base }
+                    scale = min(max(base * value.magnification, Self.minScale), Self.maxScale)
+                }
+                .onEnded { _ in
+                    pinchBaseScale = nil
                 }
         )
         .onAppear {

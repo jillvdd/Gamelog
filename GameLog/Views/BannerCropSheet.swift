@@ -17,7 +17,10 @@ struct BannerCropSheet: View {
     @State private var offset: CGSize = .zero
     /// 本次拖拽前的累计偏移基准（同 ImageCropSheet 的累积语义）。
     @State private var dragBase: CGSize = .zero
+    @State private var isDragging = false
     @State private var scale: CGFloat = 1.0
+    @State private var pinchBaseScale: CGFloat? = nil
+    @State private var currentCanvasWidth: CGFloat = BannerCropSheet.maxCanvasWidth
 
     /// 横幅固定比例（与 HomeCarousel.aspectRatio 的 macOS 值一致 2.8）。
     static let aspect: CGFloat = 2.8
@@ -25,23 +28,45 @@ struct BannerCropSheet: View {
     static let maxCanvasWidth: CGFloat = 560
     /// 输出像素宽；高随比例。
     static let targetWidth: Int = 1440
+    private static let minScale: CGFloat = 1.0
+    private static let maxScale: CGFloat = 8.0
     private static var targetHeight: Int { Int((Double(targetWidth) / Double(aspect)).rounded()) }
+
+    private var isAtDefaultCrop: Bool {
+        scale == 1.0 && offset == .zero
+    }
 
     var body: some View {
         #if os(macOS)
         sheetContent(canvasWidth: Self.maxCanvasWidth, controlsWidth: Self.maxCanvasWidth, compactVertical: false)
         #else
-        GeometryReader { geo in
-            let compactVertical = geo.size.height < 430
-            let horizontalMax = min(Self.maxCanvasWidth, max(160, geo.size.width - 40))
-            // Reserve outer vertical padding, title, zoom row, action bar, and gaps so
-            // Cancel/Save stay visible even on compact landscape heights (~350pt).
-            let chromeHeight: CGFloat = compactVertical ? 168 : 196
-            let availableCanvasHeight = max(84, geo.size.height - chromeHeight)
-            let canvasWidth = min(horizontalMax, availableCanvasHeight * Self.aspect)
-            let controlsWidth = min(horizontalMax, max(canvasWidth, min(horizontalMax, 320)))
-            sheetContent(canvasWidth: canvasWidth, controlsWidth: controlsWidth, compactVertical: compactVertical)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compactVertical ? .center : .top)
+        NavigationStack {
+            GeometryReader { geo in
+                let compactVertical = geo.size.height < 380
+                let horizontalMax = min(Self.maxCanvasWidth, max(160, geo.size.width - 40))
+                // Title and Cancel/Save live in the inline navigation bar, leaving only outer padding,
+                // spacing, and the 44pt zoom row inside the viewport (keeps compact landscape generous).
+                let chromeHeight: CGFloat = compactVertical ? 84 : 108
+                let availableCanvasHeight = max(84, geo.size.height - chromeHeight)
+                let canvasWidth = min(horizontalMax, availableCanvasHeight * Self.aspect)
+                let controlsWidth = min(horizontalMax, max(canvasWidth, min(horizontalMax, 320)))
+                sheetContent(canvasWidth: canvasWidth, controlsWidth: controlsWidth, compactVertical: compactVertical)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            }
+            .navigationTitle(L10n.tr("crop.titleBanner", lang: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
+                        .keyboardShortcut(.cancelAction)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.save", lang: language)) {
+                        confirm(canvasWidth: currentCanvasWidth)
+                    }
+                    .keyboardShortcut("s", modifiers: .command)
+                }
+            }
         }
         #endif
     }
@@ -50,8 +75,10 @@ struct BannerCropSheet: View {
         let canvasHeight = canvasWidth / Self.aspect
         let canvasSize = CGSize(width: canvasWidth, height: canvasHeight)
         return VStack(spacing: compactVertical ? 10 : 14) {
+            #if os(macOS)
             LText("crop.titleBanner")
                 .font(.headline)
+            #endif
 
             canvas(canvasWidth: canvasWidth, canvasHeight: canvasHeight)
 
@@ -59,44 +86,65 @@ struct BannerCropSheet: View {
                 LText("crop.zoom")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Slider(value: $scale, in: 1.0...8)
+                Slider(value: $scale, in: Self.minScale...Self.maxScale)
+                    .accessibilityLabel(L10n.tr("crop.zoom", lang: language))
+                    .accessibilityValue(String(format: "%.1f×", scale))
                     .onChange(of: scale) { _, _ in
                         let mo = maxOffset(canvasWidth: canvasWidth)
                         offset = CGSize(width: clampAxis(offset.width, mo.width),
                                         height: clampAxis(offset.height, mo.height))
-                        dragBase = offset
+                        if !isDragging {
+                            dragBase = offset
+                        }
                     }
                 Button {
                     offset = .zero
                     dragBase = .zero
                     scale = 1.0
+                    pinchBaseScale = nil
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
-                        #if os(iOS)
-                        // 触控目标补足 44×44（HIG）；macOS 悬停有 help 提示，保持紧凑。
-                        // 与同族 `ImageCropView` 的重置按钮同一口径。
+                        #if os(macOS)
+                        .frame(width: 28, height: 28)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        #else
+                        // 触控目标补足 44×44（HIG），与同族 `ImageCropView` 的重置按钮同一口径。
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         #endif
                 }
+                #if os(macOS)
+                .appStandardButton()
+                .controlSize(.small)
+                #else
                 .buttonStyle(.borderless)
+                #endif
+                .disabled(isAtDefaultCrop)
                 .help(L10n.tr("crop.reset", lang: language))
+                .accessibilityLabel(L10n.tr("crop.reset", lang: language))
             }
             .frame(width: controlsWidth)
 
-            HStack {
+            #if os(macOS)
+            HStack(spacing: 12) {
+                Spacer()
                 Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
                     .keyboardShortcut(.cancelAction)
-                Spacer()
                 Button(L10n.tr("common.save", lang: language)) { confirm(canvasWidth: canvasWidth) }
+                    .appPrimaryButton()
                     .keyboardShortcut(.defaultAction)
             }
             .frame(width: controlsWidth)
+            #endif
         }
         .padding(.horizontal, 20)
         .padding(.vertical, compactVertical ? 12 : 20)
+        .onAppear {
+            currentCanvasWidth = canvasWidth
+        }
         .onChange(of: canvasSize) { oldSize, newSize in
             guard newSize.width > 0 else { return }
+            currentCanvasWidth = newSize.width
             let scaled: CGSize
             if oldSize.width > 0 {
                 let ratio = newSize.width / oldSize.width
@@ -134,16 +182,31 @@ struct BannerCropSheet: View {
         .frame(width: canvasWidth, height: canvasHeight)
         .clipped()
         .contentShape(Rectangle())
+        .accessibilityLabel(L10n.tr("crop.titleBanner", lang: language))
+        .accessibilityHint(L10n.tr("crop.titleBannerHint", lang: language))
         .gesture(
             DragGesture()
                 // 偏移按每轴可滑范围钳制：缩放后图比窗口大才能平移，且图始终保持盖住窗口。
                 .onChanged { value in
+                    isDragging = true
                     let mo = maxOffset(canvasWidth: canvasWidth)
                     offset = CGSize(width: clampAxis(dragBase.width + value.translation.width, mo.width),
                                     height: clampAxis(dragBase.height + value.translation.height, mo.height))
                 }
                 .onEnded { _ in
+                    isDragging = false
                     dragBase = offset
+                }
+        )
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    let base = pinchBaseScale ?? scale
+                    if pinchBaseScale == nil { pinchBaseScale = base }
+                    scale = min(max(base * value.magnification, Self.minScale), Self.maxScale)
+                }
+                .onEnded { _ in
+                    pinchBaseScale = nil
                 }
         )
     }
