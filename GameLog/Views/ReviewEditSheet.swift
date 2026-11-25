@@ -24,7 +24,7 @@ struct ReviewEditSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
                 // 一句话评价（tagline）
-                TextField(L10n.tr("game.reviewTitlePlaceholder", lang: language), text: $reviewTitle)
+                TextField(L10n.tr("game.reviewTitleShortPlaceholder", lang: language), text: $reviewTitle)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
 

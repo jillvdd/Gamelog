@@ -20,7 +20,7 @@
 "library.viewMode" = "View";
 "library.addGame" = "Add Game";
 "library.share" = "Share";
-"library.noGames" = "Your library is empty. Add a game to get started.";
+"library.noGames" = "No Games";
 "library.noResult" = "No Matching Games";
 "group.newGroup" = "New Group";
 "group.name" = "Group Name";
@@ -50,7 +50,7 @@
 "review.edit" = "Edit Review";
 "review.save" = "Save";
 "review.source" = "Markdown Source";
-"review.bodyHint" = "Markdown supported (# heading, **bold**, *italic*, - list)";
+"review.bodyHint" = "Markdown supported";
 "review.main" = "Body";
 "review.title" = "Heading";
 "review.subtitle" = "Subheading";
@@ -165,20 +165,20 @@
 "settings.removeAvatar" = "Remove Avatar";
 "settings.restoreIcon" = "Restore Default Icon";
 "settings.autoMatchCover" = "Automatically Match Cover";
-"settings.autoMatchCoverHint" = "Automatically fetch covers and artwork from SteamGridDB when entering title (requires API Key in Link Settings).";
+"settings.autoMatchCoverHint" = "Requires SteamGridDB API Key";
 "settings.spotlightBackdrop" = "Spotlight Backdrop";
 "settings.spotlightBackdropAuto" = "Auto (landscape first)";
 "settings.spotlightBackdropPadLandscape" = "Wide Layout Spotlight Backdrop";
 "settings.minimalGrid" = "Minimal Grid Mode";
-"settings.minimalGridHint" = "Grid view shows only covers and status badges, hiding titles and dates";
+"settings.minimalGridHint" = "Hide titles and dates in grid";
 "settings.hideToolbarGlass" = "Hide Top Toolbar Background";
 "settings.hideToolbarGlassHint" = "Hide frosted-glass toolbar background (macOS 15+)";
 "settings.collectorMode" = "Collector Mode";
-"settings.collectorModeHint" = "Adds an \"Owned\" tab to game details for recording physical editions and collection photos.";
+"settings.collectorModeHint" = "Track editions, prices, and photos";
 "settings.platformIcons" = "Platform Logos";
 "settings.platformIconsHint" = "Show platform brand icons in pickers and groups";
 "settings.keepOriginalImages" = "Keep Original Images";
-"settings.keepOriginalImagesHint" = "Save collection photos at original quality without compression (affects new photos only)";
+"settings.keepOriginalImagesHint" = "Applies to new photos only";
 "detail.details" = "Details";
 "detail.holdings" = "Owned";
 "copy.addVersion" = "Add Edition";
@@ -445,8 +445,8 @@
 "home.statsTitle" = "Library Overview";
 "home.holdingsTitle" = "Collection Overview";
 "home.spotlightNoReview" = "No review title yet";
-"home.favoritesHint" = "No favorites yet — right-click or long-press a card to add";
-"home.holdingsHint" = "Add physical copies to view collection stats";
+"home.favoritesHint" = "No Favorites";
+"home.holdingsHint" = "No Holdings";
 "settings.bannerTitle" = "Home Banner Title";
 "settings.bannerSubtitle" = "Home Banner Subtitle";
 "settings.bannerBackground" = "Home Banner Background";
@@ -458,7 +458,7 @@
 /* ===== Game Accounts (experimental) ===== */
 
 "links.accounts" = "Game Accounts";
-"links.accountsHint" = "Sync play records from Nintendo, PlayStation, and Xbox (OpenXBL). Credentials stay securely in Keychain and are never uploaded.";
+"links.accountsHint" = "Uses unofficial or third-party APIs; sync may break if APIs change. Credentials stay in Keychain.";
 "account.experimental" = "Experimental";
 "account.empty" = "No account linked yet.";
 "account.experimentalHint" = "Experimental: Relies on unofficial or third-party APIs. Operates purely locally with no proprietary servers.";
@@ -466,8 +466,8 @@
 "account.syncAll" = "Sync All";
 "account.syncing" = "Syncing…";
 "account.neverSynced" = "Never synced";
-"account.lastSyncAt" = "%1$@ · %2$d records";
-"account.syncDone" = "%1$@ synced · %2$d records this round";
+"account.lastSyncAt" = "%1$@ (%2$d records)";
+"account.syncDone" = "%1$@ synced (%2$d records)";
 "account.syncFailed" = "%1$@ failed to sync";
 "account.syncAllDone" = "%1$d of %2$d accounts synced";
 
@@ -501,25 +501,25 @@
 "account.add.connecting" = "Verifying…";
 "account.add.titleLocaleHint" = "Sets the language for titles and artwork fetched from the source. Changeable later on the account page; changing it afterwards needs a re-sync to take effect.";
 "account.add.nintendoSignIn" = "Open Nintendo Sign-In";
-"account.add.nintendoSignInHint" = "Opens Nintendo's own sign-in page and returns to this app afterwards. You are never asked to give your Nintendo password to this app.";
+"account.add.nintendoSignInHint" = "Uses Nintendo sign-in; password is never shared.";
 "account.add.nintendoPasteLabel" = "Paste manually (fallback)";
 "account.add.nintendoPastePlaceholder" = "Paste the full URL you were redirected to";
 "account.add.nintendoPasteConfirm" = "Link with this URL";
-"account.add.nintendoPasteHint" = "If not redirected automatically after sign-in, copy and paste the full URL from your browser's address bar here.";
+"account.add.nintendoPasteHint" = "If redirect fails, paste the callback URL from your browser.";
 "account.add.npssoPlaceholder" = "64 characters";
 "account.add.npssoConfirm" = "Link this account";
-"account.add.npssoHint" = "Sign in to PlayStation, open the NPSSO page, and paste your npsso token here. Your password is never accessed.";
+"account.add.npssoHint" = "Paste your 64-character NPSSO token; password is never accessed.";
 "account.add.psnSignIn" = "Open PlayStation sign-in page";
 "account.add.psnNpssoPage" = "Open NPSSO page";
-"account.add.psnBrowserHint" = "Please use the same browser for both sign-in and fetching NPSSO to maintain your session.";
+"account.add.psnBrowserHint" = "Use the same browser for both steps to keep your session.";
 "account.add.xboxDashboard" = "Open OpenXBL dashboard";
 "account.add.xboxBrowserHint" = "Create a Personal API Key on OpenXBL and enter it below. Note: Xbox data is retrieved via a third-party gateway (OpenXBL).";
 "account.add.xboxKeyHeader" = "OpenXBL API Key";
 "account.add.xboxKeyPlaceholder" = "OpenXBL Personal API Key";
 "account.add.xboxKeyConfirm" = "Link this account";
 "account.add.xboxKeyHint" = "Key is stored securely in local Keychain only and excluded from backups. Revoke anytime on OpenXBL.";
-"account.detail.trophyUnavailable" = "Trophy data was incomplete this time (trophies and PS3 / PS Vita games come from the same endpoint). Your play records updated normally — try syncing again later.";
-"account.detail.playtimeUnavailable" = "Play time was not fetched this time (it comes from a separate endpoint). Your play records updated normally — try syncing again later.";
+"account.detail.trophyUnavailable" = "Trophy data unavailable; retry later.";
+"account.detail.playtimeUnavailable" = "Play time unavailable; retry later.";
 
 /* ---- Account detail ---- */
 
@@ -529,20 +529,20 @@
 "account.detail.lastSync" = "Last sync";
 "account.detail.sync" = "Sync Now";
 "account.detail.relink" = "Sign In Again";
-"account.detail.relinkHint" = "Signing in again refreshes the credential stored on this device. Already-synced records are untouched.";
+"account.detail.relinkHint" = "Refreshes credentials; synced records stay.";
 "account.detail.filter" = "Filter";
 "account.detail.filter.unmatched" = "Unlinked %1$d";
 "account.detail.filter.demo" = "Demo %1$d";
 "account.detail.filter.ignored" = "Not imported %1$d";
 "account.detail.filter.all" = "All %1$d";
-"account.detail.noRecords" = "No records yet. Tap \"Sync Now\" above.";
+"account.detail.noRecords" = "No Records";
 "account.detail.records" = "Play Records";
 "account.detail.recordsHint" = "Select any record to link to a game, merge, or ignore.";
 "account.detail.search" = "Search play records";
 "account.detail.noSearchMatch" = "No matching records.";
 "account.detail.pruned" = "Also cleaned up %1$d leftover entries library-wide";
 "account.detail.superseded" = "Removed %1$d trophy records already covered by a play record";
-"account.detail.syncSummary" = "%1$d new · %2$d updated · %3$d auto-matched · %4$d games created";
+"account.detail.syncSummary" = "%1$d new, %2$d updated, %3$d auto-matched, %4$d games created";
 "account.detail.artworkRefreshed" = "Artwork refreshed: %1$d";
 "account.detail.absent" = "No longer at source";
 "account.detail.ignored" = "Not imported";
@@ -550,7 +550,7 @@
 "account.detail.firstPlayed" = "First %1$@";
 "account.detail.lastPlayed" = "Last %1$@";
 "account.detail.linkedTo" = "Linked to \"%1$@\"";
-"account.detail.unmatchedHint" = "Unlinked · tap to choose a game";
+"account.detail.unmatchedHint" = "Unlinked";
 "account.detail.unbind" = "Unlink Account";
 "account.detail.unbindTitle" = "Unlink Account";
 "account.detail.unbindConfirm" = "This deletes the credential stored on this device and every record synced from this account. Games in your library are not deleted — they just lose their source records.";
@@ -563,7 +563,7 @@
 "account.titleLocale.hint" = "The source returns titles and artwork in the language you ask for where it can. \"Follow App Language\" tracks the interface language set in Settings.";
 "account.titleLocale.refresh" = "Re-sync and refresh titles & artwork";
 "account.titleLocale.fallback" = "Locale \"%1$@\" is not supported by service — fell back to \"%2$@\".";
-"account.titleLocale.coverage" = "%1$d of %2$d titles from source are in %3$@. Other titles retain original names (can be added manually in edit view).";
+"account.titleLocale.coverage" = "%1$d/%2$d titles in %3$@";
 "account.titleLocale.followApp" = "Follow App Language";
 "account.titleLocale.zhHant" = "繁體中文";
 "account.titleLocale.zhHans" = "简体中文";
@@ -575,7 +575,7 @@
 "account.purge.action" = "Delete All Imported Data…";
 "account.purge.confirmTitle" = "Delete Imported Data";
 "account.purge.confirm" = "Removes all synced records from this account and untouched auto-created entries. Games with custom logs, reviews, or holdings are preserved.";
-"account.purge.done" = "Deleted %1$d records · removed %2$d imported entries · kept %3$d entries with your own data.";
+"account.purge.done" = "Deleted %1$d records, removed %2$d imported entries, kept %3$d entries with your data.";
 "account.syncBusy" = "Sync in progress. Please wait.";
 
 /* ---- Linking records ---- */
@@ -589,7 +589,7 @@
 "account.link.skipReason" = "Skip reason";
 "account.link.current" = "Currently linked to";
 "account.link.unbind" = "Unlink";
-"account.link.unbindHint" = "Removes current link only. If matched again in future syncs, it will reconnect automatically.";
+"account.link.unbindHint" = "May re-link on future syncs if matched again.";
 "account.link.merge" = "Merge with another game…";
 "account.link.suggestions" = "Suggestions";
 "account.link.suggestionsHint" = "Suggestions based on fuzzy title match.";
@@ -599,8 +599,8 @@
 "account.link.autoImport" = "Automatic import";
 "account.link.ignore" = "Stop importing this one";
 "account.link.unignore" = "Import this one again";
-"account.link.ignoreHint" = "Future syncs will skip this record without creating entries. Existing linked games are not affected.";
-"account.link.ruleSkippedHint" = "This record was skipped by a rule (see reason above). Bind it to an existing game to include it in your library.";
+"account.link.ignoreHint" = "Skipped on future syncs.";
+"account.link.ruleSkippedHint" = "Skipped by rule; link to an existing game to include.";
 
 /* ---- Merge ---- */
 
@@ -648,7 +648,7 @@
 "stats.completionRateFmt" = "Clear Rate %.0f%%";
 "stats.scoredCountFmt" = "%d Scored";
 "stats.backlogAndPlaying" = "Backlog & In Progress";
-"stats.backlogPlayingFmt" = "%1$d Backlog · %2$d Playing";
+"stats.backlogPlayingFmt" = "%1$d Backlog, %2$d Playing";
 "stats.playtimeTiers" = "Playtime Distribution";
 "stats.tierMicro" = "< 10h Micro";
 "stats.tierStandard" = "10-30h Standard";
@@ -672,7 +672,7 @@
 
 /* Share upgrades (tiers 1-3): stats summary card / cover-tint theme / watermark / 9-grid / card language / downscale guard */
 "share.mode.stats" = "Stats Summary";
-"share.mode.stats.hint" = "Shares one summary card built from your whole library — no need to pick games.";
+"share.mode.stats.hint" = "Full library summary";
 "share.theme.coverTint" = "Cover Tint";
 "share.theme.short.cover" = "Tint";
 "share.section.watermark" = "Watermark";
@@ -682,7 +682,7 @@
 "share.watermark.hidden" = "Hidden";
 "share.watermark.text" = "Watermark Text";
 "share.watermark.text.hint" = "Leave empty to use the default (username + game log).";
-"share.downscaleWarning" = "%d games selected — the single image will be auto-compressed to fit, so detail may soften. Split the selection or use the 9-grid export.";
+"share.downscaleWarning" = "%d games — output resolution reduced";
 "share.grid9.action" = "9-Grid Images";
 "share.grid9.save" = "Save 9-Grid to Album";
 "share.grid9.done" = "%d square images ready";
@@ -738,7 +738,7 @@
 "home.page.favorites" = "Favorites";
 "home.page.stats" = "Statistics";
 "home.page.holdings" = "Collection";
-"group.noneAvailable" = "No groups yet. Create a group first.";
+"group.noneAvailable" = "No Groups";
 "game.noCompletions" = "No completion records yet.";
 "game.removeAlias" = "Remove alias %@";
 "share.rendering" = "Rendering preview…";
@@ -749,9 +749,9 @@
 
 "home.carousel" = "Carousel page";
 "group.noGames" = "No games in this group yet.";
-"stats.noPlatforms" = "Add platforms to games to see their distribution.";
-"stats.noDevelopers" = "Add developers to games to see this ranking.";
-"validation.completedRequirements" = "A review title and at least one score are required for this status.";
+"stats.noPlatforms" = "No platform data";
+"stats.noDevelopers" = "No developer data";
+"validation.completedRequirements" = "Requires verdict and at least one score";
 
 "home.shuffle" = "Pick another game";
 

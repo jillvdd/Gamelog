@@ -91,17 +91,13 @@ struct AddExternalAccountView: View {
                 // 语言选择器摆在最前：它决定**第一次同步**就抓回什么语言的标题与封面，
                 // 绑完再改就得整库重来一遍。两家的机制不同但选择是同一个，所以这一段
                 // 不分 provider —— 具体差异写在 footer 与各自的分区里。
-                Section {
+                Section(L10n.tr("account.titleLocale.header", lang: language)) {
                     Picker(L10n.tr("account.titleLocale.title", lang: language), selection: $titleLocale) {
                         ForEach(ExternalTitleLocale.allCases) { locale in
                             Text(verbatim: L10n.tr(locale.labelKey, lang: language))
                                 .tag(locale)
                         }
                     }
-                } header: {
-                    Text(verbatim: L10n.tr("account.titleLocale.header", lang: language))
-                } footer: {
-                    LText("account.add.titleLocaleHint")
                 }
 
                 switch provider {

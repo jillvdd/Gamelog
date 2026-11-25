@@ -20,7 +20,7 @@
 "library.viewMode" = "表示";
 "library.addGame" = "ゲームを追加";
 "library.share" = "共有";
-"library.noGames" = "ゲームがありません。「新規ゲーム」を追加して始めましょう";
+"library.noGames" = "ゲームなし";
 "library.noResult" = "該当するゲームがありません";
 "group.newGroup" = "新しいグループ";
 "group.name" = "グループ名";
@@ -50,7 +50,7 @@
 "review.edit" = "レビューを編集";
 "review.save" = "保存";
 "review.source" = "Markdown ソース";
-"review.bodyHint" = "Markdown 対応（# 見出し、**太字**、*斜体*、- リスト）";
+"review.bodyHint" = "Markdown 対応";
 "review.main" = "本文";
 "review.title" = "見出し";
 "review.subtitle" = "小見出し";
@@ -165,20 +165,20 @@
 "settings.removeAvatar" = "アバターを削除";
 "settings.restoreIcon" = "デフォルトアイコンに戻す";
 "settings.autoMatchCover" = "カバーを自動取得";
-"settings.autoMatchCoverHint" = "ゲーム名入力時に SteamGridDB からカバーや画像を自動取得します（「連携設定」で API Key が必要）。";
+"settings.autoMatchCoverHint" = "SteamGridDB の API Key が必要です";
 "settings.spotlightBackdrop" = "ランダムゲーム背景";
 "settings.spotlightBackdropAuto" = "自動（横画像優先）";
 "settings.spotlightBackdropPadLandscape" = "ワイド表示のランダムゲーム背景";
 "settings.minimalGrid" = "グリッド最小表示";
-"settings.minimalGridHint" = "グリッド表示でカバーとステータスバッジのみを表示";
+"settings.minimalGridHint" = "グリッドでタイトルと日付を非表示";
 "settings.hideToolbarGlass" = "上部ツールバーの背景を隠す";
 "settings.hideToolbarGlassHint" = "ツールバーのすりガラス背景を非表示（macOS 15以降）";
 "settings.collectorMode" = "コレクターモード";
-"settings.collectorModeHint" = "ゲーム詳細に「所持品」タブを追加し、パッケージ版のエディションや写真を記録します。";
+"settings.collectorModeHint" = "エディション・価格・写真を記録";
 "settings.platformIcons" = "プラットフォームロゴ";
 "settings.platformIconsHint" = "プラットフォーム選択やグループでアイコンを表示";
 "settings.keepOriginalImages" = "元画像を保存";
-"settings.keepOriginalImagesHint" = "コレクション写真を圧縮せず原寸画質で保存（今後追加する写真のみ）";
+"settings.keepOriginalImagesHint" = "今後追加する写真のみ適用";
 "detail.details" = "詳細";
 "detail.holdings" = "所持";
 "copy.addVersion" = "エディションを追加";
@@ -445,8 +445,8 @@
 "home.statsTitle" = "ライブラリ概要";
 "home.holdingsTitle" = "コレクション概要";
 "home.spotlightNoReview" = "レビュータイトルはまだありません";
-"home.favoritesHint" = "お気に入りはまだありません — ゲームカードを右クリックまたは長押しして追加";
-"home.holdingsHint" = "所持品を追加すると、ここにコレクション概要が表示されます";
+"home.favoritesHint" = "お気に入りなし";
+"home.holdingsHint" = "所持品なし";
 "settings.bannerTitle" = "ホームバナータイトル";
 "settings.bannerSubtitle" = "ホームバナーサブタイトル";
 "settings.bannerBackground" = "ホームバナー背景";
@@ -458,7 +458,7 @@
 /* ===== ゲームアカウント（実験的機能） ===== */
 
 "links.accounts" = "ゲームアカウント";
-"links.accountsHint" = "Nintendo、PlayStation、Xbox（OpenXBL）からプレイ記録を同期します。認証情報は端末のキーチェーンにのみ安全に保存されます。";
+"links.accountsHint" = "非公開または外部 API を利用するため、仕様変更で同期できなくなる場合があります。認証情報は端末のキーチェーンにのみ保存されます。";
 "account.experimental" = "実験的";
 "account.empty" = "まだアカウントを連携していません。";
 "account.experimentalHint" = "実験的機能：非公開または外部 API を利用しているため、仕様変更により同期できなくなる場合があります。外部サーバーは介しません。";
@@ -466,8 +466,8 @@
 "account.syncAll" = "すべて同期";
 "account.syncing" = "同期中…";
 "account.neverSynced" = "未同期";
-"account.lastSyncAt" = "%1$@ · %2$d 件";
-"account.syncDone" = "%1$@ の同期が完了 · 今回 %2$d 件";
+"account.lastSyncAt" = "%1$@（%2$d 件）";
+"account.syncDone" = "%1$@ 同期完了（%2$d 件）";
 "account.syncFailed" = "%1$@ の同期に失敗";
 "account.syncAllDone" = "%1$d/%2$d 件のアカウントで成功";
 
@@ -501,25 +501,25 @@
 "account.add.connecting" = "確認中…";
 "account.add.titleLocaleHint" = "取得するタイトル名とアートワークの言語です。あとからアカウント詳細ページで変更できます（変更後は再同期が必要です）。";
 "account.add.nintendoSignIn" = "Nintendo ログインページを開く";
-"account.add.nintendoSignInHint" = "任天堂のログインページが開き、ログイン後に本アプリへ自動で戻ります。任天堂のパスワードを本アプリに入力する必要は一切ありません。";
+"account.add.nintendoSignInHint" = "任天堂の公式ページでログインします。パスワードは取得しません。";
 "account.add.nintendoPasteLabel" = "手動貼り付け（予備手段）";
 "account.add.nintendoPastePlaceholder" = "ログイン後に遷移した URL を貼り付け";
 "account.add.nintendoPasteConfirm" = "この URL で連携する";
-"account.add.nintendoPasteHint" = "ログイン後に自動で戻らない場合は、ブラウザのアドレスバーのURLをコピーしてここに貼り付けてください。";
+"account.add.nintendoPasteHint" = "自動で戻らない場合は、ブラウザのアドレス欄の URL を貼り付けてください。";
 "account.add.npssoPlaceholder" = "64 文字";
 "account.add.npssoConfirm" = "このアカウントを連携";
-"account.add.npssoHint" = "PlayStation にログイン後、NPSSO 取得ページを開いてコードを貼り付けてください。パスワードを取得することはありません。";
+"account.add.npssoHint" = "64 文字の NPSSO トークンを貼り付けてください。パスワードは取得しません。";
 "account.add.psnSignIn" = "PlayStation のログインページを開く";
 "account.add.psnNpssoPage" = "NPSSO 取得ページを開く";
-"account.add.psnBrowserHint" = "セッション維持のため、同一ブラウザでログインと NPSSO 取得を行ってください。";
+"account.add.psnBrowserHint" = "セッション維持のため、同じブラウザで両方の手順を行ってください。";
 "account.add.xboxDashboard" = "OpenXBL ダッシュボードを開く";
 "account.add.xboxBrowserHint" = "OpenXBL ダッシュボードで Personal API Key を作成して入力してください。※Xbox データはサードパーティ経由で取得されます。";
 "account.add.xboxKeyHeader" = "OpenXBL API キー";
 "account.add.xboxKeyPlaceholder" = "OpenXBL Personal API Key";
 "account.add.xboxKeyConfirm" = "このアカウントを連携";
 "account.add.xboxKeyHint" = "キーは端末のキーチェーンにのみ安全に保存され、バックアップにも含まれません。OpenXBL でいつでも無効化できます。";
-"account.detail.trophyUnavailable" = "今回のトロフィーデータは全部取得できませんでした（トロフィーと PS3 / PS Vita のゲームは同じエンドポイントから取得しています）。プレイ記録は正常に更新されています。しばらくしてからもう一度同期してください。";
-"account.detail.playtimeUnavailable" = "今回、プレイ時間を取得できませんでした（別のエンドポイントから取得しています）。プレイ記録は正常に更新されています。しばらくしてからもう一度同期してください。";
+"account.detail.trophyUnavailable" = "トロフィーデータを取得できませんでした。後で再試行してください。";
+"account.detail.playtimeUnavailable" = "プレイ時間を取得できませんでした。後で再試行してください。";
 
 /* ---- アカウント詳細 ---- */
 
@@ -529,20 +529,20 @@
 "account.detail.lastSync" = "前回の同期";
 "account.detail.sync" = "今すぐ同期";
 "account.detail.relink" = "再ログイン";
-"account.detail.relinkHint" = "再ログインすると端末に保存された認証情報が更新されます。同期済みの記録はそのまま残ります。";
+"account.detail.relinkHint" = "認証情報のみ更新され、同期済みの記録は残ります。";
 "account.detail.filter" = "絞り込み";
 "account.detail.filter.unmatched" = "未関連 %1$d";
 "account.detail.filter.demo" = "体験版 %1$d";
 "account.detail.filter.ignored" = "取り込み対象外 %1$d";
 "account.detail.filter.all" = "すべて %1$d";
-"account.detail.noRecords" = "まだ記録がありません。上の「今すぐ同期」を押してください。";
+"account.detail.noRecords" = "記録なし";
 "account.detail.records" = "プレイ記録";
 "account.detail.recordsHint" = "記録を選択してゲームへの関連付け、統合、または除外を設定できます。";
 "account.detail.search" = "プレイ記録を検索";
 "account.detail.noSearchMatch" = "一致する記録がありません。";
 "account.detail.pruned" = "ライブラリ全体の残留 %1$d 件も整理しました";
 "account.detail.superseded" = "プレイ記録で既にカバーされているトロフィー記録 %1$d 件を整理しました";
-"account.detail.syncSummary" = "新規 %1$d · 更新 %2$d · 自動一致 %3$d · 自動作成 %4$d";
+"account.detail.syncSummary" = "新規 %1$d、更新 %2$d、自動一致 %3$d、自動作成 %4$d";
 "account.detail.artworkRefreshed" = "アートワークを更新：%1$d";
 "account.detail.absent" = "提供元に存在しません";
 "account.detail.ignored" = "取り込み対象外";
@@ -550,7 +550,7 @@
 "account.detail.firstPlayed" = "初回 %1$@";
 "account.detail.lastPlayed" = "最近 %1$@";
 "account.detail.linkedTo" = "「%1$@」に関連付け済み";
-"account.detail.unmatchedHint" = "未関連 · タップして選択";
+"account.detail.unmatchedHint" = "未関連";
 "account.detail.unbind" = "連携を解除";
 "account.detail.unbindTitle" = "連携を解除";
 "account.detail.unbindConfirm" = "端末に保存された認証情報と、このアカウントから同期したすべての記録を削除します。ゲームライブラリの項目は削除されません（提供元の記録がなくなるだけです）。";
@@ -563,7 +563,7 @@
 "account.titleLocale.hint" = "提供元は要求した言語でタイトルとアートワークを返そうとします。「アプリの言語に合わせる」は設定の表示言語に追従します。";
 "account.titleLocale.refresh" = "再同期してタイトルとアートワークを更新";
 "account.titleLocale.fallback" = "サービスが「%1$@」に対応していないため、「%2$@」にフォールバックしました。";
-"account.titleLocale.coverage" = "ソース側の %2$d 件中 %1$d 件のタイトルが %3$@ です。他言語版がないタイトルは原文のまま保持されます（編集画面で補完可能）。";
+"account.titleLocale.coverage" = "%1$d/%2$d 件のタイトルが %3$@";
 "account.titleLocale.followApp" = "アプリの言語に合わせる";
 "account.titleLocale.zhHant" = "繁體中文";
 "account.titleLocale.zhHans" = "简体中文";
@@ -575,7 +575,7 @@
 "account.purge.action" = "取り込んだデータをすべて削除…";
 "account.purge.confirmTitle" = "取り込みデータを削除";
 "account.purge.confirm" = "このアカウントの全同期記録と、未編集の自動作成項目を削除します。クリア記録・レビュー・所持品があるゲームは保持されます。";
-"account.purge.done" = "記録を %1$d 件削除 · 取り込み項目を %2$d 件削除 · 自分のデータがある項目 %3$d 件は保持しました。";
+"account.purge.done" = "記録 %1$d 件と取り込み項目 %2$d 件を削除、個人データのある %3$d 件は保持しました。";
 "account.syncBusy" = "同期処理中です。完了までお待ちください。";
 
 /* ---- 記録の関連付け ---- */
@@ -589,7 +589,7 @@
 "account.link.skipReason" = "スキップ理由";
 "account.link.current" = "現在の関連付け";
 "account.link.unbind" = "関連付けを解除";
-"account.link.unbindHint" = "現在の関連付けのみを解除します。次回の同期で再び一致した場合は自動で再連携されます。";
+"account.link.unbindHint" = "今後の同期で再一致すると自動で再連携されます。";
 "account.link.merge" = "別のゲームと統合…";
 "account.link.suggestions" = "候補";
 "account.link.suggestionsHint" = "タイトル名の一致に基づく候補一覧です。";
@@ -599,8 +599,8 @@
 "account.link.autoImport" = "自動での取り込み";
 "account.link.ignore" = "この記録を取り込まない";
 "account.link.unignore" = "この記録を取り込む";
-"account.link.ignoreHint" = "今後の同期でこの記録をスキップし、自動作成を行いません。すでに関連付けられたゲームには影響しません。";
-"account.link.ruleSkippedHint" = "この記録はルールにより除外されています（理由は上記）。既存のゲームに関連付けるとライブラリに復帰します。";
+"account.link.ignoreHint" = "今後の同期でこの記録をスキップします。";
+"account.link.ruleSkippedHint" = "ルールによりスキップ済み。既存のゲームに関連付けると追加されます。";
 
 /* ---- 統合 ---- */
 
@@ -648,7 +648,7 @@
 "stats.completionRateFmt" = "クリア率 %.0f%%";
 "stats.scoredCountFmt" = "%d 件評価済み";
 "stats.backlogAndPlaying" = "予定・プレイ中";
-"stats.backlogPlayingFmt" = "%1$d 予定 · %2$d プレイ中";
+"stats.backlogPlayingFmt" = "%1$d 予定 / %2$d プレイ中";
 "stats.playtimeTiers" = "プレイ時間分布";
 "stats.tierMicro" = "< 10h ショート";
 "stats.tierStandard" = "10-30h 標準";
@@ -672,7 +672,7 @@
 
 /* シェア強化（ティア1〜3）：統計サマリーカード / カバー採色テーマ / 透かし / 9枚分割 / 出力言語 / 大容量ガード */
 "share.mode.stats" = "統計サマリー";
-"share.mode.stats.hint" = "ライブラリ全体を1枚のサマリーカードにまとめてシェアします。ゲームの選択は不要です。";
+"share.mode.stats.hint" = "ライブラリ全体の統計サマリー";
 "share.theme.coverTint" = "カバー採色";
 "share.theme.short.cover" = "採色";
 "share.section.watermark" = "透かし表示";
@@ -682,7 +682,7 @@
 "share.watermark.hidden" = "表示しない";
 "share.watermark.text" = "ウォーターマーク文字";
 "share.watermark.text.hint" = "空欄の場合は既定（ユーザー名＋ゲーム簿）を使用します。";
-"share.downscaleWarning" = "%d 本選択中：1枚に収めるため自動圧縮され、画質が甘くなることがあります。分割または9枚シェアをご利用ください。";
+"share.downscaleWarning" = "%d 本選択中 — 出力解像度が下がります";
 "share.grid9.action" = "9枚分割画像";
 "share.grid9.save" = "9枚をアルバムに保存";
 "share.grid9.done" = "%d 枚生成しました";
@@ -738,7 +738,7 @@
 "home.page.favorites" = "お気に入り";
 "home.page.stats" = "統計";
 "home.page.holdings" = "コレクション";
-"group.noneAvailable" = "グループがありません。先に作成してください。";
+"group.noneAvailable" = "グループなし";
 "game.noCompletions" = "クリア記録はまだありません。";
 "game.removeAlias" = "別名 %@ を削除";
 "share.rendering" = "プレビューを作成中…";
@@ -749,9 +749,9 @@
 
 "home.carousel" = "カルーセルのページ";
 "group.noGames" = "このグループにはまだゲームがありません。";
-"stats.noPlatforms" = "ゲームにプラットフォームを設定すると分布が表示されます。";
-"stats.noDevelopers" = "ゲームに開発元を設定するとランキングが表示されます。";
-"validation.completedRequirements" = "この状態にはレビューのタイトルと少なくとも一つの評価が必要です。";
+"stats.noPlatforms" = "プラットフォームデータなし";
+"stats.noDevelopers" = "開発元データなし";
+"validation.completedRequirements" = "タイトルと1項目以上の評価が必要です";
 
 "home.shuffle" = "別のゲームを選ぶ";
 

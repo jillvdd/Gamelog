@@ -91,12 +91,18 @@ struct LinkSettingsView: View {
                 if !backupOnly {
                     steamGridDBSection
                     accountsSection
-                    if !liveAccounts.isEmpty { accountsActionsSection }
-                    addAccountSection
                 }
                 backupSection.adaptivePreviewAnchor("backup")
             }
             .formStyle(.grouped)
+            #if DEBUG
+            .modifier(AdaptivePreviewScroll())
+            #endif
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            #if os(iOS)
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            #endif
             .toolbar {
                 if backupOnly {
                     ToolbarItem(placement: .cancellationAction) {
@@ -104,9 +110,6 @@ struct LinkSettingsView: View {
                     }
                 }
             }
-            #if DEBUG
-            .modifier(AdaptivePreviewScroll())
-            #endif
             .navigationDestination(for: UUID.self) { id in
                 // 按 localId 反查而不是把对象本身塞进导航值：解绑会把账号删掉，
                 // 反查让「已经不存在」变成一个可表达的状态，而不是去碰一个已删除的对象。
@@ -169,7 +172,7 @@ struct LinkSettingsView: View {
     // MARK: - 分区
 
     private var steamGridDBSection: some View {
-        Section(L10n.tr("links.steamgriddb", lang: language)) {
+        Section {
             HStack(spacing: 8) {
                 Group {
                     if showKey {
@@ -199,9 +202,10 @@ struct LinkSettingsView: View {
                 keyStatusIcon
                     .frame(width: 20, height: 20)
             }
+        } header: {
+            Text(verbatim: L10n.tr("links.steamgriddb", lang: language))
+        } footer: {
             LText("links.steamGridDBHint")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -222,63 +226,52 @@ struct LinkSettingsView: View {
                     }
                 }
             }
+            WrappingLayout(spacing: 8, lineSpacing: 8) {
+                if !liveAccounts.isEmpty {
+                    Button { syncAll() } label: {
+                        Label(L10n.tr("account.syncAll", lang: language),
+                              systemImage: AccountUI.syncIcon)
+                    }
+                    .appStandardButton()
+                    .disabled(anyAccountSyncing)
+                }
+                Button { showingAdd = true } label: {
+                    Label(L10n.tr("account.add", lang: language), systemImage: "plus")
+                }
+                .appStandardButton()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let banner {
+                Text(verbatim: banner)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         } header: {
             HStack(spacing: 6) {
                 Text(verbatim: L10n.tr("links.accounts", lang: language))
                 TagLabel(text: L10n.tr("account.experimental", lang: language), tint: .orange)
             }
         } footer: {
-            // 两段都是**用户可见的安全声明**，不能因为「列表内联了」就丢掉其一：
-            // experimentalHint 说明接口性质与第三方网关，accountsHint 说明凭证只进本机钥匙串。
-            // 旧版里前者在账号页、后者在设置页那行入口的说明文字上，内联后合并到同一个 footer。
-            VStack(alignment: .leading, spacing: 4) {
-                LText("account.experimentalHint")
-                LText("links.accountsHint")
-            }
-        }
-    }
-
-    private var accountsActionsSection: some View {
-        Section {
-            Button { syncAll() } label: {
-                Label(L10n.tr("account.syncAll", lang: language),
-                      systemImage: AccountUI.syncIcon)
-            }
-            .appStandardButton()
-            .disabled(anyAccountSyncing)
-            if let banner {
-                Text(verbatim: banner)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var addAccountSection: some View {
-        Section {
-            Button { showingAdd = true } label: {
-                Label(L10n.tr("account.add", lang: language), systemImage: "plus")
-            }
-            .appStandardButton()
+            LText("links.accountsHint")
         }
     }
 
     private var backupSection: some View {
         Section(L10n.tr("links.backup", lang: language)) {
             Toggle(L10n.tr("links.autoBackup", lang: language), isOn: $autoBackup)
-            LText("links.autoBackupHint")
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
             backupInfoRow
 
-            Button(L10n.tr("backup.backupNow", lang: language)) { backupNow() }
-                .appStandardButton()
-            Button(L10n.tr("backup.autobackupRestore", lang: language)) { showingAutoRestoreConfirm = true }
-                .appStandardButton()
+            WrappingLayout(spacing: 8, lineSpacing: 8) {
+                Button(L10n.tr("backup.backupNow", lang: language)) { backupNow() }
+                    .appStandardButton()
+                Button(L10n.tr("backup.autobackupRestore", lang: language)) { showingAutoRestoreConfirm = true }
+                    .appStandardButton()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            #if os(macOS)
-            HStack {
+            WrappingLayout(spacing: 8, lineSpacing: 8) {
+                #if os(macOS)
                 Button(L10n.tr("backup.export", lang: language)) { export() }
                     .appStandardButton()
                     .disabled(isExporting)
@@ -295,18 +288,19 @@ struct LinkSettingsView: View {
                         MacSharingAnchor(isPresented: $showingBackupShare) { [url] }
                     }
                 }
+                Button(L10n.tr("backup.import", lang: language)) { showingImportConfirm = true }
+                    .appStandardButton()
+                #else
+                // iOS：导出分享单由 prepareBackupShare 直接以 UIKit 呈现（不走 SwiftUI sheet，
+                // 规避 sheet 首次弹出为空白、需先弹其他窗「预热」的问题）。
+                Button(L10n.tr("backup.export", lang: language)) { prepareBackupShare() }
+                    .appStandardButton()
+                    .disabled(isExporting)
+                Button(L10n.tr("backup.import", lang: language)) { importBackup() }
+                    .appStandardButton()
+                #endif
             }
-            Button(L10n.tr("backup.import", lang: language)) { showingImportConfirm = true }
-                .appStandardButton()
-            #else
-            // iOS：导出分享单由 prepareBackupShare 直接以 UIKit 呈现（不走 SwiftUI sheet，
-            // 规避 sheet 首次弹出为空白、需先弹其他窗「预热」的问题）。
-            Button(L10n.tr("backup.export", lang: language)) { prepareBackupShare() }
-                .appStandardButton()
-                .disabled(isExporting)
-            Button(L10n.tr("backup.import", lang: language)) { importBackup() }
-                .appStandardButton()
-            #endif
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let statusMessage {
                 Text(verbatim: statusMessage)
                     .font(.callout)

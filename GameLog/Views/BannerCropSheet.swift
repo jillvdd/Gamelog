@@ -79,12 +79,6 @@ struct BannerCropSheet: View {
                 Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Text(verbatim: L10n.tr("crop.titleBannerHint", lang: language))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer()
                 Button(L10n.tr("common.save", lang: language)) { confirm(canvasWidth: canvasWidth) }
                     .keyboardShortcut(.defaultAction)
             }

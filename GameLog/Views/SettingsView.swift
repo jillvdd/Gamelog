@@ -105,39 +105,52 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
             }
 
-            Section(language == "zh-Hans" ? "收藏货币" : language == "ja" ? "コレクションの通貨" : "Collection currency") {
+            Section {
                 Picker(language == "zh-Hans" ? "货币" : language == "ja" ? "通貨" : "Currency", selection: $currencyRaw) {
                     ForEach(CollectorCurrency.allCases) { currency in
                         Text(verbatim: currency.rawValue).tag(currency.rawValue)
                     }
                 }
-                Text(language == "zh-Hans" ? "金额按所选货币分别保存，不进行汇率换算。" : language == "ja" ? "金額は通貨ごとに保存され、換算されません。" : "Amounts are stored separately for each currency; no conversion is performed.")
-                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text(verbatim: language == "zh-Hans" ? "收藏货币" : language == "ja" ? "コレクションの通貨" : "Collection currency")
+            } footer: {
+                Text(verbatim: language == "zh-Hans" ? "按币种分别保存，不换算。" : language == "ja" ? "通貨ごとに保存され、換算されません。" : "Stored per currency; no conversion.")
             }
 
             Section(language == "zh-Hans" ? "个人资料" : language == "ja" ? "プロフィール" : "Profile") {
                 personalizationField("settings.username", text: usernameBinding)
 
+                #if os(macOS)
                 LabeledContent(L10n.tr("settings.avatar", lang: language)) {
                     SettingsImageActions {
                         avatarPreview
                     } actions: {
-                        #if os(macOS)
                         Button(L10n.tr("settings.chooseImage", lang: language)) { pickImage(for: .avatar) }
                             .appStandardButton()
                         Button(L10n.tr("image.photoLibrary", lang: language)) { showingAvatarLibrary = true }
                             .appStandardButton()
-                        #else
-                        Button(L10n.tr("settings.chooseImage", lang: language)) { showingAvatarPicker = true }
-                            .appStandardButton()
-                        #endif
                         Button(L10n.tr("settings.removeAvatar", lang: language)) { do { try UserCustomization.removeAvatar() } catch { AppErrors.shared.report(error) } }
                             .appStandardButton()
                             .disabled(avatarFile.isEmpty)
                     }
                 }
+                #else
+                VStack(alignment: .leading, spacing: 8) {
+                    LText("settings.avatar")
+                    SettingsImageActions {
+                        avatarPreview
+                    } actions: {
+                        Button(L10n.tr("settings.chooseImage", lang: language)) { showingAvatarPicker = true }
+                            .appStandardButton()
+                        Button(L10n.tr("settings.removeAvatar", lang: language)) { do { try UserCustomization.removeAvatar() } catch { AppErrors.shared.report(error) } }
+                            .appStandardButton()
+                            .disabled(avatarFile.isEmpty)
+                    }
+                }
+                #endif
 
                 #if os(macOS)
                 LabeledContent(L10n.tr("settings.icon", lang: language)) {
@@ -159,19 +172,15 @@ struct SettingsView: View {
                 personalizationField("settings.bannerTitle", text: bannerTitleBinding, placeholder: L10n.tr("app.menu", lang: language))
                 personalizationField("settings.bannerSubtitle", text: bannerSubtitleBinding)
 
+                #if os(macOS)
                 LabeledContent(L10n.tr("settings.bannerBackground", lang: language)) {
-                    SettingsImageActions {
+                    SettingsImageActions(stackedPreview: true) {
                         bannerBackgroundPreview
                     } actions: {
-                        #if os(macOS)
                         Button(L10n.tr("settings.chooseImage", lang: language)) { pickBannerBackground() }
                             .appStandardButton()
                         Button(L10n.tr("image.photoLibrary", lang: language)) { showingBannerLibrary = true }
                             .appStandardButton()
-                        #else
-                        Button(L10n.tr("settings.chooseImage", lang: language)) { showingBannerPicker = true }
-                            .appStandardButton()
-                        #endif
                         Button(L10n.tr("cover.titleHero", lang: language)) { showingBannerSearch = true }
                             .appStandardButton()
                             .help(L10n.tr("cover.titleHero", lang: language))
@@ -180,17 +189,35 @@ struct SettingsView: View {
                             .disabled(bannerBackgroundFile.isEmpty)
                     }
                 }
-                LText("settings.bannerHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                #else
+                VStack(alignment: .leading, spacing: 8) {
+                    LText("settings.bannerBackground")
+                    SettingsImageActions {
+                        bannerBackgroundPreview
+                    } actions: {
+                        Button(L10n.tr("settings.chooseImage", lang: language)) { showingBannerPicker = true }
+                            .appStandardButton()
+                        Button(L10n.tr("cover.titleHero", lang: language)) { showingBannerSearch = true }
+                            .appStandardButton()
+                            .help(L10n.tr("cover.titleHero", lang: language))
+                        Button(L10n.tr("settings.removeBanner", lang: language)) { do { try UserCustomization.removeBannerBackground() } catch { AppErrors.shared.report(error) } }
+                            .appStandardButton()
+                            .disabled(bannerBackgroundFile.isEmpty)
+                    }
+                }
+                #endif
 
             }
 
             Section(language == "zh-Hans" ? "外观与浏览" : language == "ja" ? "外観とブラウズ" : "Appearance & browsing") {
-                Toggle(L10n.tr("settings.autoMatchCover", lang: language), isOn: $autoMatchCover)
-                LText("settings.autoMatchCoverHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle(isOn: $autoMatchCover) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        LText("settings.autoMatchCover")
+                        LText("settings.autoMatchCoverHint")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 // 随机游戏底图偏好（轮播第 2 页）：默认横图优先；可选仅背景图/仅横向封面
                 // （mac 横向封面全幅打底上下裁切影响观感，用户拍板给选择权 2026-09-05）。
@@ -214,50 +241,58 @@ struct SettingsView: View {
 
                 #if os(macOS)
                 Toggle(L10n.tr("settings.hideToolbarGlass", lang: language), isOn: $hideToolbarGlass)
-                LText("settings.hideToolbarGlassHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 #endif
 
-                Toggle(L10n.tr("settings.collectorMode", lang: language), isOn: $collectorMode)
-                LText("settings.collectorModeHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle(isOn: $collectorMode) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        LText("settings.collectorMode")
+                        LText("settings.collectorModeHint")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 if collectorMode {
-                    Toggle(L10n.tr("settings.keepOriginalImages", lang: language), isOn: $keepOriginalImages)
-                    LText("settings.keepOriginalImagesHint")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Toggle(isOn: $keepOriginalImages) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            LText("settings.keepOriginalImages")
+                            LText("settings.keepOriginalImagesHint")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
                 Toggle(L10n.tr("settings.platformIcons", lang: language), isOn: $showPlatformIcons)
-                LText("settings.platformIconsHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 // 网格极简模式（全平台；默认关）：网格卡仅封面 + 右上角胶囊 + 爱心角标。
-                Toggle(L10n.tr("settings.minimalGrid", lang: language), isOn: $minimalGrid)
-                LText("settings.minimalGridHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle(isOn: $minimalGrid) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        LText("settings.minimalGrid")
+                        LText("settings.minimalGridHint")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Section(L10n.tr("settings.storage", lang: language)) {
-                Button(L10n.tr("settings.dataBackups", lang: language)) { showingBackups = true }
-                    .appStandardButton()
                 Text(verbatim: L10n.tr("settings.cacheSize", [ByteFormat.fileSize(cacheSizeBytes)], lang: language))
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button(L10n.tr("settings.cacheClear", lang: language)) { showingCacheConfirm = true }
-                    .appStandardButton()
+                WrappingLayout(spacing: 8, lineSpacing: 8) {
+                    Button(L10n.tr("settings.dataBackups", lang: language)) { showingBackups = true }
+                        .appStandardButton()
+                    Button(L10n.tr("settings.cacheClear", lang: language)) { showingCacheConfirm = true }
+                        .appStandardButton()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let cacheMessage {
                     Text(verbatim: cacheMessage)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
-
             .adaptivePreviewAnchor("storage")
 
             #if !os(macOS)
@@ -275,6 +310,11 @@ struct SettingsView: View {
         .formStyle(.grouped)
         #if DEBUG
         .modifier(AdaptivePreviewScroll())
+        #endif
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
+        #if os(iOS)
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         #endif
         .onAppear {
             CollectorCurrency.initialize(language: languageCode)
@@ -475,27 +515,34 @@ private struct CropSession: Identifiable {
 
 /// Keep image actions readable when a narrow screen or longer translation cannot fit one row.
 private struct SettingsImageActions<Preview: View, Actions: View>: View {
+    var stackedPreview = false
     @ViewBuilder var preview: () -> Preview
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
         #if os(macOS)
-        // Measure each action at its readable width and wrap the row instead of
-        // allowing native button labels to truncate in longer translations.
-        WrappingLayout(spacing: 8, lineSpacing: 10) {
-            preview()
-            actions()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        #else
-        ViewThatFits(in: .horizontal) {
-            HStack {
+        if stackedPreview {
+            VStack(alignment: .leading, spacing: 8) {
                 preview()
-                actions().fixedSize()
+                WrappingLayout(spacing: 8, lineSpacing: 8) {
+                    actions()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 10) {
+        } else {
+            HStack(alignment: .center, spacing: 10) {
                 preview()
-                VStack(alignment: .leading, spacing: 10) { actions() }
+                WrappingLayout(spacing: 8, lineSpacing: 8) {
+                    actions()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        #else
+        VStack(alignment: .leading, spacing: 8) {
+            preview()
+            WrappingLayout(spacing: 8, lineSpacing: 8) {
+                actions()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

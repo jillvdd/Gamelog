@@ -257,6 +257,7 @@ struct GameEditView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     let game: Game?
 
@@ -356,7 +357,7 @@ struct GameEditView: View {
     var body: some View {
         ScrollViewReader { proxy in
         Form {
-            Section(L10n.tr("game.status", lang: language)) {
+            Section {
                 LabeledContent(L10n.tr("game.status", lang: language)) {
                     Picker("", selection: $status) {
                         ForEach(GameStatus.allCases) { s in
@@ -393,11 +394,6 @@ struct GameEditView: View {
                     .pickerStyle(.menu)
                     #endif
                 }
-                if !status.isCompletedOrLongRunning {
-                    LText("game.statusHint")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Section(L10n.tr("game.name", lang: language)) {
@@ -414,12 +410,6 @@ struct GameEditView: View {
                 LabeledContent(L10n.tr("game.nameJa", lang: language)) {
                     BorderedTextField(text: $nameJa, placeholder: L10n.tr("game.nameJa", lang: language))
                 }
-                // 名称的硬要求只有「至少填一种语言」。同步下来的游戏常常只有中文名或日文名
-                // （英文名那一栏本就该是空的），这句话是给用户看的说明书 —— 否则他会以为自己
-                // 漏填了什么东西。（文案与 `validation.nameRequired` 同一口径。）
-                LText("game.nameHint")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 // 别名
                 VStack(alignment: .leading, spacing: 6) {
@@ -464,10 +454,7 @@ struct GameEditView: View {
                     }
                 }
 
-                Toggle(L10n.tr("game.releaseDate", lang: language), isOn: $hasReleaseDate)
-                if hasReleaseDate {
-                    DateMenuPicker(title: L10n.tr("game.releaseDate", lang: language), selection: $releaseDate)
-                }
+                optionalDateRow(titleKey: "game.releaseDate", isOn: $hasReleaseDate, selection: $releaseDate)
 
                 LabeledContent(L10n.tr("game.developer", lang: language)) {
                     BorderedTextField(text: $developer, placeholder: L10n.tr("game.developer", lang: language))
@@ -523,35 +510,21 @@ struct GameEditView: View {
             }
 
             // 评价
-            Section(L10n.tr("game.reviewTitle", lang: language)) {
-                #if os(macOS)
-                LabeledContent(L10n.tr("game.reviewTitlePlaceholder", lang: language)) {
-                    BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitlePlaceholder", lang: language))
-                }
-                .id("validation.review")
-                #else
-                VStack(alignment: .leading, spacing: 4) {
-                    BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitleShortPlaceholder", lang: language))
-                        .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
-                    Text(verbatim: L10n.tr("game.reviewTitleShareHint", lang: language))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .id("validation.review")
-                #endif
+            Section {
+                BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitleShortPlaceholder", lang: language))
+                    .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
+                    .id("validation.review")
                 BorderedTextEditor(text: $reviewBody, minHeight: 140)
+            } header: {
+                Text(verbatim: L10n.tr("game.reviewTitle", lang: language))
+            } footer: {
                 Text(verbatim: L10n.tr("review.bodyHint", lang: language))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if isCreating && collectorMode {
                 Section {
                     Toggle(L10n.tr("game.createHolding", lang: language), isOn: $createHolding)
                     if createHolding {
-                        Text(verbatim: L10n.tr("game.holdingArchiveHint", lang: language))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                         LabeledContent(L10n.tr("copy.version", lang: language)) {
                             BorderedTextField(text: $holdingVersion, placeholder: L10n.tr("copy.versionPlaceholder", lang: language))
                         }
@@ -597,10 +570,7 @@ struct GameEditView: View {
                                 .frame(maxWidth: .infinity)
                                 #endif
                         }
-                        Toggle(L10n.tr("copy.purchaseDate", lang: language), isOn: $holdingHasDate)
-                        if holdingHasDate {
-                            DateMenuPicker(title: L10n.tr("copy.purchaseDate", lang: language), selection: $holdingDate)
-                        }
+                        optionalDateRow(titleKey: "copy.purchaseDate", isOn: $holdingHasDate, selection: $holdingDate)
                         LabeledContent(L10n.tr("copy.notes", lang: language)) {
                             BorderedTextField(text: $holdingNotes, placeholder: L10n.tr("copy.notesPlaceholder", lang: language))
                         }
@@ -707,6 +677,29 @@ struct GameEditView: View {
         .onAppear(perform: load)
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)
+        }
+    }
+
+    // MARK: - 可选日期行（开关 + 原生紧凑日期选择器，避免重复标签）
+
+    @ViewBuilder
+    private func optionalDateRow(titleKey: String, isOn: Binding<Bool>, selection: Binding<Date>) -> some View {
+        let title = L10n.tr(titleKey, lang: language)
+        if dynamicTypeSize.isAccessibilitySize {
+            Toggle(title, isOn: isOn)
+            if isOn.wrappedValue {
+                DateMenuPicker(title: title, selection: selection, showsLabel: false)
+            }
+        } else {
+            LabeledContent(title) {
+                HStack(spacing: 10) {
+                    if isOn.wrappedValue {
+                        DateMenuPicker(title: title, selection: selection, showsLabel: false)
+                    }
+                    Toggle(title, isOn: isOn)
+                        .labelsHidden()
+                }
+            }
         }
     }
 

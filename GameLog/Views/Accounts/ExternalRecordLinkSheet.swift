@@ -176,20 +176,13 @@ struct ExternalRecordLinkSheet: View {
     @ViewBuilder
     private var suggestionsSection: some View {
         if !suggestions.isEmpty {
-            // 带 footer 的分区只能用 header 闭包写标题：SwiftUI 的 `Section(_ title:, content:, footer:)`
-            // 只接受 LocalizedStringKey，我们的标题是运行时查出来的 String。
-            // 与 SettingsView / GameEditView 里同一种写法。
-            Section {
+            Section(L10n.tr("account.link.suggestions", lang: language)) {
                 ForEach(suggestions) { game in
                     Button { bind(to: game) } label: {
                         GameChoiceRow(game: game)
                     }
                     .buttonStyle(.plain)
                 }
-            } header: {
-                Text(verbatim: L10n.tr("account.link.suggestions", lang: language))
-            } footer: {
-                LText("account.link.suggestionsHint")
             }
         }
     }

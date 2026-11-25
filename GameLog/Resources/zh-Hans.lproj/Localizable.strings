@@ -20,7 +20,7 @@
 "library.viewMode" = "视图";
 "library.addGame" = "新建游戏";
 "library.share" = "分享";
-"library.noGames" = "游戏库为空，添加新游戏开始记录";
+"library.noGames" = "暂无游戏";
 "library.noResult" = "没有匹配的游戏";
 "group.newGroup" = "新建分组";
 "group.name" = "分组名称";
@@ -50,7 +50,7 @@
 "review.edit" = "编辑评价";
 "review.save" = "保存";
 "review.source" = "Markdown 源码";
-"review.bodyHint" = "支持 Markdown 格式（# 标题、**加粗**、*斜体*、- 列表）";
+"review.bodyHint" = "支持 Markdown";
 "review.main" = "正文";
 "review.title" = "大标题";
 "review.subtitle" = "副标题";
@@ -165,20 +165,20 @@
 "settings.removeAvatar" = "移除头像";
 "settings.restoreIcon" = "恢复默认图标";
 "settings.autoMatchCover" = "自动匹配封面";
-"settings.autoMatchCoverHint" = "输入游戏名称后自动从 SteamGridDB 匹配封面与图像素材（需在「关联设置」中配置 API Key）。";
+"settings.autoMatchCoverHint" = "需在「关联设置」配置 SteamGridDB API Key";
 "settings.spotlightBackdrop" = "随机游戏底图";
 "settings.spotlightBackdropAuto" = "自动（横图优先）";
 "settings.spotlightBackdropPadLandscape" = "宽屏随机游戏底图";
 "settings.minimalGrid" = "网格极简模式";
-"settings.minimalGridHint" = "网格视图仅展示封面与角标信息，隐藏标题与日期";
+"settings.minimalGridHint" = "网格中隐藏标题与日期";
 "settings.hideToolbarGlass" = "隐藏上方毛玻璃";
 "settings.hideToolbarGlassHint" = "隐藏顶部工具栏毛玻璃背景（仅支持 macOS 15+）";
 "settings.collectorMode" = "收藏家模式";
-"settings.collectorModeHint" = "在游戏详情页启用「持有」页签，记录实体游戏的版本与收藏照片。";
+"settings.collectorModeHint" = "记录版本、价格与收藏照片";
 "settings.platformIcons" = "平台图标";
 "settings.platformIconsHint" = "在平台选择与分组中显示品牌图标";
 "settings.keepOriginalImages" = "保存原图";
-"settings.keepOriginalImagesHint" = "以原始画质保存收藏照片，不进行压缩（仅对新增照片生效）";
+"settings.keepOriginalImagesHint" = "仅对新增照片生效";
 "detail.details" = "详情";
 "detail.holdings" = "持有";
 "copy.addVersion" = "新增版本";
@@ -445,8 +445,8 @@
 "home.statsTitle" = "库内速览";
 "home.holdingsTitle" = "收藏家速览";
 "home.spotlightNoReview" = "还没有写评价标题";
-"home.favoritesHint" = "暂无最爱游戏：右键或长按游戏卡片加入";
-"home.holdingsHint" = "添加实体收藏后将在此展示统计";
+"home.favoritesHint" = "暂无最爱";
+"home.holdingsHint" = "暂无藏品";
 "settings.bannerTitle" = "主页标题";
 "settings.bannerSubtitle" = "主页副标题";
 "settings.bannerBackground" = "主页背景图";
@@ -458,7 +458,7 @@
 /* ===== 游戏账号（实验性功能） ===== */
 
 "links.accounts" = "游戏账号";
-"links.accountsHint" = "支持同步 Nintendo、PlayStation 及 Xbox（OpenXBL）游玩记录。凭证仅保存在本机钥匙串中，安全不上传。";
+"links.accountsHint" = "依赖非公开或第三方接口，接口变动可能导致同步失效；凭证仅存于本机钥匙串。";
 "account.experimental" = "实验性";
 "account.empty" = "还没有绑定任何账号。";
 "account.experimentalHint" = "实验性功能：依赖非公开或第三方接口，接口变动可能导致同步失效。数据纯本地直连，无自有服务器。";
@@ -466,8 +466,8 @@
 "account.syncAll" = "同步全部";
 "account.syncing" = "正在同步…";
 "account.neverSynced" = "尚未同步";
-"account.lastSyncAt" = "%1$@ · %2$d 条记录";
-"account.syncDone" = "%1$@ 同步完成 · 本轮 %2$d 条";
+"account.lastSyncAt" = "%1$@（%2$d 条记录）";
+"account.syncDone" = "%1$@ 已同步（%2$d 条）";
 "account.syncFailed" = "%1$@ 同步失败";
 "account.syncAllDone" = "%1$d/%2$d 个账号同步成功";
 
@@ -502,25 +502,25 @@
 "account.add.connecting" = "正在验证…";
 "account.add.titleLocaleHint" = "决定抓取的标题与封面用什么语言。绑定之后在账号详情页还能改；改完要重新同步一次才会生效。";
 "account.add.nintendoSignIn" = "打开 Nintendo 登录页";
-"account.add.nintendoSignInHint" = "会打开任天堂自己的登录页面，登录后自动跳回本应用。全程不会要求你把任天堂密码交给本应用。";
+"account.add.nintendoSignInHint" = "跳转任天堂官方登录，本应用不获取密码。";
 "account.add.nintendoPasteLabel" = "手工粘贴兜底";
 "account.add.nintendoPastePlaceholder" = "粘贴登录后跳转到的完整链接";
 "account.add.nintendoPasteConfirm" = "用这段链接完成绑定";
-"account.add.nintendoPasteHint" = "若登录后未自动返回应用，请复制浏览器地址栏的完整链接粘贴至此处。";
+"account.add.nintendoPasteHint" = "未自动返回时，粘贴浏览器地址栏的完整链接。";
 "account.add.npssoPlaceholder" = "64 位字符";
 "account.add.npssoConfirm" = "绑定这个账号";
-"account.add.npssoHint" = "登录 PlayStation 账号后，打开 NPSSO 页面复制 npsso 令牌粘贴至此处。应用不会获取您的密码。";
+"account.add.npssoHint" = "粘贴 64 位 NPSSO 令牌；本应用不获取密码。";
 "account.add.psnSignIn" = "打开 PlayStation 登录页";
 "account.add.psnNpssoPage" = "打开 NPSSO 获取页";
-"account.add.psnBrowserHint" = "请在同一浏览器中依次完成登录与获取 NPSSO，以保持登录状态。";
+"account.add.psnBrowserHint" = "请在同一浏览器中完成两步以保持登录状态。";
 "account.add.xboxDashboard" = "打开 OpenXBL 面板";
 "account.add.xboxBrowserHint" = "在 OpenXBL 控制台创建 Personal API Key 并填入下方。注意：Xbox 数据通过第三方网关（OpenXBL）中转获取。";
 "account.add.xboxKeyHeader" = "OpenXBL API Key";
 "account.add.xboxKeyPlaceholder" = "OpenXBL Personal API Key";
 "account.add.xboxKeyConfirm" = "绑定这个账号";
 "account.add.xboxKeyHint" = "Key 仅保存在本机钥匙串中，不上传、不进备份，可随时在 OpenXBL 吊销。";
-"account.detail.trophyUnavailable" = "本次的奖杯数据没取全（奖杯与 PS3 / PS Vita 游戏来自同一个接口）。游玩记录已正常更新，可以稍后再同步一次。";
-"account.detail.playtimeUnavailable" = "本次的游玩时长没取到（它来自另一个接口）。游玩记录已正常更新，可以稍后再同步一次。";
+"account.detail.trophyUnavailable" = "奖杯数据暂不可用，请稍后重试。";
+"account.detail.playtimeUnavailable" = "游玩时长暂不可用，请稍后重试。";
 
 /* ---- 账号详情 ---- */
 
@@ -530,20 +530,20 @@
 "account.detail.lastSync" = "上次同步";
 "account.detail.sync" = "立即同步";
 "account.detail.relink" = "重新登录";
-"account.detail.relinkHint" = "重新登录会刷新本机保存的凭证，不会动已经同步下来的记录。";
+"account.detail.relinkHint" = "仅刷新本机凭证，不影响已同步记录。";
 "account.detail.filter" = "筛选";
 "account.detail.filter.unmatched" = "待关联 %1$d";
 "account.detail.filter.demo" = "Demo %1$d";
 "account.detail.filter.ignored" = "已忽略 %1$d";
 "account.detail.filter.all" = "全部 %1$d";
-"account.detail.noRecords" = "这里还没有记录。先点上面的「立即同步」。";
+"account.detail.noRecords" = "暂无记录";
 "account.detail.records" = "游玩记录";
 "account.detail.recordsHint" = "选择任意记录可关联至游戏、合并条目或设为忽略。";
 "account.detail.search" = "搜索游玩记录";
 "account.detail.noSearchMatch" = "没有匹配的记录。";
 "account.detail.pruned" = "顺带清理全库残留 %1$d 个条目";
 "account.detail.superseded" = "清理已被游玩记录覆盖的奖杯记录 %1$d 条";
-"account.detail.syncSummary" = "新建 %1$d · 刷新 %2$d · 自动匹配 %3$d · 自动建库 %4$d";
+"account.detail.syncSummary" = "新建 %1$d，刷新 %2$d，自动匹配 %3$d，自动建库 %4$d";
 "account.detail.artworkRefreshed" = "封面刷新 %1$d 张";
 "account.detail.absent" = "来源已无此记录";
 "account.detail.ignored" = "已忽略";
@@ -551,7 +551,7 @@
 "account.detail.firstPlayed" = "首次 %1$@";
 "account.detail.lastPlayed" = "最近 %1$@";
 "account.detail.linkedTo" = "已关联到「%1$@」";
-"account.detail.unmatchedHint" = "未关联 · 点一下选择游戏";
+"account.detail.unmatchedHint" = "未关联";
 "account.detail.unbind" = "解除绑定";
 "account.detail.unbindTitle" = "解除绑定";
 "account.detail.unbindConfirm" = "会删除本机保存的凭证，以及该账号同步下来的全部记录。已经绑定到游戏条目的游戏不会删除，只是不再有来源记录。";
@@ -564,7 +564,7 @@
 "account.titleLocale.hint" = "来源平台会尽量按你要求的语言返回标题与封面。「跟随 App 语言」跟着设置里的界面语言走。";
 "account.titleLocale.refresh" = "重新同步并刷新标题与封面";
 "account.titleLocale.fallback" = "服务不支持「%1$@」，已回退至「%2$@」。";
-"account.titleLocale.coverage" = "来源平台中 %2$d 条标题里 %1$d 条是 %3$@。其余无该语言版本的标题保留原文（可在编辑页手动补充）。";
+"account.titleLocale.coverage" = "%1$d/%2$d 条标题为 %3$@";
 "account.titleLocale.followApp" = "跟随 App 语言";
 "account.titleLocale.zhHant" = "繁體中文";
 "account.titleLocale.zhHans" = "简体中文";
@@ -576,7 +576,7 @@
 "account.purge.action" = "清空该账号导入数据…";
 "account.purge.confirmTitle" = "清空导入数据";
 "account.purge.confirm" = "将清空该账号同步的所有游玩记录，并删除未编辑过的自动建库条目。已有通关记录、评价或收藏的游戏将完整保留。";
-"account.purge.done" = "已清空 %1$d 条记录 · 删掉 %2$d 个导入条目 · 保留 %3$d 个含你自己数据的条目。";
+"account.purge.done" = "已清空 %1$d 条记录，删除 %2$d 个导入条目，保留 %3$d 个含个人数据的条目。";
 "account.syncBusy" = "正在同步中，请稍候…";
 
 /* ---- 记录绑定 ---- */
@@ -590,7 +590,7 @@
 "account.link.skipReason" = "跳过原因";
 "account.link.current" = "当前关联";
 "account.link.unbind" = "解除关联";
-"account.link.unbindHint" = "解除后仅移除当前关联；若后续同步中重新匹配，将自动恢复关联。";
+"account.link.unbindHint" = "后续同步若再次匹配，可能自动重新关联。";
 "account.link.merge" = "合并到另一个游戏…";
 "account.link.suggestions" = "建议";
 "account.link.suggestionsHint" = "根据游戏标题模糊匹配的候选列表。";
@@ -600,8 +600,8 @@
 "account.link.autoImport" = "自动导入";
 "account.link.ignore" = "忽略此条（不再导入）";
 "account.link.unignore" = "恢复导入此条";
-"account.link.ignoreHint" = "后续同步将跳过此记录，不再自动建库。已关联的游戏条目不受影响。";
-"account.link.ruleSkippedHint" = "此记录由规则跳过（详见上方原因）。将其绑定至已有游戏即可恢复入库。";
+"account.link.ignoreHint" = "后续同步将跳过此记录。";
+"account.link.ruleSkippedHint" = "已按规则跳过，手动关联至已有游戏即可入库。";
 
 /* ---- 合并 ---- */
 
@@ -649,7 +649,7 @@
 "stats.completionRateFmt" = "通关率 %.0f%%";
 "stats.scoredCountFmt" = "%d 款已评分";
 "stats.backlogAndPlaying" = "想玩与在玩";
-"stats.backlogPlayingFmt" = "%1$d 想玩 · %2$d 在玩";
+"stats.backlogPlayingFmt" = "%1$d 想玩 / %2$d 在玩";
 "stats.playtimeTiers" = "时长分布";
 "stats.tierMicro" = "< 10h 短篇";
 "stats.tierStandard" = "10-30h 标准";
@@ -673,7 +673,7 @@
 
 /* 分享升级（梯1~3）：统计摘要卡 / 封面取色主题 / 水印显示 / 九宫格 / 出图语言 / 大图护栏 */
 "share.mode.stats" = "统计摘要";
-"share.mode.stats.hint" = "将把整个库的统计汇总成一张摘要卡分享，无需勾选游戏。";
+"share.mode.stats.hint" = "全库统计汇总";
 "share.theme.coverTint" = "封面取色";
 "share.theme.short.cover" = "取色";
 "share.section.watermark" = "水印显示";
@@ -683,7 +683,7 @@
 "share.watermark.hidden" = "不显示";
 "share.watermark.text" = "水印文字";
 "share.watermark.text.hint" = "留空则使用默认（用户名＋游戏簿）。";
-"share.downscaleWarning" = "已勾选 %d 款，单图将被自动压缩以保证出图，画面可能偏软；可分批或用九宫格。";
+"share.downscaleWarning" = "已选 %d 款，出图分辨率将降低";
 "share.grid9.action" = "九宫格多图";
 "share.grid9.save" = "九宫格存入相册";
 "share.grid9.done" = "已生成 %d 张方图";
@@ -739,7 +739,7 @@
 "home.page.favorites" = "最爱";
 "home.page.stats" = "统计";
 "home.page.holdings" = "收藏";
-"group.noneAvailable" = "暂无分组，请先创建分组。";
+"group.noneAvailable" = "暂无分组";
 "game.noCompletions" = "暂无通关记录。";
 "game.removeAlias" = "移除别名 %@";
 "share.rendering" = "正在生成预览…";
@@ -750,9 +750,9 @@
 
 "home.carousel" = "轮播页面";
 "group.noGames" = "此分组暂无游戏。";
-"stats.noPlatforms" = "为游戏填写平台后可查看分布。";
-"stats.noDevelopers" = "为游戏填写开发商后可查看排名。";
-"validation.completedRequirements" = "此状态需要填写评价标题并至少评一个维度。";
+"stats.noPlatforms" = "暂无平台数据";
+"stats.noDevelopers" = "暂无厂商数据";
+"validation.completedRequirements" = "需填写评价标题与至少一项评分";
 
 "home.shuffle" = "换一款";
 

@@ -2,17 +2,14 @@ import SwiftUI
 import SwiftData
 import Charts
 
-/// 统计页：苹果现代高级感设计语言（Bento 栅格、Fitness 风格指标看板、Swift Charts 时长体量分布、
-/// 状态流转胶囊、攻关深度与跨平台成就、常玩厂商 Top 5、收藏金库与多维动态排行榜）。
+/// 统计页：库概览指标、状态分布、游玩时长分布、通关与成就、平台与厂商分布、收藏总览与排行榜。
 struct StatsView: View {
     @Query private var games: [Game]
     @Environment(\.appLanguageCode) private var language
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .subheadline) private var metricTitleHeight = 36
     @ScaledMetric(relativeTo: .title) private var metricValueSize = 28
-    @ScaledMetric(relativeTo: .subheadline) private var metricMinimumWidth = 100
     @ScaledMetric(relativeTo: .caption) private var playtimeChartHeight = 180
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
@@ -94,10 +91,10 @@ struct StatsView: View {
                                 LText("stats.noData")
                             }
                         } else {
-                            // 1. 核心大盘指标看板（Apple Fitness 风格）
+                            // 1. 核心概览指标
                             heroMetricGrid(width: contentWidth)
 
-                            // 2. 全库六状态流动胶囊
+                            // 2. 全库六状态分布
                             statusFlowPills
 
                             // 3. 游玩体量分布柱状图（Swift Charts）
@@ -147,80 +144,64 @@ struct StatsView: View {
         }
     }
 
-    // MARK: - 1. 一个主指标与自适应辅助指标
+    // MARK: - 1. 核心概览指标
 
     private func heroMetricGrid(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            let rateText = completionRate.map { String(format: L10n.tr("stats.completionRateFmt", lang: language), $0) }
-                ?? String(format: L10n.tr("stats.gamesCountFmt", lang: language), totalGames)
-            appleMetricCard(
+        let columnCount = dynamicTypeSize.isAccessibilitySize ? 1 : (width >= 680 ? 4 : (width >= 300 ? 2 : 1))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: columnCount)
+        let rateText = completionRate.map { String(format: L10n.tr("stats.completionRateFmt", lang: language), $0) }
+            ?? String(format: L10n.tr("stats.gamesCountFmt", lang: language), totalGames)
+        let avgHoursText = avgPlaytime.map { String(format: L10n.tr("stats.avgHoursPerGame", lang: language), $0) }
+        let scoredText = String(format: L10n.tr("stats.scoredCountFmt", lang: language), scoredCount)
+        let bpText = String(format: L10n.tr("stats.backlogPlayingFmt", lang: language), backlogCount, playingCount)
 
+        return LazyVGrid(columns: columns, spacing: 12) {
+            metricCard(
                 title: L10n.tr("stats.clearedCount", lang: language),
-                value: "\(clearedCount)", unit: nil, subtitle: rateText, primary: true
+                value: "\(clearedCount)",
+                unit: nil,
+                subtitle: rateText
             )
-            let count = AdaptiveLayout.supportingMetricColumns(width: width,
-                minimumWidth: metricMinimumWidth, accessibility: dynamicTypeSize.isAccessibilitySize)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14,
-                alignment: .top), count: count), alignment: .leading, spacing: 16) {
-                supportingMetrics
-            }
-            Text(verbatim: language == "zh-Hans" ? "每款游戏优先使用通关记录中填写的时长之和；若其总和不大于零，则使用所有关联账号记录的时长之和。" : language == "ja" ? "ゲームごとにクリア記録の時間の合計を優先し、その合計がゼロ以下の場合は連携アカウント記録の時間を合計します。" : "For each game, the sum of logged completion times is used when positive; otherwise, times from all linked account records are summed.")
-                .font(.caption).foregroundStyle(.secondary)
+
+            metricCard(
+                title: L10n.tr("stats.totalPlaytime", lang: language),
+                value: totalPlaytime > 0 ? String(format: "%.0f", totalPlaytime) : "—",
+                unit: totalPlaytime > 0 ? L10n.tr("stats.hoursShort", lang: language) : nil,
+                subtitle: avgHoursText
+            )
+
+            metricCard(
+                title: L10n.tr("stats.avgScore", lang: language),
+                value: avgScore.map { String(format: "%.1f", $0) } ?? "—",
+                unit: nil,
+                subtitle: scoredText
+            )
+
+            metricCard(
+                title: L10n.tr("stats.backlogAndPlaying", lang: language),
+                value: "\(backlogCount + playingCount)",
+                unit: nil,
+                subtitle: bpText
+            )
         }
     }
 
-    @ViewBuilder
-    private var supportingMetrics: some View {
-        // 累计总时长
-        appleMetricCard(
-
-            title: L10n.tr("stats.totalPlaytime", lang: language),
-            value: totalPlaytime > 0 ? String(format: "%.0f", totalPlaytime) : "—",
-            unit: totalPlaytime > 0 ? L10n.tr("stats.hoursShort", lang: language) : nil,
-            subtitle: nil
-        )
-
-        // 库平均分
-        let scoredText = String(format: L10n.tr("stats.scoredCountFmt", lang: language), scoredCount)
-        appleMetricCard(
-
-            title: L10n.tr("stats.avgScore", lang: language),
-            value: avgScore.map { String(format: "%.1f", $0) } ?? "—",
-            unit: nil,
-            subtitle: scoredText
-        )
-
-        // 想玩与在玩
-        let bpText = String(format: L10n.tr("stats.backlogPlayingFmt", lang: language), backlogCount, playingCount)
-        appleMetricCard(
-
-            title: L10n.tr("stats.backlogAndPlaying", lang: language),
-            value: "\(backlogCount + playingCount)",
-            unit: nil,
-            subtitle: bpText
-        )
-    }
-
-    private func appleMetricCard(
+    private func metricCard(
         title: String,
         value: String,
         unit: String?,
-        subtitle: String? = nil,
-        primary: Bool = false
+        subtitle: String? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 6) {
-                Text(verbatim: title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(minHeight: primary ? nil : metricTitleHeight, alignment: .top)
+            Text(verbatim: title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(verbatim: value)
-                    .font(.system(size: primary ? metricValueSize * 2 : metricValueSize, weight: .bold, design: .rounded))
+                    .font(.system(size: metricValueSize, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                 if let unit {
@@ -235,38 +216,40 @@ struct StatsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-            } else {
-                Spacer(minLength: 0)
-                    .frame(height: 14)
             }
         }
-        .padding(.bottom, primary ? 12 : 0)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .appCardSurface()
+        .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
     }
 
-    // MARK: - 2. 全库状态胶囊行
+    // MARK: - 2. 全库状态分布
+
+    private static let statusDisplayOrder: [GameStatus] = [
+        .completed, .playing, .backlog, .longRunning, .paused, .dropped
+    ]
 
     private var statusFlowPills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(GameStatus.allCases.filter { $0 != .unclassified }) { status in
-                    let count = liveGames.filter { $0.statusValue == status }.count
-                    HStack(spacing: 5) {
-                        Text(verbatim: L10n.tr(status.labelKey, lang: language))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Text(verbatim: "\(count)")
-                            .font(.caption.bold().monospacedDigit())
-                            .foregroundStyle(count > 0 && status.isCompletedOrLongRunning ? BrandPalette.accent : (count == 0 ? Color.secondary : Color.primary))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule().fill(Color.semantic(.quaternarySystemFill))
-                    )
+        WrappingLayout(spacing: 8, lineSpacing: 8) {
+            ForEach(Self.statusDisplayOrder) { status in
+                let count = liveGames.filter { $0.statusValue == status }.count
+                HStack(spacing: 5) {
+                    Text(verbatim: L10n.tr(status.labelKey, lang: language))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(verbatim: "\(count)")
+                        .font(.caption.bold().monospacedDigit())
+                        .foregroundStyle(count > 0 && status.isCompletedOrLongRunning ? BrandPalette.accent : (count == 0 ? Color.secondary : Color.primary))
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule().fill(Color.semantic(.quaternarySystemFill))
+                )
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 3. 游玩体量分布图（Swift Charts）
@@ -285,13 +268,7 @@ struct StatsView: View {
                     y: .value("Count", bucket.count)
                 )
                 .cornerRadius(5)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [BrandPalette.accent, BrandPalette.accent.opacity(0.60)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+                .foregroundStyle(BrandPalette.accent)
                 .annotation(position: .top, alignment: .center) {
                     if bucket.count > 0 {
                         Text(verbatim: "\(bucket.count)")
@@ -321,7 +298,9 @@ struct StatsView: View {
                 }
             }
             .frame(height: playtimeChartHeight)
-            .padding(8)
+            .padding(14)
+            .appCardSurface()
+            .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
         }
     }
 
@@ -333,30 +312,27 @@ struct StatsView: View {
                 .font(.title3.bold())
 
             VStack(alignment: .leading, spacing: 14) {
-                // 通关程度胶囊条
+                // 通关程度分布
                 if !degreeDistribution.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(degreeDistribution.prefix(6), id: \.degree) { item in
-                                    HStack(spacing: 6) {
-                                        Text(verbatim: Presets.display(item.degree, category: .degree, language: language))
-                                            .font(.callout)
-                                            .foregroundStyle(.primary)
-                                        Text(verbatim: "\(item.count)")
-                                            .font(.callout.bold().monospacedDigit())
-                                            .foregroundStyle(BrandPalette.accent)
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(Color.semantic(.quaternarySystemFill))
-                                    )
-                                }
+                    WrappingLayout(spacing: 8, lineSpacing: 8) {
+                        ForEach(degreeDistribution.prefix(6), id: \.degree) { item in
+                            HStack(spacing: 6) {
+                                Text(verbatim: Presets.display(item.degree, category: .degree, language: language))
+                                    .font(.callout)
+                                    .foregroundStyle(.primary)
+                                Text(verbatim: "\(item.count)")
+                                    .font(.callout.bold().monospacedDigit())
+                                    .foregroundStyle(BrandPalette.accent)
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.semantic(.quaternarySystemFill))
+                            )
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 // 跨平台成就聚合行
@@ -447,8 +423,10 @@ struct StatsView: View {
                 LText("stats.noPlatforms")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
                     .appCardSurface()
+                    .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
             } else {
                 let shownPlatforms = showAllPlatforms ? platformCounts : Array(platformCounts.prefix(6))
                 VStack(spacing: 8) {
@@ -499,11 +477,16 @@ struct StatsView: View {
                 LText("stats.noDevelopers")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
                     .appCardSurface()
+                    .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(topDevs.enumerated()), id: \.element.name) { idx, dev in
+                        if idx > 0 {
+                            Divider().padding(.leading, 14)
+                        }
                         HStack(spacing: 10) {
                             Text(verbatim: "\(idx + 1)")
                                 .font(.caption.monospacedDigit())
@@ -519,21 +502,13 @@ struct StatsView: View {
                                 .foregroundStyle(.secondary)
 
                             if let avg = dev.avgScore {
-                                HStack(spacing: 2) {
-                                    Image(systemName: "star.fill")
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(BrandPalette.accent)
-                                    Text(verbatim: String(format: "%.1f", avg))
-                                        .font(.caption.bold().monospacedDigit())
-                                }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(BrandPalette.accent.opacity(0.12)))
+                                Text(verbatim: String(format: "%.1f", avg))
+                                    .font(.callout.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
                             }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(idx.isMultiple(of: 2) ? Color.clear : Color.semantic(.quaternarySystemFill))
                     }
                 }
                 .appCardSurface()
@@ -607,7 +582,6 @@ struct StatsView: View {
     @ViewBuilder
     private func collectorTilesGrid(width: CGFloat) -> some View {
         let isWide = width >= 620
-        VStack(alignment: .leading, spacing: 8) {
         if isWide {
             HStack(spacing: 16) {
                 collectorTile(value: "\(totalCopyCount)", label: L10n.tr("copy.overviewEditions", lang: language))
@@ -623,15 +597,12 @@ struct StatsView: View {
                 collectorTile(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
             }
         }
-        Text(verbatim: currency.coverageText(language: language, priced: collectorTotals.pricedCount, estimated: collectorTotals.estimatedCount, total: totalCopyCount))
-            .font(.caption).foregroundStyle(.secondary)
-        }
     }
 
     private func collectorTile(value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: value)
-                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .font(.system(size: 24, weight: .bold))
                 .monospacedDigit()
             Text(verbatim: label)
                 .font(.caption)
@@ -695,11 +666,19 @@ struct StatsView: View {
             Button {
                 showingOverall = true
             } label: {
-                Label(L10n.tr("stats.overallRanking", lang: language), systemImage: "arrow.up.right")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .appCardSurface()
-                    .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
+                HStack {
+                    Text(verbatim: L10n.tr("stats.overallRanking", lang: language))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(14)
+                .appCardSurface()
+                .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }

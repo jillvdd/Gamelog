@@ -85,11 +85,6 @@ struct RankingBoard: View {
     /// 点击游戏名的回调。
     var onSelect: (Game) -> Void = { _ in }
 
-    /// 隔行强调色：偶数行铺在卡片底色上加深一档。
-    private var stripeColor: Color {
-        Color.semantic(.quaternarySystemFill)
-    }
-
     private var shown: [RankingEntry] {
         guard let limit else { return entries }
         return Array(entries.prefix(limit))
@@ -119,10 +114,12 @@ struct RankingBoard: View {
                     .padding(.vertical, 8)
             } else {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Divider().padding(.leading, 14)
+                    }
                     row(rank: rankOffset + index + 1, entry: entry)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(index.isMultiple(of: 2) ? Color.clear : stripeColor)
                 }
             }
         }
@@ -131,35 +128,11 @@ struct RankingBoard: View {
         .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
     }
 
-    @ViewBuilder
     private func rankBadge(rank: Int) -> some View {
-        if rank == 1 {
-            Text(verbatim: "1")
-                .font(.system(size: 11, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.black)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color(red: 1.0, green: 0.8, blue: 0.25)))
-        } else if rank == 2 {
-            Text(verbatim: "2")
-                .font(.system(size: 11, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.black)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color(white: 0.78)))
-        } else if rank == 3 {
-            Text(verbatim: "3")
-                .font(.system(size: 11, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color(red: 0.82, green: 0.52, blue: 0.35)))
-        } else {
-            Text(verbatim: "\(rank)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 20, alignment: .center)
-        }
+        Text(verbatim: "\(rank)")
+            .font(.callout.monospacedDigit().weight(rank <= 3 ? .semibold : .regular))
+            .foregroundStyle(rank <= 3 ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .frame(width: 24, alignment: .trailing)
     }
 
     private func row(rank: Int, entry: RankingEntry) -> some View {
@@ -168,7 +141,6 @@ struct RankingBoard: View {
         } label: {
             HStack(spacing: 10) {
                 rankBadge(rank: rank)
-                    .frame(width: 24, alignment: .center)
 
                 if showCovers {
                     coverThumbnail(for: entry.game)
@@ -219,7 +191,7 @@ struct RankingBoard: View {
         }
         .frame(width: 20, height: 28)
         .clipShape(RoundedRectangle(cornerRadius: 3))
-        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.semantic(.separator).opacity(0.4), lineWidth: 0.5))
     }
 }
 
@@ -331,10 +303,12 @@ struct ValueRankingBoard: View {
                     .padding(.vertical, 8)
             } else {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Divider().padding(.leading, 14)
+                    }
                     row(rank: index + 1, entry: entry)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(index.isMultiple(of: 2) ? Color.clear : Color.semantic(.quaternarySystemFill))
                 }
             }
         }
@@ -346,7 +320,6 @@ struct ValueRankingBoard: View {
     private func row(rank: Int, entry: ValueRankingEntry) -> some View {
         HStack(spacing: 10) {
             rankBadge(rank: rank)
-                .frame(width: 24, alignment: .center)
             if let game = entry.game {
                 Button {
                     onSelect(game)
@@ -371,35 +344,11 @@ struct ValueRankingBoard: View {
         }
     }
 
-    @ViewBuilder
     private func rankBadge(rank: Int) -> some View {
-        if rank == 1 {
-            Text(verbatim: "1")
-                .font(.system(size: 11, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.black)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color(red: 1.0, green: 0.8, blue: 0.25)))
-        } else if rank == 2 {
-            Text(verbatim: "2")
-                .font(.system(size: 11, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.black)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color(white: 0.78)))
-        } else if rank == 3 {
-            Text(verbatim: "3")
-                .font(.system(size: 11, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color(red: 0.82, green: 0.52, blue: 0.35)))
-        } else {
-            Text(verbatim: "\(rank)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 20, alignment: .center)
-        }
+        Text(verbatim: "\(rank)")
+            .font(.callout.monospacedDigit().weight(rank <= 3 ? .semibold : .regular))
+            .foregroundStyle(rank <= 3 ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .frame(width: 24, alignment: .trailing)
     }
 }
 
@@ -531,26 +480,127 @@ struct OverallRankingView: View {
         }
     }
 
-    private var categorySwitcher: some View {
-        VStack(spacing: 10) {
-            SegmentSlider(
-                titles: [L10n.tr("stats.scoreBoards", lang: language),
-                         L10n.tr("stats.rankingsPlaytime", lang: language),
-                         L10n.tr("stats.valueBoards", lang: language)],
-                selection: $category
-            )
-            if category == 0 {
-                SegmentSlider(titles: boardTitles, selection: $selectedBoard)
-            } else if category == 2 {
-                SegmentSlider(titles: valueTitles, selection: $valuePage)
+    private var supportsPlatformFilter: Bool {
+        category != 2 || valuePage == 0
+    }
+
+    @ViewBuilder
+    private var primarySwitcher: some View {
+        let titles = [
+            L10n.tr("stats.scoreBoards", lang: language),
+            L10n.tr("stats.rankingsPlaytime", lang: language),
+            L10n.tr("stats.valueBoards", lang: language)
+        ]
+        if dynamicTypeSize.isAccessibilitySize {
+            SegmentSlider(titles: titles, selection: $category)
+        } else {
+            Picker("", selection: $category) {
+                ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
+                    Text(verbatim: title).tag(idx)
+                }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            #if os(macOS)
+            .frame(maxWidth: 420)
+            #endif
+        }
+    }
+
+    private func subBoardChips(titles: [String], selection: Binding<Int>) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
+                        let isSelected = selection.wrappedValue == idx
+                        Button {
+                            guard selection.wrappedValue != idx else { return }
+                            selection.wrappedValue = idx
+                        } label: {
+                            Text(verbatim: title)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .fixedSize()
+                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule().fill(isSelected ? Color.accentColor.opacity(0.14) : Color.semantic(.quaternarySystemFill))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                        .id(idx)
+                    }
+                }
+            }
+            .onChange(of: selection.wrappedValue) { _, index in
+                withAnimation(SurfaceStyle.segmentSpring) { proxy.scrollTo(index, anchor: .center) }
+            }
+        }
+    }
+
+    private var categorySwitcher: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            #if os(macOS)
+            if category == 1 && !dynamicTypeSize.isAccessibilitySize {
+                HStack(spacing: 12) {
+                    primarySwitcher
+                    Spacer(minLength: 0)
+                    if supportsPlatformFilter {
+                        platformMenu
+                    }
+                }
+            } else {
+                primarySwitcher
+                if category == 0 {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        subBoardChips(titles: boardTitles, selection: $selectedBoard)
+                        if supportsPlatformFilter { platformMenu }
+                    } else {
+                        HStack(spacing: 12) {
+                            subBoardChips(titles: boardTitles, selection: $selectedBoard)
+                            if supportsPlatformFilter { platformMenu }
+                        }
+                    }
+                } else if category == 2 {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        subBoardChips(titles: valueTitles, selection: $valuePage)
+                        if supportsPlatformFilter { platformMenu }
+                    } else {
+                        HStack(spacing: 12) {
+                            subBoardChips(titles: valueTitles, selection: $valuePage)
+                            if supportsPlatformFilter { platformMenu }
+                        }
+                    }
+                } else if supportsPlatformFilter {
+                    platformMenu
+                }
+            }
+            #else
+            primarySwitcher
+            if category == 0 {
+                subBoardChips(titles: boardTitles, selection: $selectedBoard)
+            } else if category == 2 {
+                subBoardChips(titles: valueTitles, selection: $valuePage)
+            }
+            #endif
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             categorySwitcher
-                .padding(16)
+                #if os(macOS)
+                .padding(.horizontal, 28)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+                #else
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+                #endif
+                .frame(maxWidth: 1500, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .onChange(of: selectedBoard) { _, _ in page = 0 }
                 .onChange(of: selectedPlatform) { _, _ in page = 0 }
                 .onChange(of: category) { _, _ in page = 0 }
@@ -566,8 +616,6 @@ struct OverallRankingView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if hideToolbarGlass {
                         HStack(spacing: 8) {
-                            Image(systemName: "trophy.fill")
-                                .foregroundStyle(.yellow)
                             LText("stats.overallRanking")
                                 .font(.title2.bold())
                             let count = category == 2 ? vals.count : boardEntries.count
@@ -614,8 +662,8 @@ struct OverallRankingView: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
 
-            Divider()
-            if category == 0 || category == 1 {
+            if (category == 0 || category == 1) && pageCount > 1 {
+                Divider()
                 HStack(spacing: 20) {
                     Spacer()
                     Button {
@@ -662,11 +710,15 @@ struct OverallRankingView: View {
         .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
             selectedGame = nil
         }
+        #if os(iOS)
         .toolbar {
-            ToolbarItem {
-                platformMenu
+            ToolbarItem(placement: .topBarTrailing) {
+                if supportsPlatformFilter {
+                    platformMenu
+                }
             }
         }
+        #endif
     }
 
     private var platformMenu: some View {
@@ -696,8 +748,27 @@ struct OverallRankingView: View {
                 }
             }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
+            #if os(macOS)
+            HStack(spacing: 6) {
+                if let selectedPlatform {
+                    PlatformIcon(platform: selectedPlatform, size: 14)
+                    Text(verbatim: Presets.display(selectedPlatform, category: .platform, language: language))
+                } else {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.caption)
+                    Text(verbatim: L10n.tr("library.allPlatforms", lang: language))
+                }
+            }
+            .font(.subheadline)
+            #else
+            Image(systemName: selectedPlatform == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                .foregroundStyle(selectedPlatform == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor))
+            #endif
         }
+        #if os(macOS)
+        .menuStyle(.borderedButton)
+        .fixedSize()
+        #endif
         .help(L10n.tr("library.filterPlatform", lang: language))
     }
 }

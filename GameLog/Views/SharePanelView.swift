@@ -1910,7 +1910,7 @@ private struct ShareStyleConfigurator: View {
                 Section(L10n.tr("share.section.group", lang: language)) {
                     ConfigSectionView(label: { Self.groupLabel($0, language: language) }, items: $groupStats)
                 }
-                Section {
+                Section(L10n.tr("share.section.watermark", lang: language)) {
                     TextField(text: $watermarkText, prompt: Text(verbatim: defaultWatermarkText)) {
                         Text(verbatim: L10n.tr("share.watermark.text", lang: language))
                     }
@@ -1924,10 +1924,6 @@ private struct ShareStyleConfigurator: View {
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
-                } header: {
-                    Text(verbatim: L10n.tr("share.section.watermark", lang: language))
-                } footer: {
-                    Text(verbatim: L10n.tr("share.watermark.text.hint", lang: language))
                 }
             }
             .navigationTitle(L10n.tr("share.styleSettings", lang: language))

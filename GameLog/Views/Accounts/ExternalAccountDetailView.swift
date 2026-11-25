@@ -256,20 +256,12 @@ struct ExternalAccountDetailView: View {
             Text(verbatim: L10n.tr("account.titleLocale.fallback",
                                    [requested, account.sourceLocale], lang: language))
         } else if account.lastSyncAt != nil, !mineRecords.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                LText("account.titleLocale.hint")
-                // 「只有一部分拿到中文」是**来源侧的事实**，不是我们的 bug，也不是用户选错了。
-                // 不给数字的话，用户只能对着库里的混合标题自己猜（2026-09-16 的反馈就是这么来的）。
-                // 这个数字**不落库**：直接从记录里的 `titleName` 现算，所以它永远与库一致，
-                // 也不会因为「上次同步时报的那个数」过期而说谎。
-                Text(verbatim: L10n.tr("account.titleLocale.coverage",
-                                       [localizedTitleCount, mineRecords.count,
-                                        account.sourceLocale.isEmpty ? "—" : account.sourceLocale],
-                                       lang: language))
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            LText("account.titleLocale.hint")
+            // 「只有一部分拿到中文」是**来源侧的事实**，不是我们的 bug，也不是用户选错了。
+            // 这个数字**不落库**：直接从记录里的 `titleName` 现算，所以它永远与库一致。
+            Text(verbatim: L10n.tr("account.titleLocale.coverage",
+                                   [localizedTitleCount, mineRecords.count,
+                                    account.sourceLocale.isEmpty ? "—" : account.sourceLocale],
+                                   lang: language))
         }
     }
 
@@ -289,7 +281,7 @@ struct ExternalAccountDetailView: View {
     // MARK: - 记录
 
     private var recordsSection: some View {
-        Section {
+        Section(L10n.tr("account.detail.records", lang: language)) {
             Picker(L10n.tr("account.detail.filter", lang: language), selection: $filter) {
                 LText("account.detail.filter.unmatched", args: [unmatchedRecords.count])
                     .tag(Filter.unmatched)
@@ -333,10 +325,6 @@ struct ExternalAccountDetailView: View {
                     .buttonStyle(.plain)
                 }
             }
-        } header: {
-            Text(verbatim: L10n.tr("account.detail.records", lang: language))
-        } footer: {
-            LText("account.detail.recordsHint")
         }
     }
 
@@ -426,8 +414,6 @@ struct ExternalAccountDetailView: View {
                 .appStandardButton()
                 .disabled(isAccountSyncing)
             }
-        } footer: {
-            LText("account.detail.unbindFooter")
         }
     }
 
