@@ -27,7 +27,10 @@ extension View {
     /// （评分徽章深色玻璃、状态徽章品牌色染色玻璃，白字保持可读与颜色语义）。
     /// 26 以下回退指定填充色胶囊（原材质外观）。
     @ViewBuilder
-    func glassCapsuleBadge(tint: Color?, fallback: Color) -> some View {
+    func glassCapsuleBadge(tint: Color?, fallback: Color, useGlass: Bool = true) -> some View {
+        if !useGlass {
+            background(fallback, in: .capsule)
+        } else {
         #if os(macOS)
         if #available(macOS 26.0, *) {
             if let tint {
@@ -49,6 +52,7 @@ extension View {
             background(fallback, in: .capsule)
         }
         #endif
+        }
     }
 }
 

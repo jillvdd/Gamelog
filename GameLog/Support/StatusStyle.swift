@@ -76,8 +76,9 @@ struct GameBadge: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .glassCapsuleBadge(tint: color.opacity(onPlaceholder ? 0.82 : 0.55),
-                                       fallback: color.opacity(0.88))
+                    .glassCapsuleBadge(tint: color.opacity(0.55),
+                                       fallback: color.opacity(0.88),
+                                       useGlass: !onPlaceholder)
             )
         case .plain:
             return AnyView(
@@ -102,8 +103,9 @@ struct GameBadge: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .glassCapsuleBadge(tint: Color.black.opacity(onPlaceholder ? 0.68 : 0.30),
-                                       fallback: Color.black.opacity(0.72))
+                    .glassCapsuleBadge(tint: Color.black.opacity(0.30),
+                                       fallback: Color.black.opacity(0.72),
+                                       useGlass: !onPlaceholder)
             case .plain:
                 Text(verbatim: Self.formatScore(score))
                     .font(.system(size: 15, weight: .bold))
@@ -128,8 +130,9 @@ struct GameBadge: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .glassCapsuleBadge(tint: status.color.opacity(onPlaceholder ? 0.82 : 0.55),
-                                       fallback: status.color.opacity(0.88))
+                    .glassCapsuleBadge(tint: status.color.opacity(0.55),
+                                       fallback: status.color.opacity(0.88),
+                                       useGlass: !onPlaceholder)
             )
         case .plain:
             return AnyView(
