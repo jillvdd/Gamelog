@@ -257,7 +257,7 @@ struct StatsView: View {
                             .foregroundStyle(.secondary)
                         Text(verbatim: "\(count)")
                             .font(.caption.bold().monospacedDigit())
-                            .foregroundStyle(status.isCompletedOrLongRunning ? BrandPalette.accent : Color.primary)
+                            .foregroundStyle(count > 0 && status.isCompletedOrLongRunning ? BrandPalette.accent : (count == 0 ? Color.secondary : Color.primary))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)

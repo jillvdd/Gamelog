@@ -1496,7 +1496,9 @@ struct GameDetailView: View {
         let records = game.completions.filter(\.isLive)
         let count = records.count
         let latest = records.compactMap(\.date).max()
-        let countText = String(format: L10n.tr("completion.summaryCount", lang: language), count)
+        let countText: String = (language == "en" && count == 1)
+            ? "1 completion record"
+            : String(format: L10n.tr("completion.summaryCount", lang: language), count)
         let dateText = latest.map { " · " + L10n.tr("completion.latest", lang: language) + " " + GameCardView.cardDate($0, language: language) } ?? ""
         return Text(verbatim: countText + dateText)
             .font(.subheadline).foregroundStyle(.secondary)

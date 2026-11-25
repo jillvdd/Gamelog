@@ -87,6 +87,7 @@ struct SettingsView: View {
     var body: some View {
         #if os(macOS)
         settingsForm
+            .navigationTitle(L10n.tr("tab.settings", lang: language))
         #else
         NavigationStack {
             settingsForm

@@ -46,6 +46,8 @@ extension GameStatus {
 struct GameBadge: View {
     let game: Game
     let style: Style
+    /// 无封面占位卡在 macOS/iOS 26 浅色液态玻璃下底色极浅，需要更高不透明度保持文字对比度。
+    var onPlaceholder: Bool = false
 
     enum Style { case glass, plain }
 
@@ -74,7 +76,7 @@ struct GameBadge: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .glassCapsuleBadge(tint: color.opacity(0.55),
+                    .glassCapsuleBadge(tint: color.opacity(onPlaceholder ? 0.82 : 0.55),
                                        fallback: color.opacity(0.88))
             )
         case .plain:
@@ -100,7 +102,7 @@ struct GameBadge: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .glassCapsuleBadge(tint: Color.black.opacity(0.30),
+                    .glassCapsuleBadge(tint: Color.black.opacity(onPlaceholder ? 0.68 : 0.30),
                                        fallback: Color.black.opacity(0.72))
             case .plain:
                 Text(verbatim: Self.formatScore(score))
@@ -126,7 +128,7 @@ struct GameBadge: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .glassCapsuleBadge(tint: status.color.opacity(0.55),
+                    .glassCapsuleBadge(tint: status.color.opacity(onPlaceholder ? 0.82 : 0.55),
                                        fallback: status.color.opacity(0.88))
             )
         case .plain:

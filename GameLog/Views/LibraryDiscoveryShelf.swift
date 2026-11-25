@@ -16,7 +16,7 @@ struct LibraryDiscoveryShelf: View {
                     HStack(spacing: 14) {
                         artwork(game).frame(width: 112)
                             .overlay(alignment: .topTrailing) {
-                                GameBadge(game: game, style: .glass).padding(5)
+                                GameBadge(game: game, style: .glass, onPlaceholder: !hasArtwork(game)).padding(5)
                             }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(verbatim: game.displayName(for: language))
@@ -42,7 +42,7 @@ struct LibraryDiscoveryShelf: View {
                                     VStack(alignment: .leading, spacing: 8) {
                                         artwork(game)
                                             .overlay(alignment: .topTrailing) {
-                                                GameBadge(game: game, style: .glass).padding(8)
+                                                GameBadge(game: game, style: .glass, onPlaceholder: !hasArtwork(game)).padding(8)
                                             }
                                         Text(verbatim: game.displayName(for: language))
                                             .font(.subheadline.weight(.semibold))
@@ -61,6 +61,12 @@ struct LibraryDiscoveryShelf: View {
                 }
             }
         }
+    }
+
+    private func hasArtwork(_ game: Game) -> Bool {
+        landscape
+            ? (game.landscapeImage ?? game.heroImage ?? game.coverImage) != nil
+            : (game.squareImage ?? game.coverImage) != nil
     }
 
     private func artwork(_ game: Game) -> some View {

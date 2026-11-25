@@ -48,11 +48,13 @@ struct DeletedModelPlaceholder: View {
 
 /// 卡片左上角的「我的最爱」爱心角标（网格卡 / iOS 宽卡共用）。
 struct FavoriteHeartBadge: View {
+    var onPlaceholder: Bool = false
+
     var body: some View {
         Image(systemName: "heart.fill")
             .font(.system(size: 12))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+            .foregroundStyle(onPlaceholder ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+            .shadow(color: onPlaceholder ? .clear : .black.opacity(0.45), radius: 2, y: 1)
     }
 }
 
@@ -264,14 +266,15 @@ struct GameCardView: View {
                                game.isFavorite ? L10n.tr("game.favorites", lang: language) : nil]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
             // 极简模式：仅封面 + 右上角胶囊 + 爱心角标（无名称/平台/日期信息行）。
+            let isPlaceholder = preferredArtwork == nil
             ZStack(alignment: .topTrailing) {
                 cover
-                GameBadge(game: game, style: .glass)
+                GameBadge(game: game, style: .glass, onPlaceholder: isPlaceholder)
                     .padding(6)
             }
             .overlay(alignment: .topLeading) {
                 if game.isFavorite {
-                    FavoriteHeartBadge()
+                    FavoriteHeartBadge(onPlaceholder: isPlaceholder)
                         .padding(8)
                 }
             }
@@ -285,15 +288,16 @@ struct GameCardView: View {
 
     /// 完整信息卡（默认）：封面 + 徽章 + 名称/平台 + 日期行。
     private var fullCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let isPlaceholder = preferredArtwork == nil
+        return VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 cover
-                GameBadge(game: game, style: .glass)
+                GameBadge(game: game, style: .glass, onPlaceholder: isPlaceholder)
                     .padding(6)
             }
             .overlay(alignment: .topLeading) {
                 if game.isFavorite {
-                    FavoriteHeartBadge()
+                    FavoriteHeartBadge(onPlaceholder: isPlaceholder)
                         .padding(8)
                 }
             }
@@ -560,7 +564,7 @@ struct GameWideCardView: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if game.isFavorite {
-                        FavoriteHeartBadge()
+                        FavoriteHeartBadge(onPlaceholder: !hasArtwork)
                             .padding(8)
                     }
                 }
@@ -611,7 +615,7 @@ struct GameWideCardView: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if game.isFavorite {
-                        FavoriteHeartBadge()
+                        FavoriteHeartBadge(onPlaceholder: !hasArtwork)
                             .padding(8)
                     }
                 }
@@ -768,9 +772,13 @@ struct GameWideCardView: View {
         }
     }
 
+    private var hasArtwork: Bool {
+        game.squareImage != nil || game.coverImage != nil || game.landscapeImage != nil
+    }
+
     /// 右上角徽章：GameBadge(.glass) 统一入口（规则与样式单一归属 Support/StatusStyle.swift）。
     private var trailingBadge: some View {
-        GameBadge(game: game, style: .glass)
+        GameBadge(game: game, style: .glass, onPlaceholder: !hasArtwork)
     }
 }
 

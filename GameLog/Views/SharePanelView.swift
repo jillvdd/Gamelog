@@ -1149,7 +1149,6 @@ struct SharePanelView: View {
         VStack(spacing: 0) {
             if let image = cachedPreviewImage {
                 Image(appImage: image)
-                Image(appImage: image)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1202,7 +1201,6 @@ struct SharePanelView: View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
             if let image = cachedPreviewImage {
-                Image(uiImage: image)
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
