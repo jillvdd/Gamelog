@@ -25,7 +25,6 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
     /// 整库替换锁定期（根容器经 environment 下传）：true 时只渲染静态占位，
@@ -159,10 +158,15 @@ struct LibraryView: View {
         liveGames.filter(\.isFavorite)
     }
 
+    /// 未启用任何分组/平台/状态/最爱筛选的主库状态。
+    private var isUnfilteredLibrary: Bool {
+        groupFilter == nil && platform == nil && statusFilter == nil && !favoritesOnly
+    }
+
     /// 轮播只出现在「全部游戏」起始页：无分组、无平台、无状态、非最爱虚拟分组。
     private var showsHomeCarousel: Bool {
         !presentsAsSidebar && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && groupFilter == nil && platform == nil && statusFilter == nil && !favoritesOnly
+            && isUnfilteredLibrary
     }
 
     /// 点击轮播内游戏行 → 复用库的推详情路径（macOS path / iOS selectedGame）。
@@ -203,26 +207,6 @@ struct LibraryView: View {
     /// 空库 / 搜索无结果（轮播不显示）与其他筛选态（最爱/状态/平台/分组）仍走系统大标题。
     private var showsInlineHomeTitle: Bool {
         showsHomeCarousel && !liveGames.isEmpty && !visibleGames.isEmpty
-    }
-
-    private let allGamesAnchor = "home-all-games-heading"
-
-    private func libraryJump(using proxy: ScrollViewProxy) -> some View {
-        Button {
-            if reduceMotion {
-                proxy.scrollTo(allGamesAnchor, anchor: .top)
-            } else {
-                withAnimation { proxy.scrollTo(allGamesAnchor, anchor: .top) }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text(verbatim: L10n.tr("library.all", lang: language))
-                Image(systemName: "chevron.down").font(.caption)
-            }
-            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private var continuePlayingShelf: some View {
@@ -918,7 +902,6 @@ struct LibraryView: View {
                 // Only the master list changes identity; the selected detail remains mounted.
                 sidebarLibrary.id(navigationViewport.width)
             } else {
-                ScrollViewReader { proxy in
                 #if os(iOS)
                 switch resultViewMode {
                 // `.squareGrid` 只做在 macOS（`available` 不含它，`resolved` 也拦得住），
@@ -928,9 +911,8 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel { carousel }
                             if showsInlineHomeTitle {
-                                libraryJump(using: proxy)
                                 continuePlayingShelf
-                                allGamesHeading.id(allGamesAnchor)
+                                allGamesHeading
                             }
                             gameGrid(visibleGames)
                         }
@@ -941,9 +923,8 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel { carousel }
                             if showsInlineHomeTitle {
-                                libraryJump(using: proxy)
                                 continuePlayingShelf
-                                allGamesHeading.id(allGamesAnchor)
+                                allGamesHeading
                             }
                             gameWideCards(visibleGames)
                         }
@@ -957,16 +938,12 @@ struct LibraryView: View {
                                 .listRowSeparator(.hidden)
                             // 内联标题与网格/宽卡分支同位（轮播下方、列表上方）。
                             if showsInlineHomeTitle {
-                                libraryJump(using: proxy)
-                                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
-                                    .listRowSeparator(.hidden)
                                 continuePlayingShelf
                                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
                                     .listRowSeparator(.hidden)
                                 allGamesHeading
                                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
                                     .listRowSeparator(.hidden)
-                                    .id(allGamesAnchor)
                             }
                         }
                         ForEach(visibleGames) { game in
@@ -983,8 +960,7 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel {
                                 carousel
-                                libraryJump(using: proxy)
-                                allGamesHeading.id(allGamesAnchor)
+                                allGamesHeading
                             }
                             gameGrid(visibleGames)
                         }
@@ -995,8 +971,7 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel {
                                 carousel
-                                libraryJump(using: proxy)
-                                allGamesHeading.id(allGamesAnchor)
+                                allGamesHeading
                             }
                             gameSquareGrid(visibleGames)
                         }
@@ -1008,8 +983,7 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             if showsHomeCarousel {
                                 carousel
-                                libraryJump(using: proxy)
-                                allGamesHeading.id(allGamesAnchor)
+                                allGamesHeading
                             }
                             gameGrid(visibleGames)
                         }
@@ -1021,13 +995,9 @@ struct LibraryView: View {
                             carousel
                                 .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                                 .listRowSeparator(.hidden)
-                            libraryJump(using: proxy)
-                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
-                                .listRowSeparator(.hidden)
                             allGamesHeading
                                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
                                 .listRowSeparator(.hidden)
-                                .id(allGamesAnchor)
                         }
                         ForEach(visibleGames) { game in
                             gameRow(game)
@@ -1035,7 +1005,6 @@ struct LibraryView: View {
                     }
                 }
                 #endif
-                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1044,8 +1013,14 @@ struct LibraryView: View {
                 HStack {
                     if let filterContents {
                         Menu { filterContents } label: {
-                            Label("\(navigationTitleText) · \(visibleGames.count)", systemImage: "line.3.horizontal.decrease")
-                                .frame(minHeight: 44).contentShape(Rectangle())
+                            HStack(spacing: 6) {
+                                Image(systemName: "line.3.horizontal.decrease")
+                                Text(verbatim: navigationTitleText)
+                                Text(verbatim: "\(visibleGames.count)")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 44).contentShape(Rectangle())
                         }
                     }
                     Spacer()
@@ -1099,7 +1074,7 @@ struct LibraryView: View {
         .navigationTitle(hideToolbarGlass ? "" : navigationTitleText)
         #else
         // Compact home uses the native library title; expanded master columns use inline titles.
-        .navigationTitle(presentsAsSidebar ? "" : (showsInlineHomeTitle
+        .navigationTitle(presentsAsSidebar ? "" : (isUnfilteredLibrary
             ? L10n.tr("library.homeTitle", lang: language) : navigationTitleText))
         .navigationBarTitleDisplayMode(presentsAsSidebar ? .inline : .large)
         #endif

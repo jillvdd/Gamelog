@@ -295,15 +295,11 @@ struct HoldingsView: View {
     /// 顶部总览条：版本数 / 总数量 / 总花费 / 总估值四格。
     private var overviewBar: some View {
         // 四项统计用 spacing 区隔，不画分割条。
-        VStack(alignment: .leading, spacing: 8) {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 220 : 130), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
             overviewCell(value: "\(editionCount)", label: L10n.tr("copy.overviewEditions", lang: language))
             overviewCell(value: "\(totalQuantity)", label: L10n.tr("copy.overviewQuantity", lang: language))
             overviewCell(value: PriceFormat.string(totalSpent, currency: currency) ?? "—", label: L10n.tr("copy.overviewSpent", lang: language))
             overviewCell(value: PriceFormat.string(totalEstimate, currency: currency) ?? "—", label: L10n.tr("copy.overviewEstimate", lang: language))
-        }
-        Text(verbatim: currency.coverageText(language: language, priced: collectorTotals.pricedCount, estimated: collectorTotals.estimatedCount, total: editionCount))
-            .font(.caption).foregroundStyle(.secondary)
         }
         .padding(14)
         .appCardSurface()
@@ -323,7 +319,7 @@ struct HoldingsView: View {
 
     /// 网格视图：首图当主视觉 + 余下 +N 角标。
     private var gridModeContent: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 360), spacing: 16, alignment: .top)], spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 360), spacing: 16, alignment: .top)], spacing: 16) {
             ForEach(sortedCopies) { copy in
                 CopyGridCellView(
                     copy: copy,
@@ -350,7 +346,7 @@ struct HoldingsView: View {
     }
 }
 
-/// 网格单元：首图当主视觉（固定方格，1:1），余下 +N 角标 + 版本名×数量 + 介质/版本区分/品相胶囊 + 价格 + 编辑/加图/删除。
+/// 网格单元：首图当主视觉（固定方格，1:1），平台眉标 + 版本名×数量 + 静谧更多菜单 + 表格式档案规格 + 价格/估值页脚。
 private struct CopyGridCellView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
@@ -361,8 +357,6 @@ private struct CopyGridCellView: View {
     var onEdit: () -> Void = {}
     var onDelete: () -> Void = {}
     var onEnlarge: (Data) -> Void = { _ in }
-    /// 待删除照片的下标（非 nil 时弹确认，防止误触）。
-    @State private var pendingDeleteImage: Int?
     #if !os(macOS)
     @State private var showImageSource = false
     #endif
@@ -371,103 +365,92 @@ private struct CopyGridCellView: View {
 
     private var firstImage: Data? { copy.images.first }
 
+    private var specRows: [CopyArchiveSpecGrid.Row] {
+        var rows: [CopyArchiveSpecGrid.Row] = [
+            .init(label: L10n.tr("copy.media", lang: language), value: L10n.tr(copy.media.labelKey, lang: language)),
+            .init(label: L10n.tr("copy.regional", lang: language), value: L10n.tr(copy.regional.labelKey, lang: language)),
+        ]
+        if copy.hasCondition {
+            rows.append(.init(label: L10n.tr("copy.condition", lang: language), value: L10n.tr(copy.condition.labelKey, lang: language)))
+        }
+        rows.append(.init(label: L10n.tr("copy.acquisition", lang: language), value: L10n.tr(copy.acquisition.labelKey, lang: language)))
+        return rows
+    }
+
+    @ViewBuilder
+    private var cardMenuActions: some View {
+        #if os(macOS)
+        CopyCardMenuActions(
+            language: language,
+            canAddImage: copy.images.count < 6,
+            onEdit: onEdit,
+            onDelete: onDelete,
+            onPhotoLibrary: { showPhotoLibrary = true },
+            onPickFiles: pickImages
+        )
+        #else
+        CopyCardMenuActions(
+            language: language,
+            canAddImage: copy.images.count < 6,
+            onEdit: onEdit,
+            onDelete: onDelete,
+            onAddImage: { showImageSource = true }
+        )
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 首图主视觉（固定 1:1 方格）。
+            // 首图主视觉（固定 1:1 方格）+ 多图计数角标。
             ZStack(alignment: .topTrailing) {
                 thumbnailGrid
-                HStack(spacing: 6) {
-                    if copy.images.count > 1 {
-                        Text(verbatim: "+\(copy.images.count - 1)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(.thinMaterial))
+                if copy.images.count > 1 {
+                    Text(verbatim: "+\(copy.images.count - 1)")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(.thinMaterial))
+                        .padding(8)
+                }
+            }
+
+            // 平台眉标 + 版本名 × 数量 + 更多菜单。
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if !copy.platform.isEmpty {
+                        CopyPlatformEyebrow(platform: copy.platform, language: language)
                     }
-                    Button(action: onDelete) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.red)
-                            .padding(6)
-                            .background(Capsule().fill(.thinMaterial))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: copy.version)
+                            .font(.headline)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: "×\(copy.count)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    #if !os(macOS)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-                    #endif
                 }
-                .padding(8)
+                Spacer(minLength: 4)
+                CopyCardOverflowMenu(language: language) { cardMenuActions }
             }
 
-            // 版本名 × 数量。
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: copy.version)
-                    .font(.headline)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: "×\(copy.count)")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
+            Divider()
 
-            // 介质 / 版本区分 / 品相 / 来源 横排胶囊。
-            WrappingLayout(spacing: 8) {
-                capsule(L10n.tr(copy.media.labelKey, lang: language))
-                capsule(L10n.tr(copy.regional.labelKey, lang: language))
-                if copy.hasCondition {
-                    capsule(L10n.tr(copy.condition.labelKey, lang: language))
-                }
-                capsule(L10n.tr(copy.acquisition.labelKey, lang: language))
-                if !copy.platform.isEmpty {
-                    platformCapsule(copy.platform, language: language)
-                }
-            }
-            .padding(.leading, -2)
+            CopyArchiveSpecGrid(rows: specRows, valueFont: .caption)
 
-            // 价格。
-            if let price = copy.price(for: currency) {
-                Text(verbatim: PriceFormat.string(price, currency: currency) ?? "")
-                    .font(.system(size: 13, weight: .medium))
-                    .monospacedDigit()
-            }
-
-            HStack(spacing: 8) {
-                Button(L10n.tr("copy.editArchive", lang: language)) { onEdit() }
-                    .font(.system(size: 12))
-                #if os(macOS)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                #else
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                #endif
-                addImageButton
-            }
+            CopyValuationFooter(
+                price: copy.price(for: currency),
+                estValue: copy.estValue(for: currency),
+                currency: currency,
+                language: language,
+                spread: true
+            )
         }
         .padding(12)
         .appCardSurface()
         .overlay(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius).stroke(Color.semantic(.separator)))
-        .platformConfirmDialog(
-            L10n.tr("common.confirmDelete", lang: language),
-            isPresented: Binding(
-                get: { pendingDeleteImage != nil },
-                set: { if !$0 { pendingDeleteImage = nil } }
-            ),
-            message: L10n.tr("copy.deleteImageConfirm", lang: language),
-            cancelTitle: L10n.tr("common.cancel", lang: language),
-            actions: [
-                ConfirmAction(
-                    title: L10n.tr("common.delete", lang: language),
-                    isDestructive: true
-                ) {
-                    if let index = pendingDeleteImage { removeImage(at: index) }
-                    pendingDeleteImage = nil
-                }
-            ]
-        )
+        .contextMenu { cardMenuActions }
         #if !os(macOS)
         .imageSourcePicker(
             isPresented: $showImageSource,
@@ -510,49 +493,9 @@ private struct CopyGridCellView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    @ViewBuilder
-    private var addImageButton: some View {
-        #if os(macOS)
-        // 加图来源二选一菜单：照片图库 / 文件（与 iOS 底部菜单同思路，macOS 用下拉 Menu 呈现）。
-        // menuStyle(.button) 呈现为原 bordered 小按钮观感（Menu 不吃 .buttonStyle，此前漏挂会退回裸文字）。
-        Menu {
-            Button(L10n.tr("image.photoLibrary", lang: language)) { showPhotoLibrary = true }
-            Button(L10n.tr("image.fromFiles", lang: language)) { pickImages() }
-        } label: {
-            Label(L10n.tr("copy.addImage", lang: language), systemImage: "plus")
-                .font(.system(size: 12))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.bordered)
-        .menuIndicator(.hidden)
-        .controlSize(.small)
-        .disabled(copy.images.count >= 6)
-        #else
-        Button { showImageSource = true } label: {
-            Label(L10n.tr("copy.addImage", lang: language), systemImage: "plus")
-                .font(.system(size: 12))
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .disabled(copy.images.count >= 6)
-        #endif
-    }
-
     private func pickImages() {
         guard copy.isLive else { return }
         ImageImport.importCollectionPhotos(into: copy, keepOriginal: keepOriginal, context: context)
-    }
-
-    private func removeImage(at index: Int) {
-        Persistence.perform {
-            guard copy.isLive, index < copy.images.count else { return }
-            var images = copy.images
-            images.remove(at: index)
-            copy.images = images
-            ImageDecodeCache.bump()
-            guard Persistence.commit(context) else { return }
-
-        }
     }
 
     private func processImages(_ datas: [Data]) {
@@ -561,7 +504,7 @@ private struct CopyGridCellView: View {
     }
 }
 
-/// 单个版本档案卡片（列表视图）：版本名×数量 + 档案信息区 + 照片网格。
+/// 单个版本档案卡片（列表视图）：平台眉标 + 版本名×数量 + 表格式档案规格 + 价格/估值 + 备注 + 照片网格。
 private struct CopyCardView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
@@ -579,42 +522,73 @@ private struct CopyCardView: View {
     /// macOS 照片图库选择器开关（photoLibraryPicker 在 iOS 为 no-op，状态无害）。
     @State private var showPhotoLibrary = false
 
+    private var specRows: [CopyArchiveSpecGrid.Row] {
+        var rows: [CopyArchiveSpecGrid.Row] = [
+            .init(label: L10n.tr("copy.media", lang: language), value: L10n.tr(copy.media.labelKey, lang: language)),
+            .init(label: L10n.tr("copy.regional", lang: language), value: L10n.tr(copy.regional.labelKey, lang: language)),
+        ]
+        if copy.hasCondition {
+            rows.append(.init(label: L10n.tr("copy.condition", lang: language), value: L10n.tr(copy.condition.labelKey, lang: language)))
+        }
+        rows.append(.init(label: L10n.tr("copy.acquisition", lang: language), value: L10n.tr(copy.acquisition.labelKey, lang: language)))
+        if let date = copy.purchaseDate {
+            rows.append(.init(
+                label: L10n.tr("copy.purchaseDate", lang: language),
+                value: L10n.date(date, date: .abbreviated, time: .omitted, language: language),
+                monospaced: true
+            ))
+        }
+        return rows
+    }
+
+    @ViewBuilder
+    private var cardMenuActions: some View {
+        #if os(macOS)
+        CopyCardMenuActions(
+            language: language,
+            canAddImage: copy.images.count < 6,
+            onEdit: onEdit,
+            onDelete: onDelete,
+            onPhotoLibrary: { showPhotoLibrary = true },
+            onPickFiles: pickImages
+        )
+        #else
+        CopyCardMenuActions(
+            language: language,
+            canAddImage: copy.images.count < 6,
+            onEdit: onEdit,
+            onDelete: onDelete,
+            onAddImage: { showImageSource = true }
+        )
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text(verbatim: copy.version)
-                    .font(.headline)
-                    #if os(macOS)
-                    .lineLimit(1)
-                    #else
-                    .lineLimit(2)
-                    #endif
-                Text(verbatim: "×\(copy.count)")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if !copy.platform.isEmpty {
+                        CopyPlatformEyebrow(platform: copy.platform, language: language)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: copy.version)
+                            .font(.headline)
+                            #if os(macOS)
+                            .lineLimit(1)
+                            #else
+                            .lineLimit(2)
+                            #endif
+                        Text(verbatim: "×\(copy.count)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .buttonStyle(.borderless)
-                #if !os(macOS)
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
-                #endif
-                .help(L10n.tr("common.edit", lang: language))
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                #if !os(macOS)
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
-                #endif
-                .foregroundStyle(.red)
-                .help(L10n.tr("common.delete", lang: language))
+                Spacer(minLength: 4)
+                CopyCardOverflowMenu(language: language) { cardMenuActions }
             }
 
-            // 档案信息区：标签字号刻意大于版本名标题（§29.10）。
+            Divider()
+
             archiveInfoSection
 
             // 照片网格（含删除 / 放大 / 添加）。
@@ -638,6 +612,7 @@ private struct CopyCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .appCardSurface()
         .overlay(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius).stroke(Color.semantic(.separator)))
+        .contextMenu { cardMenuActions }
         .platformConfirmDialog(
             L10n.tr("common.confirmDelete", lang: language),
             isPresented: Binding(
@@ -670,63 +645,28 @@ private struct CopyCardView: View {
         )
     }
 
-    /// 档案信息区：介质 → 版本区分 → 品相（仅实体）→ 来源 → 购买日 + 备注。
-    /// 标签字号 .title3.weight(.semibold)（约 20pt）> 版本名 .headline（约 17pt），弱化标题、突出档案。
+    /// 档案信息区：表格式规格（版本 / 地区 / 状态 / 来源 / 购买日期）+ 价格/估值 + 备注。
     private var archiveInfoSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // 介质 / 版本区分 / 品相 / 来源 横排胶囊（与网格单元格同款）。
-            WrappingLayout(spacing: 8) {
-                capsule(L10n.tr(copy.media.labelKey, lang: language))
-                capsule(L10n.tr(copy.regional.labelKey, lang: language))
-                if copy.hasCondition {
-                    capsule(L10n.tr(copy.condition.labelKey, lang: language))
-                }
-                capsule(L10n.tr(copy.acquisition.labelKey, lang: language))
-                if !copy.platform.isEmpty {
-                    platformCapsule(copy.platform, language: language)
-                }
-            }
-            .padding(.leading, -2)
-            if let date = copy.purchaseDate {
-                archiveRow(label: L10n.tr("copy.purchaseDate", lang: language),
-                            value: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
-            }
-            // 价格 / 估值 横向左右并列（仅当至少一项存在时显示该行）。
-            if copy.price(for: currency) != nil || copy.estValue(for: currency) != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 24) {
-                    if let price = copy.price(for: currency) {
-                        archiveRow(label: L10n.tr("copy.price", lang: language),
-                                    value: PriceFormat.string(price, currency: currency) ?? "")
-                    }
-                    if let est = copy.estValue(for: currency) {
-                        archiveRow(label: L10n.tr("copy.estValue", lang: language),
-                                    value: PriceFormat.string(est, currency: currency) ?? "")
-                    }
-                    Spacer()
-                }
-            }
-            if !copy.notes.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    // 用户自由备注按原样显示；走 LText 会把备注内容当本地化 key 查表，
-                    // 备注恰好命中某个 key（如 common.cancel）时会显示翻译文案而非原文。
-                    Text(verbatim: copy.notes)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
-        }
-    }
+        VStack(alignment: .leading, spacing: 10) {
+            CopyArchiveSpecGrid(rows: specRows, valueFont: .subheadline)
 
-    private func archiveRow(label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(verbatim: label)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 64, alignment: .leading)
-            Text(verbatim: value)
-                .font(.title3.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
+            CopyValuationFooter(
+                price: copy.price(for: currency),
+                estValue: copy.estValue(for: currency),
+                currency: currency,
+                language: language,
+                spread: false
+            )
+
+            if !copy.notes.isEmpty {
+                Divider()
+                // 用户自由备注按原样显示；走 LText 会把备注内容当本地化 key 查表，
+                // 备注恰好命中某个 key（如 common.cancel）时会显示翻译文案而非原文。
+                Text(verbatim: copy.notes)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
         }
     }
 
@@ -1020,7 +960,7 @@ struct CopyEditSheet: View {
                 Section {
                     Toggle(L10n.tr("copy.purchaseDate", lang: language), isOn: $hasPurchaseDate)
                     if hasPurchaseDate {
-                        DateMenuPicker(title: L10n.tr("copy.purchaseDate", lang: language), selection: $purchaseDate)
+                        DateMenuPicker(title: L10n.tr("copy.purchaseDate", lang: language), selection: $purchaseDate, showsLabel: false)
                     }
                     LabeledContent(L10n.tr("copy.notes", lang: language)) {
                         BorderedTextField(text: $notes, placeholder: L10n.tr("copy.notesPlaceholder", lang: language))
@@ -1120,29 +1060,206 @@ struct PhotoPreviewController: UIViewControllerRepresentable {
 }
 #endif
 
-/// 档案属性胶囊（介质 / 版本区分 / 品相 / 来源）：统一横排样式，网格与列表视图共用。
-fileprivate func capsule(_ text: String) -> some View {
-    Text(verbatim: text)
-        .font(.system(size: 12))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
-        .fixedSize()
-        .lineLimit(1)
+/// 静谧平台眉标：平台图标 + 平台名，无胶囊底色、无分隔符。
+private struct CopyPlatformEyebrow: View {
+    let platform: String
+    let language: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            PlatformIcon(platform: platform, size: 12)
+            Text(verbatim: Presets.display(platform, category: .platform, language: language))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
 }
 
-/// 平台胶囊（带平台图标），仅当持有档案填了平台时展示。
-fileprivate func platformCapsule(_ platform: String, language: String) -> some View {
-    HStack(spacing: 4) {
-        PlatformIcon(platform: platform, size: 12)
-        Text(verbatim: Presets.display(platform, category: .platform, language: language))
+/// 藏品规格表：SwiftUI Grid 自动对齐三语键宽；辅助大字号下自动退为纵向堆叠。
+private struct CopyArchiveSpecGrid: View {
+    struct Row {
+        let label: String
+        let value: String
+        var monospaced: Bool = false
     }
-    .font(.system(size: 12))
-    .padding(.horizontal, 12)
-    .padding(.vertical, 5)
-    .background(Capsule().fill(Color.accentColor.opacity(0.12)))
-    .fixedSize()
-    .lineLimit(1)
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let rows: [Row]
+    var valueFont: Font = .caption
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: row.label)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        valueText(row)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 5) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        Text(verbatim: row.label)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .gridColumnAlignment(.leading)
+                        valueText(row)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func valueText(_ row: Row) -> some View {
+        if row.monospaced {
+            Text(verbatim: row.value)
+                .font(valueFont)
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(verbatim: row.value)
+                .font(valueFont)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// 藏品价格/估值页脚：网格卡两端对齐，列表卡靠左紧凑排布；无中点分隔符。
+private struct CopyValuationFooter: View {
+    let price: Double?
+    let estValue: Double?
+    let currency: CollectorCurrency
+    let language: String
+    var spread: Bool = true
+
+    @ViewBuilder
+    var body: some View {
+        let priceText = PriceFormat.string(price, currency: currency)
+        let estText = PriceFormat.string(estValue, currency: currency)
+        if priceText != nil || estText != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                HStack(alignment: .top, spacing: spread ? 12 : 28) {
+                    if let priceText {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: L10n.tr("copy.price", lang: language))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(verbatim: priceText)
+                                .font(.subheadline.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    if spread, priceText != nil, estText != nil {
+                        Spacer(minLength: 8)
+                    }
+                    if let estText {
+                        VStack(alignment: (spread && priceText != nil) ? .trailing : .leading, spacing: 2) {
+                            Text(verbatim: L10n.tr("copy.estValue", lang: language))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(verbatim: estText)
+                                .font(.subheadline.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(priceText != nil ? .secondary : .primary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// 藏品卡片共用操作项（右上角更多菜单与上下文菜单同源）。
+private struct CopyCardMenuActions: View {
+    let language: String
+    let canAddImage: Bool
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+    #if os(macOS)
+    let onPhotoLibrary: () -> Void
+    let onPickFiles: () -> Void
+    #else
+    let onAddImage: () -> Void
+    #endif
+
+    var body: some View {
+        Button {
+            onEdit()
+        } label: {
+            Label(L10n.tr("copy.editArchive", lang: language), systemImage: "pencil")
+        }
+        #if os(macOS)
+        Menu {
+            Button(L10n.tr("image.photoLibrary", lang: language)) { onPhotoLibrary() }
+                .disabled(!canAddImage)
+            Button(L10n.tr("image.fromFiles", lang: language)) { onPickFiles() }
+                .disabled(!canAddImage)
+        } label: {
+            Label(L10n.tr("copy.addImage", lang: language), systemImage: "photo.badge.plus")
+        }
+        .disabled(!canAddImage)
+        #else
+        Button {
+            onAddImage()
+        } label: {
+            Label(L10n.tr("copy.addImage", lang: language), systemImage: "photo.badge.plus")
+        }
+        .disabled(!canAddImage)
+        #endif
+        Divider()
+        Button(role: .destructive) {
+            onDelete()
+        } label: {
+            Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+        }
+    }
+}
+
+/// 卡片右上角静谧更多菜单（取代常驻红垃圾桶与底部蓝按钮条）。
+private struct CopyCardOverflowMenu<Actions: View>: View {
+    let language: String
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        Menu {
+            actions()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.secondary)
+                #if os(macOS)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+                #else
+                .frame(width: 28, height: 24)
+                .contentShape(Rectangle())
+                .padding(6)
+                .contentShape(Rectangle())
+                .padding(-6)
+                #endif
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        #endif
+        .accessibilityLabel(L10n.tr("copy.editArchive", lang: language))
+        .help(L10n.tr("copy.editArchive", lang: language))
+    }
 }
 
 // MARK: - 自写 WrappingLayout（按内容自适应宽度换行，不用 LazyVGrid(.adaptive) 以免截断长标签）

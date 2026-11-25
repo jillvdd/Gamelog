@@ -33,7 +33,6 @@ struct HomeCarousel: View {
     }
 
     @Environment(\.appLanguageCode) private var language
-    @State private var showingCoverage = false
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     @AppStorage(UserCustomization.bannerTitleKey) private var storedBannerTitle = ""
     @AppStorage(UserCustomization.bannerSubtitleKey) private var storedBannerSubtitle = ""
@@ -280,8 +279,6 @@ struct HomeCarousel: View {
                 if let image = avatarImage {
                     Image(appImage: image).resizable().scaledToFill()
                         .frame(width: 64, height: 64).clipShape(Circle())
-                } else {
-                    Image(systemName: "person.crop.circle.fill").font(.largeTitle)
                 }
                 Text(verbatim: bannerTitle).font(.largeTitle.bold())
                 Text(verbatim: bannerSubtitle).font(.body)
@@ -336,7 +333,7 @@ struct HomeCarousel: View {
                     if !game.platformList.isEmpty {
                         Text(verbatim: game.platformList.map {
                             Presets.display($0, category: .platform, language: language)
-                        }.joined(separator: " · ")).font(.body)
+                        }.joined(separator: ", ")).font(.body)
                     }
                     if !game.reviewTitle.isEmpty { Text(verbatim: game.reviewTitle).font(.body) }
                     if let score = game.libraryScore {
@@ -479,7 +476,9 @@ struct HomeCarousel: View {
             }
 
             HStack(spacing: 26 * contentUnit) {
-                bannerAvatar
+                if let image = avatarImage {
+                    bannerAvatar(image)
+                }
                 VStack(alignment: .leading, spacing: 8 * contentUnit) {
                     Text(verbatim: bannerTitle)
                         .font(.system(size: 34 * contentUnit, weight: .bold))
@@ -517,23 +516,15 @@ struct HomeCarousel: View {
         storedBannerSubtitle.isEmpty ? L10n.tr("home.bannerSubtitleDefault", [liveGames.count], lang: language) : storedBannerSubtitle
     }
 
-    /// 大头像：用户头像，未设时同理占位（圆框 + 描边）；随卡片缩放（更大更大气）。
-    private var bannerAvatar: some View {
-        Group {
-            if let image = avatarImage {
-                Image(appImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable()
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-        }
-        .frame(width: 96 * contentUnit, height: 96 * contentUnit)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 3 * contentUnit.rounded(.up)))
-        .shadow(color: .black.opacity(0.35), radius: 10 * contentUnit, y: 4 * contentUnit)
+    /// 大头像：仅在用户设置自定义头像时显示（圆框 + 描边）；随卡片缩放。
+    private func bannerAvatar(_ image: AppImage) -> some View {
+        Image(appImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 96 * contentUnit, height: 96 * contentUnit)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 3 * contentUnit.rounded(.up)))
+            .shadow(color: .black.opacity(0.35), radius: 10 * contentUnit, y: 4 * contentUnit)
     }
 
     // MARK: - ③ 我的最爱
@@ -613,16 +604,12 @@ struct HomeCarousel: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 2 * contentUnit)
-                    if !game.reviewTitle.isEmpty {
-                        HStack(alignment: .firstTextBaseline, spacing: 4 * contentUnit) {
-                            Image(systemName: "text.quote")
-                                .font(.system(size: 12 * contentUnit))
-                                .foregroundStyle(Color.accentColor)
-                            Text(verbatim: game.reviewTitle)
-                                .font(.system(size: 14 * contentUnit))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
+                    let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !review.isEmpty {
+                        Text(verbatim: review)
+                            .font(.system(size: 14 * contentUnit))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                 }
                 Spacer(minLength: 0)
@@ -719,23 +706,14 @@ struct HomeCarousel: View {
                     GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit)
                 }
             }
-            if !onPhoto { Spacer(minLength: 4 * contentUnit) }
-            // 评价标题（与②同款：这张卡的重点展示对象之一）。
-            HStack(alignment: .firstTextBaseline, spacing: 5 * contentUnit) {
-                Image(systemName: "text.quote")
-                    .font(.system(size: 12 * contentUnit))
-                    .foregroundStyle(BrandPalette.accent)
-                if game.reviewTitle.isEmpty {
-                    Text(verbatim: L10n.tr("home.spotlightNoReview", lang: language))
-                        .font(.system(size: 15 * contentUnit))
-                        .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.75)) : AnyShapeStyle(.tertiary))
-                } else {
-                    Text(verbatim: game.reviewTitle)
-                        .font(.system(size: 15 * contentUnit, weight: .medium))
-                        .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.92)) : AnyShapeStyle(.secondary))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
+            let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !review.isEmpty {
+                if !onPhoto { Spacer(minLength: 4 * contentUnit) }
+                Text(verbatim: review)
+                    .font(.system(size: 15 * contentUnit, weight: .medium))
+                    .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.92)) : AnyShapeStyle(.secondary))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
         }
     }
@@ -831,9 +809,9 @@ struct HomeCarousel: View {
                     (value: "\(totals.totalQuantity)",
                      label: L10n.tr("copy.overviewQuantity", lang: language)),
                     (value: PriceFormat.string(totals.totalSpent, currency: currency, includeCode: false) ?? "—",
-                     label: "\(L10n.tr("copy.overviewSpent", lang: language)) · \(currency.rawValue)"),
+                     label: "\(L10n.tr("copy.overviewSpent", lang: language)) (\(currency.rawValue))"),
                     (value: PriceFormat.string(totals.totalEstimate, currency: currency, includeCode: false) ?? "—",
-                     label: "\(L10n.tr("copy.overviewEstimate", lang: language)) · \(currency.rawValue)"),
+                     label: "\(L10n.tr("copy.overviewEstimate", lang: language)) (\(currency.rawValue))"),
                 ], preferGrid: true)
             }
         }
@@ -902,22 +880,13 @@ struct HomeCarousel: View {
                             GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit)
                         }
                     }
-                    // 评价标题（随机游戏的重点展示对象）。
-                    HStack(alignment: .firstTextBaseline, spacing: 5 * contentUnit) {
-                        Image(systemName: "text.quote")
-                            .font(.system(size: 12 * contentUnit))
-                            .foregroundStyle(BrandPalette.accent)
-                        if game.reviewTitle.isEmpty {
-                            Text(verbatim: L10n.tr("home.spotlightNoReview", lang: language))
-                                .font(.system(size: 15 * contentUnit))
-                                .foregroundStyle(.white.opacity(0.75))
-                        } else {
-                            Text(verbatim: game.reviewTitle)
-                                .font(.system(size: 15 * contentUnit, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.92))
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
+                    let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !review.isEmpty {
+                        Text(verbatim: review)
+                            .font(.system(size: 15 * contentUnit, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 .padding(16 * contentUnit)
@@ -932,22 +901,13 @@ struct HomeCarousel: View {
                     if !game.platformList.isEmpty {
                         GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit)
                     }
-                    // 评价标题（随机游戏的重点展示对象）。
-                    HStack(alignment: .firstTextBaseline, spacing: 5 * contentUnit) {
-                        Image(systemName: "text.quote")
-                            .font(.system(size: 12 * contentUnit))
-                            .foregroundStyle(BrandPalette.accent)
-                        if game.reviewTitle.isEmpty {
-                            Text(verbatim: L10n.tr("home.spotlightNoReview", lang: language))
-                                .font(.system(size: 15 * contentUnit))
-                                .foregroundStyle(.white.opacity(0.75))
-                        } else {
-                            Text(verbatim: game.reviewTitle)
-                                .font(.system(size: 15 * contentUnit, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.92))
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
+                    let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !review.isEmpty {
+                        Text(verbatim: review)
+                            .font(.system(size: 15 * contentUnit, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 .padding(18 * contentUnit)
@@ -1058,24 +1018,15 @@ struct HomeCarousel: View {
                         GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit)
                     }
                     #endif
-                    // iPad 放大版式：文字块聚拢垂直居中，不再用 Spacer 顶/底拉伸。
-                    if !boost { Spacer(minLength: 4 * contentUnit) }
-                    // 评价标题（随机游戏的重点展示对象）。
-                    HStack(alignment: .firstTextBaseline, spacing: 5 * contentUnit) {
-                        Image(systemName: "text.quote")
-                            .font(.system(size: 12 * contentUnit * tScale))
-                            .foregroundStyle(BrandPalette.accent)
-                        if game.reviewTitle.isEmpty {
-                            Text(verbatim: L10n.tr("home.spotlightNoReview", lang: language))
-                                .font(.system(size: 15 * contentUnit * tScale))
-                                .foregroundStyle(.tertiary)
-                        } else {
-                            Text(verbatim: game.reviewTitle)
-                                .font(.system(size: 15 * contentUnit * tScale, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
+                    let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !review.isEmpty {
+                        // iPad 放大版式：文字块聚拢垂直居中，不再用 Spacer 顶/底拉伸。
+                        if !boost { Spacer(minLength: 4 * contentUnit) }
+                        Text(verbatim: review)
+                            .font(.system(size: 15 * contentUnit * tScale, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 if !boost { Spacer(minLength: 0) }
@@ -1257,16 +1208,6 @@ struct HomeCarousel: View {
                     .foregroundStyle(Color.accentColor)
                 LText(titleKey)
                     .font(.system(size: 17 * contentUnit, weight: .semibold))
-                if titleKey == "home.holdingsTitle" {
-                    let totals = LibraryStats.collectorTotals(liveGames.flatMap(\.copies), currency: currency)
-                    Button { showingCoverage = true } label: { Image(systemName: "info.circle") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(currency.coverageText(language: language, priced: totals.pricedCount, estimated: totals.estimatedCount, total: totals.editionCount))
-                        .popover(isPresented: $showingCoverage) {
-                            Text(verbatim: currency.coverageText(language: language, priced: totals.pricedCount, estimated: totals.estimatedCount, total: totals.editionCount))
-                                .padding().frame(maxWidth: 320)
-                        }
-                }
             }
             content()
         }
@@ -1349,16 +1290,12 @@ struct HomeCarousel: View {
 
     /// 空态提示（最爱为空 / 持有记录为空）。
     private func emptyHint(_ key: String) -> some View {
-        HStack(spacing: 6 * contentUnit) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 15 * contentUnit))
-                .foregroundStyle(.secondary)
-            LText(key)
-                .font(.system(size: 15 * contentUnit))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .padding(.horizontal, 8 * contentUnit)
+        LText(key)
+            .font(.system(size: 15 * contentUnit))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .padding(.horizontal, 12 * contentUnit)
     }
 
     /// 游戏行列表（卡片剩余高度内滚动；`row` 的第二参 = 行下标，供计算名次）。
@@ -1415,7 +1352,7 @@ struct HomeCarousel: View {
                         Text(verbatim: game.platformList
                             .prefix(2)
                             .map { Presets.display($0, category: .platform, language: language) }
-                            .joined(separator: " · "))
+                            .joined(separator: ", "))
                             .font(.system(size: 11 * contentUnit))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
