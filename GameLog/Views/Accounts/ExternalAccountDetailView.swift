@@ -45,6 +45,9 @@ struct ExternalAccountDetailView: View {
     @State private var recordToLinkID: PersistentIdentifier?
     /// 解绑后本页必须立刻停止访问 `account`（它已经被删掉了）。
     @State private var isUnbinding = false
+    #if os(iOS)
+    @State private var viewportWidth: CGFloat = 0
+    #endif
 
     enum Filter: String, CaseIterable, Identifiable {
         case unmatched
@@ -76,6 +79,14 @@ struct ExternalAccountDetailView: View {
             dangerSection.adaptivePreviewAnchor("account-bottom")
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(viewportWidth - width) > 0.5 {
+                viewportWidth = width
+            }
+        }
+        .contentMargins(.horizontal, wideHorizontalMargin, for: .scrollContent)
+        #endif
         #if DEBUG
         .modifier(AdaptivePreviewScroll())
         .task {
@@ -124,6 +135,13 @@ struct ExternalAccountDetailView: View {
 
     // MARK: - 状态
 
+    #if os(iOS)
+    private var wideHorizontalMargin: CGFloat? {
+        guard viewportWidth > 720 else { return nil }
+        return max(20, (viewportWidth - 680) / 2)
+    }
+    #endif
+
     private var statusSection: some View {
         Section(L10n.tr("account.detail.status", lang: language)) {
             LabeledContent(L10n.tr("account.detail.platform", lang: language)) {
@@ -145,7 +163,9 @@ struct ExternalAccountDetailView: View {
                 Label(L10n.tr("account.detail.sync", lang: language),
                       systemImage: AccountUI.syncIcon)
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
             .disabled(isAccountSyncing)
 
             // 凭证失效/丢失时的唯一正解是重新绑一次 —— 那会刷新 Keychain 里的凭证。
@@ -153,7 +173,9 @@ struct ExternalAccountDetailView: View {
                 Button { showingRelink = true } label: {
                     Label(L10n.tr("account.detail.relink", lang: language), systemImage: "person.badge.key")
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
                 LText("account.detail.relinkHint")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -211,7 +233,9 @@ struct ExternalAccountDetailView: View {
                     Label(L10n.tr("account.titleLocale.refresh", lang: language),
                           systemImage: AccountUI.syncIcon)
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
                 .disabled(isAccountSyncing)
             }
         } header: {
@@ -280,31 +304,67 @@ struct ExternalAccountDetailView: View {
 
     // MARK: - 记录
 
+    private func filterTitle(for item: Filter) -> String {
+        switch item {
+        case .unmatched: L10n.tr("account.detail.filter.unmatched", [unmatchedRecords.count], lang: language)
+        case .demo: L10n.tr("account.detail.filter.demo", [demoRecords.count], lang: language)
+        case .ignored: L10n.tr("account.detail.filter.ignored", [ignoredRecords.count], lang: language)
+        case .all: L10n.tr("account.detail.filter.all", [mineRecords.count], lang: language)
+        }
+    }
+
+    private var recordFilterChips: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Filter.allCases) { item in
+                        let isSelected = filter == item
+                        Button {
+                            guard filter != item else { return }
+                            filter = item
+                        } label: {
+                            Text(verbatim: filterTitle(for: item))
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .monospacedDigit()
+                                .fixedSize()
+                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule().fill(isSelected ? Color.accentColor.opacity(0.14) : Color.semantic(.quaternarySystemFill))
+                                )
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                        .id(item)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .onChange(of: filter) { _, item in
+                withAnimation(SurfaceStyle.segmentSpring) { proxy.scrollTo(item, anchor: .center) }
+            }
+        }
+    }
+
     private var recordsSection: some View {
         Section(L10n.tr("account.detail.records", lang: language)) {
-            Picker(L10n.tr("account.detail.filter", lang: language), selection: $filter) {
-                LText("account.detail.filter.unmatched", args: [unmatchedRecords.count])
-                    .tag(Filter.unmatched)
-                LText("account.detail.filter.demo", args: [demoRecords.count])
-                    .tag(Filter.demo)
-                LText("account.detail.filter.ignored", args: [ignoredRecords.count])
-                    .tag(Filter.ignored)
-                LText("account.detail.filter.all", args: [mineRecords.count])
-                    .tag(Filter.all)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            recordFilterChips
 
             // 搜索框放在分段控件**之下**：先选档再筛词，与用户的动作顺序一致。
             // 显示条件是「这一档有记录」——一条都没有时摆一个注定搜不到东西的框是噪音，
             // 而「搜了但没搜到」是另一回事（见下面的空态），那时这一档仍有记录、框还在。
             if !visibleRecords.isEmpty {
+                #if os(macOS)
                 BorderedTextField(text: $search,
                                   placeholder: L10n.tr("account.detail.search", lang: language))
                     .autocorrectionDisabled()
-                    #if os(iOS)
+                #else
+                TextField(L10n.tr("account.detail.search", lang: language), text: $search)
+                    .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    #endif
+                #endif
             }
 
             if visibleRecords.isEmpty {
@@ -411,7 +471,9 @@ struct ExternalAccountDetailView: View {
                     Label(L10n.tr("account.detail.sync", lang: language),
                           systemImage: AccountUI.syncIcon)
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
                 .disabled(isAccountSyncing)
             }
         }

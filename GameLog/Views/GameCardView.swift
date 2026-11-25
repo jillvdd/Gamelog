@@ -102,6 +102,7 @@ enum CardShape {
 /// 右上角胶囊 + 爱心角标，封面下方信息全部隐藏。
 struct GameCardView: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// 网格极简模式开关（UserCustomization.minimalGridKey，默认关闭）。
     @AppStorage(UserCustomization.minimalGridKey) private var minimalGrid = false
     #if os(macOS)
@@ -195,9 +196,9 @@ struct GameCardView: View {
         let list = game.platformList
         guard !list.isEmpty else { return "" }
         let shown = list.prefix(2).map { Presets.display($0, category: .platform, language: language) }
-            .joined(separator: " · ")
+            .joined(separator: ", ")
         if list.count > 2 {
-            return "\(shown) · +\(list.count - 2)"
+            return "\(shown), +\(list.count - 2)"
         }
         return shown
     }
@@ -327,21 +328,24 @@ struct GameCardView: View {
                     .accessibilityHidden(clearDateText == nil)
             }
             #else
-            // 名字 + 平台图标：一行放得下就并排；放不下（多平台/超宽字标）图标换到名字下方一行，名字不被挤压省略。
+            // 名字 + 平台图标：一行放得下就并排；放不下（多平台/超宽字标/大字号）图标换到名字下方一行，名字不被挤压省略。
             // 图标行与名字中轴对齐（各平台放大系数不同，基线/底对齐会顶部参差）。
+            // 使用语义字号 `.footnote.weight(.semibold)` 随动态字号缩放，确保 AX 下标题始终大于下方 `.caption2` 元数据。
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 4) {
                     Text(verbatim: game.displayName(for: language))
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(2)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     GamePlatformIcons(platforms: game.platformList, maxCount: 3, iconSize: 12)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: game.displayName(for: language))
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(2)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     GamePlatformIcons(platforms: game.platformList, maxCount: 3, iconSize: 12)
                 }
             }
@@ -349,7 +353,7 @@ struct GameCardView: View {
                 Text(verbatim: platformText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
             }
             // 发售日期在上(有才显示),通关日期在下——按时间先后自然排列。
             if showsCardDates, let releaseDateText {
@@ -384,7 +388,7 @@ struct GameRowView: View {
     private var subtitle: String {
         game.platformList
             .map { Presets.display($0, category: .platform, language: language) }
-            .joined(separator: " · ")
+            .joined(separator: ", ")
     }
 
     var body: some View {
@@ -422,7 +426,7 @@ struct GameRowView: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
 
             #if os(iOS)
-            if horizontalSizeClass == .compact {
+            if horizontalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize {
                 compactDetails
             } else {
                 wideDetails
@@ -478,8 +482,14 @@ struct GameRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(verbatim: game.displayName(for: language))
+                        #if os(iOS)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        #else
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(1)
+                        #endif
                     GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13)
                 }
                 if !subtitle.isEmpty {
@@ -511,6 +521,13 @@ struct GameRowView: View {
 /// （发售日期 / 厂商·发行商 / 游戏类型 / 通关日期，裸值带小标题，缺项跳过）贴底。
 struct GameWideCardView: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var compactTitleFontSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .headline) private var expandedTitleFontSize: CGFloat = 18
+    @ScaledMetric(relativeTo: .caption) private var compactMetaFontSize: CGFloat = 12
+    @ScaledMetric(relativeTo: .subheadline) private var expandedMetaFontSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .caption2) private var compactMetaLabelFontSize: CGFloat = 9
+    @ScaledMetric(relativeTo: .caption2) private var expandedMetaLabelFontSize: CGFloat = 10
     let game: Game
     /// Grid content width; the parent explicitly selects one or two columns.
     var viewWidth: CGFloat = 0
@@ -546,6 +563,8 @@ struct GameWideCardView: View {
         // 已销毁模型的守卫 —— 同 `GameCardView.body` 的那段说明，必须在读任何属性之前。
         if !game.isLive {
             DeletedModelPlaceholder(style: .wideCard)
+        } else if dynamicTypeSize.isAccessibilitySize {
+            verticalCard
         } else if horizontalExpandedCard {
             horizontalCard
         } else if expandedLayout {
@@ -555,10 +574,13 @@ struct GameWideCardView: View {
         }
     }
 
-    /// Two-column cards stack artwork over text until each column can fit a horizontal row.
+    /// Two-column cards stack artwork over text until each column can fit a horizontal row;
+    /// accessibility sizes also stack so titles and metadata retain full card width.
     private var verticalCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            imageArea(edge: verticalCoverEdge)
+        let coverW = verticalCoverEdge
+        let coverH = dynamicTypeSize.isAccessibilitySize ? min(coverW, 220) : coverW
+        return VStack(alignment: .leading, spacing: 0) {
+            imageArea(width: coverW, height: coverH)
                 .overlay(alignment: .topTrailing) {
                     trailingBadge.padding(6)
                 }
@@ -573,12 +595,14 @@ struct GameWideCardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: titleText)
                         .font(.system(size: titleFontSize, weight: .semibold))
-                        .lineLimit(2)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                     GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: 15)
                 }
                 Spacer(minLength: 6)
-                metaBlock(twoColumn: true)
+                metaBlock(twoColumn: !dynamicTypeSize.isAccessibilitySize)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -595,20 +619,29 @@ struct GameWideCardView: View {
     /// A square cover exactly matches its measured column; never imposes a minimum overflow.
     private var verticalCoverEdge: CGFloat {
         guard viewWidth > 0 else { return 349 }
-        return AdaptiveLayout.columnWidth(in: viewWidth)
+        return expandedLayout ? AdaptiveLayout.columnWidth(in: viewWidth) : viewWidth
     }
-    private var titleFontSize: CGFloat { horizontalExpandedCard ? 18 : 15 }
-    private var metaFontSize: CGFloat { horizontalExpandedCard ? 14 : 12 }
-    private var metaLabelFontSize: CGFloat { horizontalExpandedCard ? 10 : 9 }
-    private var metaSpacing: CGFloat { horizontalExpandedCard ? 5 : 4 }
+    private var titleFontSize: CGFloat { horizontalExpandedCard ? expandedTitleFontSize : compactTitleFontSize }
+    private var metaFontSize: CGFloat { horizontalExpandedCard ? expandedMetaFontSize : compactMetaFontSize }
+    private var metaLabelFontSize: CGFloat { horizontalExpandedCard ? expandedMetaLabelFontSize : compactMetaLabelFontSize }
+    private var metaSpacing: CGFloat { horizontalExpandedCard ? 4 : 3 }
 
-    /// 横版卡（iPhone 全部 + iPad 横屏）：左方形封面满卡高、右文字列（原版结构）。
+    /// 横版卡（iPhone 全部 + Duo/iPad 宽屏）：左方形封面随卡高自适应填满、右文字列保底 2 行标题不截断。
     private var horizontalCard: some View {
         HStack(alignment: .top, spacing: 0) {
-            // 左列：按独立宽高填满封面区，左缘圆角由整卡 clipShape 裁出；
+            // 左列：占位定宽并随右列自然高度伸展，避免固定高度裁掉标题或底部元数据；
             // 右上角评分/状态胶囊（覆盖在图上，网格卡同款 padding 6）。
-            imageArea(width: coverEdge, height: cardHeight)
-                .frame(width: coverEdge, height: cardHeight)
+            Color.clear
+                .frame(width: coverEdge)
+                .frame(maxHeight: .infinity)
+                .overlay {
+                    GeometryReader { proxy in
+                        imageArea(
+                            width: max(proxy.size.width, coverEdge),
+                            height: max(proxy.size.height, cardMinHeight)
+                        )
+                    }
+                }
                 .clipped()
                 .overlay(alignment: .topTrailing) {
                     trailingBadge.padding(6)
@@ -620,24 +653,26 @@ struct GameWideCardView: View {
                     }
                 }
 
-            // 右列：整块可显示文字区——标题+平台在顶端，元数据面板贴底（中段弹性空隙）。
+            // 右列：整块可显示文字区——标题+平台在顶端（layoutPriority 保证完整 2 行），元数据面板贴底。
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: titleText)
                         .font(.system(size: titleFontSize, weight: .semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                     GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: horizontalExpandedCard ? 15 : 12)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 6)
                 metaBlock()
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
             .background(Color.semantic(.quaternarySystemFill).opacity(0.45))
         }
-        .frame(height: cardHeight)
+        .fixedSize(horizontal: false, vertical: true)
         .background(.regularMaterial, in: Self.cardShape)
         .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
         .clipShape(Self.cardShape)
@@ -646,9 +681,9 @@ struct GameWideCardView: View {
 
     private static let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
     /// Compact rows reserve more width for text; large two-column rows use larger type.
-    private var cardHeight: CGFloat { horizontalExpandedCard ? 260 : 215 }
+    private var cardMinHeight: CGFloat { horizontalExpandedCard ? 260 : 215 }
     private var coverEdge: CGFloat {
-        guard viewWidth > 0 else { return cardHeight }
+        guard viewWidth > 0 else { return cardMinHeight }
         let rowWidth = expandedLayout ? AdaptiveLayout.columnWidth(in: viewWidth) : viewWidth
         return AdaptiveLayout.compactCoverEdge(in: rowWidth)
     }
@@ -712,11 +747,13 @@ struct GameWideCardView: View {
                 .font(.system(size: metaLabelFontSize, weight: .medium))
                 .foregroundStyle(.tertiary)
                 .textCase(.uppercase)
+                .lineLimit(1)
             Text(verbatim: valueText)
                 .font(.system(size: metaFontSize))
                 .foregroundStyle(.secondary)
-                .lineLimit(valueLimit)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : valueLimit)
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -796,15 +833,12 @@ struct NewGroupSheet: View {
     }
 
     var body: some View {
+        #if os(macOS)
         VStack(spacing: 16) {
             LText("group.newGroup")
                 .font(.headline)
             BorderedTextField(text: $name, placeholder: L10n.tr("group.name", lang: language))
-                #if os(macOS)
                 .frame(width: 280)
-                #else
-                .frame(maxWidth: .infinity)
-                #endif
             // 固定高度占位，避免错误出现时窗口跳动
             Text(verbatim: isDuplicate ? L10n.tr("group.nameExists", lang: language) : " ")
                 .font(.caption)
@@ -813,22 +847,49 @@ struct NewGroupSheet: View {
             HStack {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(L10n.tr("common.save", lang: language)) {
-                    Persistence.perform {
-                        guard Persistence.createGroup(trimmed, in: context) else { return }
-                        dismiss()
-
-                    }
-            }
-                .keyboardShortcut(.defaultAction)
-                .disabled(trimmed.isEmpty || isDuplicate)
+                Button(L10n.tr("common.save", lang: language)) { createGroup() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(trimmed.isEmpty || isDuplicate)
             }
         }
         .padding(24)
-        #if os(macOS)
         .frame(width: 360)
         #else
-        .frame(maxWidth: .infinity)
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(L10n.tr("group.name", lang: language), text: $name)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if !trimmed.isEmpty && !isDuplicate { createGroup() }
+                        }
+                } footer: {
+                    if isDuplicate {
+                        Text(verbatim: L10n.tr("group.nameExists", lang: language))
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(L10n.tr("group.newGroup", lang: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.save", lang: language)) { createGroup() }
+                        .fontWeight(.semibold)
+                        .disabled(trimmed.isEmpty || isDuplicate)
+                }
+            }
+        }
         #endif
+    }
+
+    private func createGroup() {
+        Persistence.perform {
+            guard Persistence.createGroup(trimmed, in: context) else { return }
+            dismiss()
+        }
     }
 }

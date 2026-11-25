@@ -118,6 +118,9 @@ struct AddExternalAccountView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(L10n.tr("account.add.title", lang: language))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) {
@@ -145,7 +148,9 @@ struct AddExternalAccountView: View {
             Button { startNintendoLogin() } label: {
                 Label(L10n.tr("account.add.nintendoSignIn", lang: language), systemImage: "safari")
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
         } footer: {
             LText("account.add.nintendoSignInHint")
         }
@@ -163,7 +168,9 @@ struct AddExternalAccountView: View {
                 Label(L10n.tr("account.add.nintendoPasteConfirm", lang: language),
                       systemImage: "checkmark.circle")
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
             .disabled(!canSubmitPastedCallback)
         } header: {
             // 带 footer 的分区只能把标题写在 header 闭包里（`Section(_:content:footer:)` 只吃
@@ -202,7 +209,9 @@ struct AddExternalAccountView: View {
                     Label(L10n.tr("account.add.psnSignIn", lang: language),
                           systemImage: "person.crop.circle.badge.checkmark")
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
             }
             if let npssoURL = PSNAPI.npsscoCookieURL {
                 Button {
@@ -211,7 +220,9 @@ struct AddExternalAccountView: View {
                     Label(L10n.tr("account.add.psnNpssoPage", lang: language),
                           systemImage: "doc.on.clipboard")
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
             }
         } footer: {
             LText("account.add.psnBrowserHint")
@@ -228,7 +239,9 @@ struct AddExternalAccountView: View {
             Button { linkPlayStation() } label: {
                 Label(L10n.tr("account.add.npssoConfirm", lang: language), systemImage: "link")
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
             .disabled(!canSubmitNPSSO)
         } header: {
             Text(verbatim: "NPSSO")
@@ -259,7 +272,9 @@ struct AddExternalAccountView: View {
                     Label(L10n.tr("account.add.xboxDashboard", lang: language),
                           systemImage: "key")
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
             }
         } footer: {
             // 这段脚注是本次里唯一一处**必须**说清第三方中转的地方 ——
@@ -278,7 +293,9 @@ struct AddExternalAccountView: View {
             Button { linkXbox() } label: {
                 Label(L10n.tr("account.add.xboxKeyConfirm", lang: language), systemImage: "link")
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
             .disabled(!canSubmitXboxKey)
         } header: {
             // 走 L10n 而不是 `Text(verbatim:)`：隔壁 PSN 那个 `"NPSSO"` 是纯缩写（哪个语言都一样），

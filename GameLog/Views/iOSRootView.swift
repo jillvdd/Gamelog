@@ -136,6 +136,11 @@ struct iOSLibraryTab: View {
     private var liveGames: [Game] { games.filter(\.isLive) }
     private var liveGroups: [GameGroup] { groups.filter(\.isLive) }
 
+    private var awaitsViewportMeasurement: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
+            && (navigationViewport.width <= 0 || navigationViewport.height <= 0)
+    }
+
     private var usesSplitLibrary: Bool {
         AdaptiveLayout.usesSplitLibrary(
             regularWidth: horizontalSizeClass == .regular,
@@ -167,7 +172,12 @@ struct iOSLibraryTab: View {
     var body: some View {
         let displayedGame = displayedLibraryGame
         Group {
-            if usesSplitLibrary {
+            if awaitsViewportMeasurement {
+                // Regular canvases wait for first measured bounds before choosing
+                // NavigationSplitView vs NavigationStack, preventing cold-launch flicker.
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if usesSplitLibrary {
                 NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
                     LibraryView(groupFilter: groupFilter, platform: platformFilter,
                         statusFilter: statusFilter, favoritesOnly: favoritesOnly,
@@ -213,6 +223,7 @@ struct iOSLibraryTab: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            guard size.width > 0, size.height > 0 else { return }
             navigationViewport = size
         }
         .onChange(of: usesSplitLibrary) { _, _ in
@@ -385,37 +396,75 @@ struct iOSGroupManagerSheet: View {
     @State private var showingNewGroup = false
 
     var body: some View {
+        let liveGroups = groups.filter(\.isLive)
         NavigationStack {
-            List {
-                ForEach(groups.filter(\.isLive)) { group in
-                    HStack(spacing: 16) {
-                        Text(verbatim: group.name)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        // 行内图标按钮补足 44×44 触控目标（HIG），视觉不变。
-                        Button { renaming = group } label: {
-                            Image(systemName: "pencil")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+            Group {
+                if liveGroups.isEmpty {
+                    ContentUnavailableView(
+                        L10n.tr("group.noneAvailable", lang: language),
+                        systemImage: "folder"
+                    )
+                } else {
+                    List {
+                        ForEach(liveGroups) { group in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: group.name)
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(verbatim: L10n.tr("group.memberCount", [group.games.filter(\.isLive).count], lang: language))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                Menu {
+                                    Button {
+                                        renaming = group
+                                    } label: {
+                                        Label(L10n.tr("group.rename", lang: language), systemImage: "pencil")
+                                    }
+                                    Button {
+                                        pickingGames = group
+                                    } label: {
+                                        Label(L10n.tr("group.pickGames", lang: language), systemImage: "checkmark.square")
+                                    }
+                                    Divider()
+                                    Button(role: .destructive) {
+                                        deleting = group
+                                    } label: {
+                                        Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(L10n.tr("common.edit", lang: language))
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    deleting = group
+                                } label: {
+                                    Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                                }
+                                Button {
+                                    renaming = group
+                                } label: {
+                                    Label(L10n.tr("group.rename", lang: language), systemImage: "pencil")
+                                }
+                                .tint(.accentColor)
+                            }
                         }
-                        .buttonStyle(.borderless)
-                        Button { pickingGames = group } label: {
-                            Image(systemName: "checkmark.square")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        Button(role: .destructive) { deleting = group } label: {
-                            Image(systemName: "trash")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
                     }
                 }
             }
             .navigationTitle(L10n.tr("group.manage", lang: language))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(L10n.tr("common.done", lang: language)) { dismiss() }
@@ -424,7 +473,7 @@ struct iOSGroupManagerSheet: View {
                     Button {
                         showingNewGroup = true
                     } label: {
-                        Image(systemName: "plus")
+                        Label(L10n.tr("group.newGroup", lang: language), systemImage: "plus")
                     }
                     .help(L10n.tr("group.newGroup", lang: language))
                 }

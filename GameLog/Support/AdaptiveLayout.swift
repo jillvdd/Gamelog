@@ -10,8 +10,9 @@ enum AdaptiveLayout {
     static let horizontalCardsMinimumWidth: CGFloat = 760
     // A banner header needs room for artwork, metadata and a score card.
     static let wideBannerMinimumWidth: CGFloat = 760
-    // Side-by-side library sidebar + detail needs a wide regular landscape canvas.
-    static let splitLibraryMinimumWidth: CGFloat = 760
+    // Side-by-side library sidebar + detail needs a wide iPad-class regular landscape canvas,
+    // keeping foldable canvases (such as iPhone Duo across all poses) on one unified gallery stack.
+    static let splitLibraryMinimumWidth: CGFloat = 1000
 
     static func usesExpandedContent(regularWidth: Bool, regularHeight: Bool, width: CGFloat) -> Bool {
         regularWidth && regularHeight && width >= minimumColumnWidth * 2 + cardSpacing

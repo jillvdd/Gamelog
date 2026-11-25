@@ -7,6 +7,7 @@ struct CompletionEditView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     let game: Game
     let completion: Completion?   // nil = 追加
@@ -63,6 +64,7 @@ struct CompletionEditView: View {
                     category: .degree,
                     value: $degree
                 )
+                #if os(macOS)
                 LabeledContent(L10n.tr("completion.playtime", lang: language)) {
                     BorderedTextField(
                         text: $playtimeText,
@@ -70,6 +72,26 @@ struct CompletionEditView: View {
                         isEnabled: !playtimeIsNone
                     )
                 }
+                #else
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: L10n.tr("completion.playtime", lang: language))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField(L10n.tr("completion.playtime", lang: language), text: $playtimeText)
+                            .disabled(playtimeIsNone)
+                            .opacity(playtimeIsNone ? 0.45 : 1)
+                    }
+                    .padding(.vertical, 2)
+                } else {
+                    LabeledContent(L10n.tr("completion.playtime", lang: language)) {
+                        TextField(L10n.tr("completion.playtime", lang: language), text: $playtimeText)
+                            .multilineTextAlignment(.trailing)
+                            .disabled(playtimeIsNone)
+                            .opacity(playtimeIsNone ? 0.45 : 1)
+                    }
+                }
+                #endif
                 Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
                 VStack(alignment: .leading, spacing: 6) {
                     LText("copy.notes")
@@ -97,6 +119,9 @@ struct CompletionEditView: View {
         .frame(minWidth: 520, minHeight: 520)
         #endif
         .navigationTitle(isEditing ? L10n.tr("title.editCompletion", lang: language) : L10n.tr("title.addCompletion", lang: language))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }

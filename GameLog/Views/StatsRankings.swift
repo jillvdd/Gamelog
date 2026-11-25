@@ -282,6 +282,7 @@ enum ValueRankings {
 
 /// 价值榜卡片：标题 + 名次行（名称 + 估值金额）；仅「游戏价值」页的条目可点进详情。
 struct ValueRankingBoard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appLanguageCode) private var language
     let title: String
     let entries: [ValueRankingEntry]
@@ -291,7 +292,7 @@ struct ValueRankingBoard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: title)
                 .font(.headline)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
 
@@ -317,31 +318,37 @@ struct ValueRankingBoard: View {
         .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
     }
 
+    @ViewBuilder
     private func row(rank: Int, entry: ValueRankingEntry) -> some View {
+        if let game = entry.game {
+            Button {
+                onSelect(game)
+            } label: {
+                rowContent(rank: rank, entry: entry)
+            }
+            .buttonStyle(.plain)
+        } else {
+            rowContent(rank: rank, entry: entry)
+        }
+    }
+
+    private func rowContent(rank: Int, entry: ValueRankingEntry) -> some View {
         HStack(spacing: 10) {
             rankBadge(rank: rank)
-            if let game = entry.game {
-                Button {
-                    onSelect(game)
-                } label: {
-                    Text(verbatim: entry.label)
-                        .font(.callout)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Text(verbatim: entry.label)
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            Text(verbatim: entry.label)
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(verbatim: entry.valueText)
                 .font(.callout.monospacedDigit().weight(.semibold))
                 .foregroundStyle(Color.accentColor)
         }
+        #if !os(macOS)
+        .frame(minHeight: 32)
+        #endif
+        .contentShape(Rectangle())
     }
 
     private func rankBadge(rank: Int) -> some View {
@@ -411,7 +418,9 @@ struct OverallRankingView: View {
     @Environment(\.appLanguageCode) private var language
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
+    #if os(macOS)
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
+    #endif
     @Query(sort: \Game.createdAt) private var games: [Game]
     @State private var selectedPlatform: String?
     @State private var selectedBoard = 0
@@ -491,7 +500,7 @@ struct OverallRankingView: View {
             L10n.tr("stats.rankingsPlaytime", lang: language),
             L10n.tr("stats.valueBoards", lang: language)
         ]
-        if dynamicTypeSize.isAccessibilitySize {
+        if dynamicTypeSize >= .xxLarge {
             SegmentSlider(titles: titles, selection: $category)
         } else {
             Picker("", selection: $category) {
@@ -614,6 +623,7 @@ struct OverallRankingView: View {
                 let pageEntries = slicedEntries(from: boardEntries)
                 let vals = category == 2 ? valueEntries : []
                 VStack(alignment: .leading, spacing: 16) {
+                    #if os(macOS)
                     if hideToolbarGlass {
                         HStack(spacing: 8) {
                             LText("stats.overallRanking")
@@ -625,6 +635,7 @@ struct OverallRankingView: View {
                         }
                         .padding(.bottom, 8)
                     }
+                    #endif
                     if category == 0 {
                         RankingBoard(
                             title: boardTitles[selectedBoard],
@@ -697,7 +708,11 @@ struct OverallRankingView: View {
                 .padding(.vertical, 10)
             }
         }
+        #if os(macOS)
         .navigationTitle(hideToolbarGlass ? "" : L10n.tr("stats.overallRanking", lang: language))
+        #else
+        .navigationTitle(L10n.tr("stats.overallRanking", lang: language))
+        #endif
         .appToolbar()
         // 点击榜单游戏名 → 编程式 push 详情（本页由 navigationDestination(isPresented:) 推入，
         // 用 item: 在本地注册，避免父级根视图的 Game 目标对本页不可见）。
@@ -712,8 +727,8 @@ struct OverallRankingView: View {
         }
         #if os(iOS)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if supportsPlatformFilter {
+            if supportsPlatformFilter {
+                ToolbarItem(placement: .topBarTrailing) {
                     platformMenu
                 }
             }

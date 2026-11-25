@@ -42,6 +42,7 @@ struct ImageCropSheet: View {
     var onConfirm: (AppImage) -> Void
 
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var offset: CGSize = .zero
     /// 本次拖拽前的累计偏移基准（DragGesture.translation 相对每次手势起点，需自行累积）。
     @State private var dragBase: CGSize = .zero
@@ -52,23 +53,47 @@ struct ImageCropSheet: View {
     private let maskRatio: CGFloat = 0.85
 
     var body: some View {
-        VStack(spacing: 16) {
+        #if os(macOS)
+        sheetContent(side: 440, controlWidth: 440, spacing: 16)
+            .padding(24)
+        #else
+        GeometryReader { geo in
+            let isCompactHeight = geo.size.height < 500
+            let verticalPadding: CGFloat = isCompactHeight ? 12 : 16
+            let horizontalPadding: CGFloat = 16
+            let spacing: CGFloat = isCompactHeight ? 10 : 16
+            let axExtra: CGFloat = dynamicTypeSize.isAccessibilitySize ? 36 : 0
+            // 预留标题 + 缩放栏 + 取消/保存按钮高度，避免外屏横屏（466pt）把底部操作栏挤出屏幕。
+            let reservedHeight: CGFloat = verticalPadding * 2 + spacing * 3 + 124 + axExtra
+            let availableWidth = max(140, geo.size.width - horizontalPadding * 2)
+            let availableHeight = max(120, geo.size.height - reservedHeight)
+            let side = min(440, availableWidth, availableHeight)
+            let controlWidth = min(440, availableWidth)
+
+            sheetContent(side: side, controlWidth: controlWidth, spacing: spacing)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+        }
+        #endif
+    }
+
+    private func sheetContent(side: CGFloat, controlWidth: CGFloat, spacing: CGFloat) -> some View {
+        VStack(spacing: spacing) {
             LText(kind.titleKey)
                 .font(.headline)
 
-            canvas
-                #if os(macOS)
-                .frame(width: 440, height: 440)
-                #else
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                #endif
+            canvas(side: side)
 
             HStack(spacing: 12) {
                 LText("crop.zoom")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Slider(value: $scale, in: 0.8...8)
+                    .onChange(of: scale) { _, newScale in
+                        offset = clampedOffset(offset, side: canvasSide, scale: newScale)
+                        dragBase = offset
+                    }
                 Button {
                     offset = .zero
                     dragBase = .zero
@@ -84,86 +109,118 @@ struct ImageCropSheet: View {
                 .buttonStyle(.borderless)
                 .help(L10n.tr("crop.reset", lang: language))
             }
-            #if os(macOS)
-            .frame(width: 440)
-            #else
-            .frame(maxWidth: .infinity)
-            #endif
+            .frame(width: controlWidth)
 
             HStack {
                 Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
                     .keyboardShortcut(.cancelAction)
+                    #if !os(macOS)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    #endif
                 Spacer()
                 Button(L10n.tr("common.save", lang: language)) { confirm() }
                     .keyboardShortcut(.defaultAction)
+                    #if !os(macOS)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    #endif
             }
-            #if os(macOS)
-            .frame(width: 440)
-            #else
-            .frame(maxWidth: .infinity)
-            #endif
+            .frame(width: controlWidth)
         }
-        #if os(macOS)
-        .padding(24)
-        #else
-        .padding(16)
-        #endif
     }
 
     // MARK: - 画布
 
-    private var canvas: some View {
-        GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let maskSide = side * maskRatio
-            ZStack {
-                Rectangle()
-                    .fill(Color.semantic(.textBackground))
+    private func canvas(side: CGFloat) -> some View {
+        let maskSide = side * maskRatio
+        return ZStack {
+            Rectangle()
+                .fill(Color.semantic(.textBackground))
 
-                Image(appImage: sourceImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: side, height: side)
-                    // 先以自身中心缩放，再整体平移 → 图片中心 = 画布中心 + offset（与输出几何一致）
-                    .scaleEffect(scale, anchor: .center)
-                    .offset(offset)
-
-                // 遮罩外暗化：黑底 + destinationOut 挖洞
-                ZStack {
-                    Color.black.opacity(0.5)
-                    maskShape(maskSide)
-                        .fill(Color.black)
-                        .frame(width: maskSide, height: maskSide)
-                        .blendMode(.destinationOut)
-                }
-                .compositingGroup()
+            Image(appImage: sourceImage)
+                .resizable()
+                .scaledToFill()
                 .frame(width: side, height: side)
+                // 先以自身中心缩放，再整体平移 → 图片中心 = 画布中心 + offset（与输出几何一致）
+                .scaleEffect(scale, anchor: .center)
+                .offset(offset)
 
-                // 遮罩边框
+            // 遮罩外暗化：黑底 + destinationOut 挖洞
+            ZStack {
+                Color.black.opacity(0.5)
                 maskShape(maskSide)
-                    .stroke(Color.white.opacity(0.95), lineWidth: 2)
+                    .fill(Color.black)
                     .frame(width: maskSide, height: maskSide)
-                    .shadow(color: .black.opacity(0.4), radius: 1)
+                    .blendMode(.destinationOut)
             }
+            .compositingGroup()
             .frame(width: side, height: side)
-            .clipped()
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture()
-                    // translation 相对每次手势起点：以 dragBase 累积，否则第二次拖动会把图片拉回中心附近。
-                    .onChanged { value in
-                        offset = CGSize(width: dragBase.width + value.translation.width,
-                                        height: dragBase.height + value.translation.height)
-                    }
-                    .onEnded { value in
-                        dragBase = CGSize(width: dragBase.width + value.translation.width,
-                                          height: dragBase.height + value.translation.height)
-                    }
-            )
-            .onAppear { canvasSide = side }
-            // iOS 画布随窗口/旋转变化：confirm() 的像素映射依赖 canvasSide，过期会裁错区域。
-            .onChange(of: side) { _, newValue in canvasSide = newValue }
+
+            // 遮罩边框
+            maskShape(maskSide)
+                .stroke(Color.white.opacity(0.95), lineWidth: 2)
+                .frame(width: maskSide, height: maskSide)
+                .shadow(color: .black.opacity(0.4), radius: 1)
         }
+        .frame(width: side, height: side)
+        .clipped()
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture()
+                // translation 相对每次手势起点：以 dragBase 累积，否则第二次拖动会把图片拉回中心附近。
+                .onChanged { value in
+                    let proposed = CGSize(
+                        width: dragBase.width + value.translation.width,
+                        height: dragBase.height + value.translation.height
+                    )
+                    offset = clampedOffset(proposed, side: side, scale: scale)
+                }
+                .onEnded { _ in
+                    dragBase = offset
+                }
+        )
+        .onAppear {
+            canvasSide = side
+            offset = clampedOffset(offset, side: side, scale: scale)
+            dragBase = offset
+        }
+        // iOS 画布随开合/旋转变化：按比例换算并重新钳制 offset 与 dragBase，保证裁区连续且不漂移。
+        .onChange(of: side) { oldValue, newValue in
+            guard newValue > 0 else { return }
+            let rescaled: CGSize
+            if oldValue > 0 {
+                let ratio = newValue / oldValue
+                rescaled = CGSize(width: offset.width * ratio, height: offset.height * ratio)
+            } else {
+                rescaled = offset
+            }
+            canvasSide = newValue
+            offset = clampedOffset(rescaled, side: newValue, scale: scale)
+            dragBase = offset
+        }
+    }
+
+    /// 每轴允许的最大平移量（用已按显示方向归一化的 `sourceImage.size`，零位图开销且与 `renderCropped` 几何一致）。
+    private func maxOffset(for side: CGFloat, scale: CGFloat) -> CGSize {
+        let pw = sourceImage.size.width
+        let ph = sourceImage.size.height
+        guard side > 0, pw > 0, ph > 0 else { return .zero }
+        let fitted = max(side / pw, side / ph)
+        let displayScale = fitted * scale
+        let maskSide = side * maskRatio
+        return CGSize(
+            width: max(0, (pw * displayScale - maskSide) / 2),
+            height: max(0, (ph * displayScale - maskSide) / 2)
+        )
+    }
+
+    private func clampedOffset(_ proposed: CGSize, side: CGFloat, scale: CGFloat) -> CGSize {
+        let limit = maxOffset(for: side, scale: scale)
+        return CGSize(
+            width: min(max(proposed.width, -limit.width), limit.width),
+            height: min(max(proposed.height, -limit.height), limit.height)
+        )
     }
 
     private func maskShape(_ side: CGFloat) -> AnyShape {

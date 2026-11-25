@@ -153,12 +153,11 @@ private struct IOSActionSheetModifier: ViewModifier {
                 coordinator.isAlertPresented = false
                 isPresented = false
             })
-            // popover 锚点**只在 iPad 设置**：iPad 的 `.actionSheet` 走 popover，缺 sourceView 会硬崩；
-            // iPhone 上设置 sourceView 会让 iOS 26 直接不渲染「取消」行（2026-09-30 变体矩阵取证：
-            // 设了锚点的 v1/v5/v6 均无「取消」，未设的 v2/v3 正常）。
-            // 用锚点 VC 的 traitCollection 而非 UIDevice：anchor 已在窗口层级里，idiom 取值准确。
-            if anchor.traitCollection.userInterfaceIdiom == .pad,
-               let popover = alert.popoverPresentationController {
+            // 只要存在 popoverPresentationController 就统一配置锚点与 delegate：
+            // 除 iPad（.pad）外，iPhone Duo 展开态虽上报 `.phone` 但处于 regular 宽屏，
+            // 同样会走 popover 呈现；不设锚点与 delegate 会导致锚定异常或在点击外部关闭时
+            // 漏触发 `presentationControllerDidDismiss`，永久锁死 `isAlertPresented`。
+            if let popover = alert.popoverPresentationController {
                 popover.sourceView = anchor.view
                 popover.sourceRect = CGRect(
                     x: anchor.view.bounds.midX,

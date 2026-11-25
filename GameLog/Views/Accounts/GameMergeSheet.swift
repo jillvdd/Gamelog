@@ -145,7 +145,9 @@ struct GameMergeSheet: View {
                 Button(role: .destructive) { showingConfirm = true } label: {
                     Text(verbatim: L10n.tr("account.merge.confirm", lang: language))
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
                 .disabled(target == nil)
             } footer: {
                 LText("account.merge.confirmHint")
@@ -153,6 +155,9 @@ struct GameMergeSheet: View {
         }
         .formStyle(.grouped)
         .navigationTitle(L10n.tr("account.merge.title", lang: language))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }

@@ -41,12 +41,39 @@ struct CoverSearchSheet: View {
     private var client: SteamGridDBClient { SteamGridDBClient(apiKey: apiKey) }
 
     var body: some View {
+        Group {
+            #if os(macOS)
+            macOSBody
+            #else
+            iOSBody
+            #endif
+        }
+        // iOS 下滑手势关闭不经过 Close 按钮：在这里兜底失效在途请求/下载，
+        // 否则慢网下载完成后仍会把封面写进已关闭面板背后的表单。
+        .onDisappear {
+            downloadGeneration += 1
+            searchGeneration += 1
+            searchTask?.cancel()
+            thumbTask?.cancel()
+        }
+        // 打开面板时预填编辑页传来的游戏英文名（不覆盖用户已输入的内容），赋值即触发
+        // searchText onChange 的既有防抖自动搜索。挂根视图：面板一打开就生效（此前挂在
+        // gridsSection 上，面板刚打开时该分支不渲染，预填从未执行过）。
+        .onAppear {
+            if searchText.isEmpty && !initialTerm.isEmpty {
+                searchText = initialTerm
+            }
+        }
+    }
+
+    #if os(macOS)
+    private var macOSBody: some View {
         VStack(spacing: 14) {
             HStack {
                 LText(kind.searchTitleKey)
                     .font(.headline)
                 Spacer()
-                Button(L10n.tr("cover.close", lang: language)) { downloadGeneration += 1; searchGeneration += 1; searchTask?.cancel(); thumbTask?.cancel(); dismiss() }
+                Button(L10n.tr("cover.close", lang: language)) { closeSheet() }
                     .keyboardShortcut(.cancelAction)
             }
 
@@ -81,27 +108,91 @@ struct CoverSearchSheet: View {
             }
         }
         .padding(16)
-        #if os(macOS)
         .frame(width: 620, height: 500, alignment: .top)
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        #endif
-        // iOS 下滑手势关闭不经过 Close 按钮：在这里兜底失效在途请求/下载，
-        // 否则慢网下载完成后仍会把封面写进已关闭面板背后的表单。
-        .onDisappear {
-            downloadGeneration += 1
-            searchGeneration += 1
-            searchTask?.cancel()
-            thumbTask?.cancel()
-        }
-        // 打开面板时预填编辑页传来的游戏英文名（不覆盖用户已输入的内容），赋值即触发
-        // searchText onChange 的既有防抖自动搜索。挂根视图：面板一打开就生效（此前挂在
-        // gridsSection 上，面板刚打开时该分支不渲染，预填从未执行过）。
-        .onAppear {
-            if searchText.isEmpty && !initialTerm.isEmpty {
-                searchText = initialTerm
+    }
+    #else
+    private var iOSBody: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    BorderedTextField(text: $searchText, placeholder: L10n.tr("library.search", lang: language), onSubmit: { searchNow() })
+                        .onChange(of: searchText) { _, newValue in
+                            scheduleSearch(newValue)
+                        }
+
+                    if let errorMessage {
+                        HStack(spacing: 10) {
+                            Text(verbatim: errorMessage)
+                                .font(.callout)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button(L10n.tr("common.retry", lang: language)) { retry() }
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+
+                if isLoading {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                } else if let selectedGame {
+                    gridsSection(selectedGame)
+                } else if hasSearched {
+                    if results.isEmpty {
+                        LText("library.noResult")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        resultsList
+                    }
+                } else {
+                    Spacer()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .navigationTitle(selectedGame?.name ?? L10n.tr(kind.searchTitleKey, lang: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if selectedGame != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            goBackToResults()
+                        } label: {
+                            Label(L10n.tr("common.back", lang: language), systemImage: "chevron.backward")
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.tr("cover.close", lang: language)) {
+                        closeSheet()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                }
             }
         }
+    }
+    #endif
+
+    private func closeSheet() {
+        downloadGeneration += 1
+        searchGeneration += 1
+        searchTask?.cancel()
+        thumbTask?.cancel()
+        dismiss()
+    }
+
+    private func goBackToResults() {
+        downloadGeneration += 1
+        downloadingGrid = nil
+        selectedGame = nil
+        grids = []
+        isLoadingMoreGrids = false
+        errorMessage = nil
+        retryAction = nil
     }
 
     // MARK: - 搜索结果
@@ -116,7 +207,7 @@ struct CoverSearchSheet: View {
                     VStack(alignment: .leading) {
                         Text(verbatim: hit.name)
                         if let types = hit.types, !types.isEmpty {
-                            Text(verbatim: types.joined(separator: " · "))
+                            Text(verbatim: types.joined(separator: ", "))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -163,15 +254,10 @@ struct CoverSearchSheet: View {
 
     private func gridsSection(_ game: SteamGridDBGameHit) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            #if os(macOS)
             HStack {
                 Button {
-                    downloadGeneration += 1
-                    downloadingGrid = nil
-                    selectedGame = nil
-                    grids = []
-                    isLoadingMoreGrids = false
-                    errorMessage = nil
-                    retryAction = nil
+                    goBackToResults()
                 } label: {
                     LText("common.back")
                         .font(.callout)
@@ -185,13 +271,13 @@ struct CoverSearchSheet: View {
                     .lineLimit(1)
                 Spacer()
             }
+            #endif
 
             if grids.isEmpty {
                 if errorMessage == nil {
-                    Spacer()
                     LText(kind.noResultKey)
                         .foregroundStyle(.secondary)
-                    Spacer()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 ScrollView {
@@ -226,14 +312,23 @@ struct CoverSearchSheet: View {
                         .padding(.top, 4)
                     }
                 }
+                #if os(iOS)
+                .contentMargins(.horizontal, 16, for: .scrollContent)
+                .contentMargins(.bottom, 16, for: .scrollContent)
+                #endif
             }
         }
     }
 
     /// 网格列布局按类型（表驱动：kind.searchColumnRange；Logo 透明图垫浅灰衬底见 gridCell）。
     private var columns: [GridItem] {
+        #if os(macOS)
         [GridItem(.adaptive(minimum: kind.searchColumnRange.lowerBound,
                             maximum: kind.searchColumnRange.upperBound), spacing: 10)]
+        #else
+        // iOS 去掉 280pt 上限，避免窄屏 1 列横向封面/背景图两侧出现多余留白。
+        [GridItem(.adaptive(minimum: kind.searchColumnRange.lowerBound), spacing: 10)]
+        #endif
     }
 
     private func gridCell(_ grid: SteamGridDBGrid) -> some View {

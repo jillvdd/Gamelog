@@ -70,6 +70,9 @@ struct ExternalRecordLinkSheet: View {
         }
         .formStyle(.grouped)
         .navigationTitle(L10n.tr("account.link.title", lang: language))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
@@ -161,11 +164,15 @@ struct ExternalRecordLinkSheet: View {
                 // SF Symbols 没有 `link.badge.minus`，用 `minus.circle` 表意。
                 Label(L10n.tr("account.link.unbind", lang: language), systemImage: "minus.circle")
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
             Button { showingMerge = true } label: {
                 Label(L10n.tr("account.link.merge", lang: language), systemImage: "arrow.triangle.merge")
             }
+            #if os(macOS)
             .appStandardButton()
+            #endif
         } header: {
             Text(verbatim: L10n.tr("account.link.current", lang: language))
         } footer: {
@@ -230,7 +237,9 @@ struct ExternalRecordLinkSheet: View {
                     Label(L10n.tr("account.link.unignore", lang: language),
                           systemImage: "arrow.uturn.backward")
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
             } else if record.storedSkipReason != nil {
                 LText("account.link.ruleSkippedHint")
                     .font(.callout)
@@ -240,7 +249,9 @@ struct ExternalRecordLinkSheet: View {
                     Label(L10n.tr("account.link.ignore", lang: language),
                           systemImage: "hand.raised")
                 }
+                #if os(macOS)
                 .appStandardButton()
+                #endif
             }
         } header: {
             Text(verbatim: L10n.tr("account.link.autoImport", lang: language))

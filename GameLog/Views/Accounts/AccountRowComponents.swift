@@ -102,15 +102,29 @@ struct ExternalAccountRow: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 10) {
+        #if os(iOS)
+        let spacing: CGFloat = 4
+        #else
+        let spacing: CGFloat = 10
+        #endif
+        return HStack(spacing: spacing) {
             CredentialBadge(state: account.credentialState)
             if syncing {
                 ProgressView().controlSize(.small)
+                    #if os(iOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    #endif
             } else {
-                Button(action: onSync) { Image(systemName: AccountUI.syncIcon) }
-                    .buttonStyle(.borderless)
-                    .help(L10n.tr("account.detail.sync", lang: language))
-                    .accessibilityLabel(L10n.tr("account.detail.sync", lang: language))
+                Button(action: onSync) {
+                    Image(systemName: AccountUI.syncIcon)
+                        #if os(iOS)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                        #endif
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.tr("account.detail.sync", lang: language))
+                .accessibilityLabel(L10n.tr("account.detail.sync", lang: language))
             }
         }
     }
@@ -142,6 +156,7 @@ struct ExternalRecordRow: View {
     let record: ExternalGameRecord
 
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if !record.isLive {
@@ -194,20 +209,21 @@ struct ExternalRecordRow: View {
     @ViewBuilder
     private var trophyLine: some View {
         if let trophies = record.trophies {
-            HStack(spacing: 8) {
-                ForEach(TrophyGrade.allCases) { grade in
-                    HStack(spacing: 3) {
-                        Circle()
-                            .fill(grade.tint)
-                            .frame(width: 6, height: 6)
-                        Text(verbatim: "\(trophies.earned(grade))/\(trophies.defined(grade))")
-                            .monospacedDigit()
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    WrappingLayout(spacing: 8, lineSpacing: 4) {
+                        trophyItems(trophies)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 8) {
+                        trophyItems(trophies)
+                    }
+                    .lineLimit(1)
                 }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
-            .lineLimit(1)
             // 四个色点对读屏用户毫无意义，换成一句话（等级名与顺序由 `TrophyGrade.allCases` 定）。
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: L10n.tr(
@@ -215,6 +231,20 @@ struct ExternalRecordRow: View {
                 [trophies.earned(.platinum), trophies.earned(.gold),
                  trophies.earned(.silver), trophies.earned(.bronze)],
                 lang: language)))
+        }
+    }
+
+    private func trophyItems(_ trophies: TrophyProgress) -> some View {
+        let dotSize: CGFloat = dynamicTypeSize.isAccessibilitySize ? 8 : 6
+        return ForEach(TrophyGrade.allCases) { grade in
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(grade.tint)
+                    .frame(width: dotSize, height: dotSize)
+                Text(verbatim: "\(trophies.earned(grade))/\(trophies.defined(grade))")
+                    .monospacedDigit()
+            }
+            .fixedSize()
         }
     }
 
@@ -347,37 +377,67 @@ struct ExternalRecordRow: View {
         let english = game.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasEnglish = !english.isEmpty && english != disp
         let platformName = Presets.display(game.platform, category: .platform, language: language)
+        let isAX = dynamicTypeSize.isAccessibilitySize
 
-        return HStack(spacing: 5) {
-            Image(systemName: "link")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
+        return Group {
+            if isAX {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "link")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
 
-            Text(verbatim: platformName)
-                .font(.system(size: 10, weight: .medium))
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
-                .foregroundStyle(.secondary)
+                        Text(verbatim: platformName)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                            .foregroundStyle(.secondary)
+                    }
 
-            Text(verbatim: disp)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.primary)
+                    Text(verbatim: disp)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if hasEnglish {
+                        Text(verbatim: english)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                HStack(spacing: 5) {
+                    Image(systemName: "link")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    Text(verbatim: platformName)
+                        .font(.system(size: 10, weight: .medium))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                        .foregroundStyle(.secondary)
+
+                    Text(verbatim: disp)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if hasEnglish {
+                        Text(verbatim: english)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .padding(.leading, 2)
+                    }
+                }
                 .lineLimit(1)
-
-            if hasEnglish {
-                Text(verbatim: "·")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Text(verbatim: english)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 2.5)
+        .padding(.vertical, isAX ? 5 : 2.5)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
-        .lineLimit(1)
     }
 }

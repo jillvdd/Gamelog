@@ -338,7 +338,7 @@ struct RenameGroupSheet: View {
             if group.isLive {
                 content
             } else {
-                Color.clear
+                Color.clear.onAppear { dismiss() }
             }
         }
         .onAppear {
@@ -351,6 +351,7 @@ struct RenameGroupSheet: View {
     }
 
     private var content: some View {
+        #if os(macOS)
         VStack(spacing: 16) {
             LText("group.rename")
                 .font(.headline)
@@ -364,20 +365,51 @@ struct RenameGroupSheet: View {
             HStack {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(L10n.tr("common.save", lang: language)) {
-                    Persistence.perform {
-                        guard group.isLive else { return }
-                        group.name = trimmed
-                        guard Persistence.commit(context) else { return }
-                        dismiss()
-
-                    }
-            }
-                .keyboardShortcut(.defaultAction)
-                .disabled(trimmed.isEmpty || isDuplicate)
+                Button(L10n.tr("common.save", lang: language)) { saveRename() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(trimmed.isEmpty || isDuplicate)
             }
         }
         .padding(24)
         .frame(width: 360)
+        #else
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(L10n.tr("group.name", lang: language), text: $name)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if !trimmed.isEmpty && !isDuplicate { saveRename() }
+                        }
+                } footer: {
+                    if isDuplicate {
+                        Text(verbatim: L10n.tr("group.nameExists", lang: language))
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(L10n.tr("group.rename", lang: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.save", lang: language)) { saveRename() }
+                        .fontWeight(.semibold)
+                        .disabled(trimmed.isEmpty || isDuplicate)
+                }
+            }
+        }
+        #endif
+    }
+
+    private func saveRename() {
+        Persistence.perform {
+            guard group.isLive else { return }
+            group.name = trimmed
+            guard Persistence.commit(context) else { return }
+            dismiss()
+        }
     }
 }

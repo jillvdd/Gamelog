@@ -50,9 +50,6 @@ struct SharePanelView: View {
     @Environment(\.appLanguageCode) private var language
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
-    #if !os(macOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     @Query(sort: \Game.createdAt) private var games: [Game]
     @Query(sort: \GameGroup.name) private var groups: [GameGroup]
@@ -102,11 +99,11 @@ struct SharePanelView: View {
     #endif
     @AppStorage(UserCustomization.usernameKey) private var username = ""
 
-    private var isRegularScreen: Bool {
+    private var panelSurfaceBackground: Color {
         #if os(macOS)
-        return true
+        Color(nsColor: .windowBackgroundColor)
         #else
-        return horizontalSizeClass == .regular
+        Color(uiColor: .systemBackground)
         #endif
     }
 
@@ -156,7 +153,7 @@ struct SharePanelView: View {
     private var gamesForTheme: [Game] {
         switch mode {
         case .games: return selectedGames
-        case .groups: return selectedGroup?.games ?? []
+        case .groups: return selectedGroup?.games.filter(\.isLive) ?? []
         case .stats: return Array(liveGames.prefix(4))
         }
     }
@@ -179,7 +176,7 @@ struct SharePanelView: View {
         .sorted { $0.score > $1.score }
         .prefix(3)
         let achievements = LibraryStats.unifiedAchievements(pool)
-        let collector = LibraryStats.collectorTotals(pool.flatMap(\.copies), currency: currency)
+        let collector = LibraryStats.collectorTotals(pool.flatMap { $0.copies.filter(\.isLive) }, currency: currency)
         return ShareStatsContent(
             title: defaultOverviewTitle(),
             totalGames: pool.count,
@@ -300,13 +297,23 @@ struct SharePanelView: View {
     }
 
     private var panel: some View {
-        Group {
-            if isRegularScreen {
-                regularSplitLayout
-            } else {
-                compactShareBody
+        #if os(macOS)
+        regularSplitLayout
+            .background(panelSurfaceBackground)
+        #else
+        GeometryReader { geo in
+            let usesSplitLayout = geo.size.width >= 760 && !isSingleShare
+            Group {
+                if usesSplitLayout {
+                    regularSplitLayout
+                } else {
+                    compactShareBody(availableSize: geo.size)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .background(panelSurfaceBackground)
         }
+        #endif
     }
 
 
@@ -335,18 +342,19 @@ struct SharePanelView: View {
     // MARK: - 移动端紧凑布局 (iPhone / compact)
 
     @ViewBuilder
-    private var compactShareBody: some View {
+    private func compactShareBody(availableSize: CGSize) -> some View {
         if isSingleShare || mode == .stats {
-            compactSingleLayout
+            compactSingleLayout(availableSize: availableSize)
         } else {
-            compactOverviewLayout
+            compactOverviewLayout(availableSize: availableSize)
         }
     }
 
     /// 单游戏分享专属纯净流：居中沉浸式大预览，无任何多余列表与检索噪音
-    private var compactSingleLayout: some View {
-        VStack(spacing: 0) {
-            HStack {
+    private func compactSingleLayout(availableSize: CGSize) -> some View {
+        let isCompactHeight = availableSize.height < 520
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
                 if mode == .stats {
                     Text(verbatim: L10n.tr("share.mode.stats", lang: language))
                         .font(.headline)
@@ -363,73 +371,82 @@ struct SharePanelView: View {
                     LText("share.preview")
                         .font(.headline)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if preselected.isEmpty {
                     // 从库面板进入（统计/分组单卡流）：保留模式切换胶囊可切回。
                     modeSegment
-                        .frame(width: 196)
+                        .frame(maxWidth: 196)
                 }
                 closeButton
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .padding(.vertical, isCompactHeight ? 4 : 8)
 
             Divider()
 
-            previewColumn
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
-            VStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    sizePillsRow
-                    Spacer(minLength: 0)
-                    themePillToggle
-                    styleSettingsMenuButton
+            if isCompactHeight {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        previewColumn
+                            .frame(height: max(190, availableSize.height * 0.52))
+                        Divider()
+                        compactSingleControls(tight: true)
+                    }
                 }
-
-                #if os(macOS)
-                exportButtons
-                #else
-                compactActionButtons
-                #endif
-
-                if let downscaleWarning {
-                    Text(verbatim: downscaleWarning)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-
-                if let saveMessage {
-                    Text(verbatim: saveMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            } else {
+                previewColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                compactSingleControls(tight: false)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
         }
     }
 
+    private func compactSingleControls(tight: Bool) -> some View {
+        VStack(spacing: tight ? 8 : 10) {
+            compactOptionPillsBar
+
+            #if os(macOS)
+            exportButtons
+            #else
+            compactActionButtons
+            #endif
+
+            if let downscaleWarning {
+                Text(verbatim: downscaleWarning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
+            if let saveMessage {
+                Text(verbatim: saveMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, tight ? 6 : 8)
+        .padding(.bottom, tight ? 10 : 14)
+    }
+
     /// 多游戏总览分享：分流「效果预览」与「挑选游戏」双 Tab
-    private var compactOverviewLayout: some View {
-        VStack(spacing: 0) {
-            compactOverviewHeader
+    private func compactOverviewLayout(availableSize: CGSize) -> some View {
+        let isCompactHeight = availableSize.height < 520
+        return VStack(spacing: 0) {
+            compactOverviewHeader(isCompactHeight: isCompactHeight)
             Divider()
 
             if compactTab == .preview {
-                compactOverviewPreviewTab
+                compactOverviewPreviewTab(availableSize: availableSize)
             } else {
                 compactOverviewSelectionTab
             }
         }
     }
 
-    private var compactOverviewHeader: some View {
-        HStack(spacing: 12) {
+    private func compactOverviewHeader(isCompactHeight: Bool) -> some View {
+        HStack(spacing: 8) {
             SegmentSlider(
                 titles: [
                     L10n.tr("share.tab.preview", lang: language),
@@ -447,9 +464,9 @@ struct SharePanelView: View {
 
             closeButton
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, isCompactHeight ? 4 : 8)
     }
 
     private var overviewSelectTabTitle: String {
@@ -462,67 +479,102 @@ struct SharePanelView: View {
     }
 
     /// 效果预览 Tab：聚焦大图与画幅/主题调整，带快速跳回挑选的指示胶囊
-    private var compactOverviewPreviewTab: some View {
-        VStack(spacing: 0) {
-            previewColumn
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
-            VStack(spacing: 10) {
-                Button {
-                    compactTab = .select
-                    triggerSelectionHaptic()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: mode == .groups ? "folder.fill" : "checkmark.circle.fill")
-                            .font(.system(size: 11))
-                        Text(verbatim: jumpToSelectionLinkText)
-                            .font(.system(size: 12, weight: .medium))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
+    private func compactOverviewPreviewTab(availableSize: CGSize) -> some View {
+        let isCompactHeight = availableSize.height < 520
+        return VStack(spacing: 0) {
+            if isCompactHeight {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        previewColumn
+                            .frame(height: max(190, availableSize.height * 0.48))
+                        Divider()
+                        compactOverviewControls(tight: true)
                     }
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
-                .buttonStyle(.plain)
+            } else {
+                previewColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                compactOverviewControls(tight: false)
+            }
+        }
+    }
 
-                if mode == .groups {
-                    BorderedTextField(text: groupTitleBinding, placeholder: L10n.tr("share.groupTitle", lang: language))
-                } else if isMulti {
-                    BorderedTextField(text: overviewTitleBinding, placeholder: L10n.tr("share.overviewTitle", lang: language))
+    private func compactOverviewControls(tight: Bool) -> some View {
+        VStack(spacing: tight ? 8 : 10) {
+            Button {
+                compactTab = .select
+                triggerSelectionHaptic()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: mode == .groups ? "folder.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 11))
+                    Text(verbatim: jumpToSelectionLinkText)
+                        .font(.caption.weight(.medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
                 }
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                #if !os(macOS)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                #endif
+            }
+            .buttonStyle(.plain)
 
-                HStack(spacing: 8) {
-                    sizePillsRow
-                    Spacer(minLength: 0)
+            if mode == .groups {
+                BorderedTextField(text: groupTitleBinding, placeholder: L10n.tr("share.groupTitle", lang: language))
+            } else if isMulti {
+                BorderedTextField(text: overviewTitleBinding, placeholder: L10n.tr("share.overviewTitle", lang: language))
+            }
+
+            compactOptionPillsBar
+
+            #if os(macOS)
+            exportButtons
+            #else
+            compactActionButtons
+            #endif
+
+            if let downscaleWarning {
+                Text(verbatim: downscaleWarning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
+            if let saveMessage {
+                Text(verbatim: saveMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, tight ? 6 : 8)
+        .padding(.bottom, tight ? 10 : 14)
+    }
+
+    /// 紧凑面板底部的画幅/主题/格式控制排：宽够单行左右对齐，窄屏或大字号自动折行不裁切。
+    private var compactOptionPillsBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                sizePillsRow
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
                     themePillToggle
                     styleSettingsMenuButton
                 }
-
-                #if os(macOS)
-                exportButtons
-                #else
-                compactActionButtons
-                #endif
-
-                if let downscaleWarning {
-                    Text(verbatim: downscaleWarning)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-
-                if let saveMessage {
-                    Text(verbatim: saveMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 14)
+            WrappingLayout(spacing: 6, lineSpacing: 0) {
+                ForEach([ShareSize.phone, .portrait, .square, .desktop]) { s in
+                    sizePillButton(s)
+                }
+                themePillToggle
+                styleSettingsMenuButton
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -620,13 +672,21 @@ struct SharePanelView: View {
             triggerSelectionHaptic()
         } label: {
             Text(verbatim: sizeShortTitle(s))
-                .font(.system(size: 11, weight: size == s ? .semibold : .medium))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .font(.caption.weight(size == s ? .semibold : .medium))
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                #if !os(macOS)
+                .frame(minWidth: 44)
+                #endif
                 .background(
                     Capsule().fill(size == s ? Color.accentColor : Color.semantic(.quaternarySystemFill))
                 )
                 .foregroundStyle(size == s ? Color.white : Color.primary)
+                #if !os(macOS)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                #endif
         }
         .buttonStyle(.plain)
     }
@@ -653,7 +713,8 @@ struct SharePanelView: View {
                         Image(systemName: themeIcon(t))
                             .font(.system(size: 11))
                         Text(verbatim: themeShortTitle(t))
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.caption.weight(.medium))
+                            .fixedSize()
                     }
                     .hidden()
                 }
@@ -662,12 +723,17 @@ struct SharePanelView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(themeIconColor(themeMode))
                     Text(verbatim: themeShortTitle(themeMode))
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.caption.weight(.medium))
+                        .fixedSize()
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
             .background(Capsule().fill(Color.semantic(.quaternarySystemFill)))
+            #if !os(macOS)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
     }
@@ -750,7 +816,8 @@ struct SharePanelView: View {
                     Image(systemName: "gearshape")
                         .font(.system(size: 11))
                     Text(verbatim: "JPEG")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.caption.weight(.medium))
+                        .fixedSize()
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8))
                 }
@@ -759,15 +826,20 @@ struct SharePanelView: View {
                     Image(systemName: "gearshape")
                         .font(.system(size: 11))
                     Text(verbatim: exportFormat == .jpeg ? "JPEG" : "PNG")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.caption.weight(.medium))
+                        .fixedSize()
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8))
                 }
             }
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
             .background(Capsule().fill(Color.semantic(.quaternarySystemFill)))
+            #if !os(macOS)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
     }
@@ -846,9 +918,9 @@ struct SharePanelView: View {
             Spacer()
             closeButton
         }
-        .padding(.horizontal, 20)
-        .padding(.top, isRegularScreen ? 16 : 20)
-        .padding(.bottom, 12)
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
+        .padding(.vertical, 10)
     }
 
     private var closeButton: some View {
@@ -856,7 +928,11 @@ struct SharePanelView: View {
             dismiss()
         } label: {
             Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 20))
+                .font(.system(size: 22))
+                #if !os(macOS)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                #endif
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
@@ -1072,7 +1148,7 @@ struct SharePanelView: View {
                             Text(verbatim: group.name)
                                 .lineLimit(1)
                             Spacer()
-                            Text(verbatim: "\(group.games.count)")
+                            Text(verbatim: "\(group.games.filter(\.isLive).count)")
                                 .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
@@ -1146,17 +1222,16 @@ struct SharePanelView: View {
     // MARK: - 预览工作台
 
     private var previewColumn: some View {
-        VStack(spacing: 0) {
+        ZStack {
             if let image = cachedPreviewImage {
                 Image(appImage: image)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 3)
+                    .shadow(color: Color.black.opacity(0.22), radius: 8, x: 0, y: 3)
                     .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(BrandPalette.background)
                     #if !os(macOS)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .onTapGesture { showingFullscreenPreview = true }
                     #endif
@@ -1164,8 +1239,6 @@ struct SharePanelView: View {
                 ProgressView(L10n.tr("share.rendering", lang: language))
                     .foregroundStyle(.white)
                     .tint(BrandPalette.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(BrandPalette.background)
             } else if let previewFailure {
                 VStack(spacing: 12) {
                     LText(previewFailure.messageKey)
@@ -1173,8 +1246,6 @@ struct SharePanelView: View {
                 }
                 .foregroundStyle(.white)
                 .tint(BrandPalette.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(BrandPalette.background)
             } else {
                 ContentUnavailableView {
                     Image(systemName: "photo.on.rectangle.angled")
@@ -1184,11 +1255,22 @@ struct SharePanelView: View {
                 }
                 .foregroundStyle(.white)
                 .tint(BrandPalette.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(BrandPalette.background)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(BrandPalette.background)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.semantic(.separator).opacity(0.28), lineWidth: 0.5)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(panelSurfaceBackground)
         #if !os(macOS)
         .fullScreenCover(isPresented: $showingFullscreenPreview) {
             fullscreenViewer
@@ -1212,10 +1294,13 @@ struct SharePanelView: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 30))
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .padding(20)
+            .padding(16)
         }
+        .preferredColorScheme(.dark)
     }
     #endif
 
@@ -1927,6 +2012,9 @@ private struct ShareStyleConfigurator: View {
                 }
             }
             .navigationTitle(L10n.tr("share.styleSettings", lang: language))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("common.done", lang: language)) {

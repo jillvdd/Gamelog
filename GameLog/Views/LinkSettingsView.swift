@@ -29,12 +29,16 @@ struct LinkSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
     private var steamGridDBKey: String { artworkCredentials.value }
     @AppStorage(UserCustomization.autoBackupKey) private var autoBackup = true
-    /// iOS 的页标题按「隐藏上方毛玻璃」惯例可置空（同 `StatsView`）；macOS 不用它，
-    /// 标题由 `Window` 场景给（见下）。
+    #if os(macOS)
+    /// macOS 专属偏好键；iOS 始终显示完整导航栏标题，不受备份同步过来的 macOS 键值影响。
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
+    #else
+    @State private var viewportWidth: CGFloat = 0
+    #endif
 
     /// 导出只导出游戏与分组（备份 DTO 的入口参数），这两条查询**只**被备份路径用。
     @Query(sort: \Game.createdAt) private var games: [Game]
@@ -98,9 +102,16 @@ struct LinkSettingsView: View {
             #if DEBUG
             .modifier(AdaptivePreviewScroll())
             #endif
+            #if os(macOS)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
-            #if os(iOS)
+            #else
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if abs(viewportWidth - width) > 0.5 {
+                    viewportWidth = width
+                }
+            }
+            .contentMargins(.horizontal, wideHorizontalMargin, for: .scrollContent)
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             #endif
             .toolbar {
@@ -122,7 +133,8 @@ struct LinkSettingsView: View {
             #if os(macOS)
             .modifier(BackupNavigationTitle(enabled: backupOnly, title: L10n.tr("settings.dataBackups", lang: language)))
             #else
-            .navigationTitle(backupOnly ? L10n.tr("settings.dataBackups", lang: language) : (hideToolbarGlass ? "" : L10n.tr("links.title", lang: language)))
+            .navigationTitle(L10n.tr(backupOnly ? "settings.dataBackups" : "links.title", lang: language))
+            .navigationBarTitleDisplayMode(backupOnly ? .inline : .automatic)
             #endif
         }
         .sheet(isPresented: $showingAdd) {
@@ -140,24 +152,26 @@ struct LinkSettingsView: View {
         .onAppear { if !backupOnly { validateKey() } }
         .onChange(of: steamGridDBKey) { _, _ in if !backupOnly { validateKey() } }
         .onChange(of: autoBackup) { _, enabled in if enabled { AutoBackup.shared.scheduleWrite() } }
+        .onChange(of: showingImportConfirm) { _, isPresented in
+            if !isPresented { pendingImportURL = nil }
+        }
         .onDisappear { keyValidationTask?.cancel() }
-        .confirmationDialog(
+        .platformConfirmDialog(
             L10n.tr("common.confirm", lang: language),
             isPresented: $showingImportConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.tr("common.confirm", lang: language)) {
-                if let url = pendingImportURL {
-                    pendingImportURL = nil
-                    importBackupData(from: url, requestAccess: true)
-                } else {
-                    importBackup()
+            message: L10n.tr("backup.importConfirm", lang: language),
+            cancelTitle: L10n.tr("common.cancel", lang: language),
+            actions: [
+                ConfirmAction(title: L10n.tr("common.confirm", lang: language)) {
+                    if let url = pendingImportURL {
+                        pendingImportURL = nil
+                        importBackupData(from: url, requestAccess: true)
+                    } else {
+                        importBackup()
+                    }
                 }
-            }
-            Button(L10n.tr("common.cancel", lang: language), role: .cancel) { pendingImportURL = nil }
-        } message: {
-            LText("backup.importConfirm")
-        }
+            ]
+        )
         .platformConfirmDialog(
             L10n.tr("common.confirm", lang: language),
             isPresented: $showingAutoRestoreConfirm,
@@ -171,36 +185,68 @@ struct LinkSettingsView: View {
 
     // MARK: - 分区
 
+    #if os(iOS)
+    private var wideHorizontalMargin: CGFloat? {
+        guard viewportWidth > 720 else { return nil }
+        return max(20, (viewportWidth - 680) / 2)
+    }
+    #endif
+
+    private var steamGridDBField: some View {
+        Group {
+            if showKey {
+                TextField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
+            } else {
+                SecureField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+    }
+
+    @ViewBuilder
+    private var steamGridDBActionButtons: some View {
+        Button {
+            showKey.toggle()
+        } label: {
+            Image(systemName: showKey ? "eye.slash" : "eye")
+        }
+        .appStandardButton()
+        .help(L10n.tr(showKey ? "links.hideKey" : "links.showKey", lang: language))
+        .accessibilityLabel(L10n.tr(showKey ? "links.hideKey" : "links.showKey", lang: language))
+
+        Button {
+            copyKey()
+        } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .appStandardButton()
+        .help(L10n.tr("links.copyKey", lang: language))
+        .accessibilityLabel(L10n.tr("links.copyKey", lang: language))
+    }
+
     private var steamGridDBSection: some View {
         Section {
-            HStack(spacing: 8) {
-                Group {
-                    if showKey {
-                        TextField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
-                    } else {
-                        SecureField(L10n.tr("links.steamGridDBKey", lang: language), text: artworkCredentials.binding)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    steamGridDBField
+                    HStack(spacing: 10) {
+                        steamGridDBActionButtons
+                        Spacer(minLength: 0)
+                        if keyStatus != .idle {
+                            keyStatusIcon
+                                .frame(width: 20, height: 20)
+                        }
                     }
                 }
-                .textFieldStyle(.roundedBorder)
-
-                Button {
-                    showKey.toggle()
-                } label: {
-                    Image(systemName: showKey ? "eye.slash" : "eye")
+            } else {
+                HStack(spacing: 8) {
+                    steamGridDBField
+                    steamGridDBActionButtons
+                    if keyStatus != .idle {
+                        keyStatusIcon
+                            .frame(width: 20, height: 20)
+                    }
                 }
-                .appStandardButton()
-                .help(L10n.tr(showKey ? "links.hideKey" : "links.showKey", lang: language))
-
-                Button {
-                    copyKey()
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                }
-                .appStandardButton()
-                .help(L10n.tr("links.copyKey", lang: language))
-
-                keyStatusIcon
-                    .frame(width: 20, height: 20)
             }
         } header: {
             Text(verbatim: L10n.tr("links.steamgriddb", lang: language))
@@ -226,6 +272,7 @@ struct LinkSettingsView: View {
                     }
                 }
             }
+            #if os(macOS)
             WrappingLayout(spacing: 8, lineSpacing: 8) {
                 if !liveAccounts.isEmpty {
                     Button { syncAll() } label: {
@@ -241,6 +288,18 @@ struct LinkSettingsView: View {
                 .appStandardButton()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            #else
+            if !liveAccounts.isEmpty {
+                Button { syncAll() } label: {
+                    Label(L10n.tr("account.syncAll", lang: language),
+                          systemImage: AccountUI.syncIcon)
+                }
+                .disabled(anyAccountSyncing)
+            }
+            Button { showingAdd = true } label: {
+                Label(L10n.tr("account.add", lang: language), systemImage: "plus")
+            }
+            #endif
             if let banner {
                 Text(verbatim: banner)
                     .font(.callout)
@@ -262,6 +321,7 @@ struct LinkSettingsView: View {
 
             backupInfoRow
 
+            #if os(macOS)
             WrappingLayout(spacing: 8, lineSpacing: 8) {
                 Button(L10n.tr("backup.backupNow", lang: language)) { backupNow() }
                     .appStandardButton()
@@ -271,7 +331,6 @@ struct LinkSettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             WrappingLayout(spacing: 8, lineSpacing: 8) {
-                #if os(macOS)
                 Button(L10n.tr("backup.export", lang: language)) { export() }
                     .appStandardButton()
                     .disabled(isExporting)
@@ -290,17 +349,17 @@ struct LinkSettingsView: View {
                 }
                 Button(L10n.tr("backup.import", lang: language)) { showingImportConfirm = true }
                     .appStandardButton()
-                #else
-                // iOS：导出分享单由 prepareBackupShare 直接以 UIKit 呈现（不走 SwiftUI sheet，
-                // 规避 sheet 首次弹出为空白、需先弹其他窗「预热」的问题）。
-                Button(L10n.tr("backup.export", lang: language)) { prepareBackupShare() }
-                    .appStandardButton()
-                    .disabled(isExporting)
-                Button(L10n.tr("backup.import", lang: language)) { importBackup() }
-                    .appStandardButton()
-                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            #else
+            Button(L10n.tr("backup.backupNow", lang: language)) { backupNow() }
+            Button(L10n.tr("backup.autobackupRestore", lang: language)) { showingAutoRestoreConfirm = true }
+            // iOS：导出分享单由 prepareBackupShare 直接以 UIKit 呈现（不走 SwiftUI sheet，
+            // 规避 sheet 首次弹出为空白、需先弹其他窗「预热」的问题）。
+            Button(L10n.tr("backup.export", lang: language)) { prepareBackupShare() }
+                .disabled(isExporting)
+            Button(L10n.tr("backup.import", lang: language)) { importBackup() }
+            #endif
             if let statusMessage {
                 Text(verbatim: statusMessage)
                     .font(.callout)

@@ -397,19 +397,13 @@ struct GameEditView: View {
             }
 
             Section(L10n.tr("game.name", lang: language)) {
-                LabeledContent(L10n.tr("game.nameEn", lang: language)) {
-                    BorderedTextField(text: $name, placeholder: L10n.tr("game.nameEn", lang: language))
-                        .id("validation.name")
-                        // 用 `.task(id:)` 而非 `.onChange`：输入框重渲染会丢尾随空格，NSTextField 封装已规避。
-                        // id 用 `searchName`（不是 `name`）：只填了中文名的游戏也要能自动匹配配图。
-                        .task(id: searchName) { await debouncedAutoMatch(searchName) }
-                }
-                LabeledContent(L10n.tr("game.nameZh", lang: language)) {
-                    BorderedTextField(text: $nameZh, placeholder: L10n.tr("game.nameZh", lang: language))
-                }
-                LabeledContent(L10n.tr("game.nameJa", lang: language)) {
-                    BorderedTextField(text: $nameJa, placeholder: L10n.tr("game.nameJa", lang: language))
-                }
+                formTextFieldRow(L10n.tr("game.nameEn", lang: language), text: $name)
+                    .id("validation.name")
+                    // 用 `.task(id:)` 而非 `.onChange`：输入框重渲染会丢尾随空格，NSTextField 封装已规避。
+                    // id 用 `searchName`（不是 `name`）：只填了中文名的游戏也要能自动匹配配图。
+                    .task(id: searchName) { await debouncedAutoMatch(searchName) }
+                formTextFieldRow(L10n.tr("game.nameZh", lang: language), text: $nameZh)
+                formTextFieldRow(L10n.tr("game.nameJa", lang: language), text: $nameJa)
 
                 // 别名
                 VStack(alignment: .leading, spacing: 6) {
@@ -422,70 +416,77 @@ struct GameEditView: View {
                                 ForEach(aliases, id: \.self) { alias in
                                     HStack(spacing: 4) {
                                         Text(verbatim: alias)
+                                            .font(.caption)
                                         Button {
                                             aliases.removeAll { $0 == alias }
                                         } label: {
                                             Image(systemName: "xmark.circle.fill")
-                                                #if !os(macOS)
-                                                .frame(width: 44, height: 44)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .padding(.vertical, 2)
+                                                .padding(.leading, 2)
                                                 .contentShape(Rectangle())
-                                                #endif
                                         }
                                         .buttonStyle(.plain)
                                         .accessibilityLabel(L10n.tr("game.removeAlias", [alias], lang: language))
-                                        .foregroundStyle(.secondary)
                                     }
-                                    .font(.system(size: 12))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
+                                    .padding(.leading, 10)
+                                    .padding(.trailing, 7)
+                                    .padding(.vertical, 5)
                                     .background(Capsule().fill(Color.accentColor.opacity(0.14)))
                                 }
                             }
+                            .padding(.vertical, 1)
                         }
                     }
                     HStack(spacing: 8) {
+                        #if os(macOS)
                         BorderedTextField(
                             text: $aliasInput,
                             placeholder: L10n.tr("game.aliasPlaceholder", lang: language),
                             onSubmit: addAlias
                         )
+                        #else
+                        TextField(L10n.tr("game.aliasPlaceholder", lang: language), text: $aliasInput)
+                            .onSubmit(addAlias)
+                        #endif
                         Button(L10n.tr("game.aliasAdd", lang: language)) { addAlias() }
+                            #if os(iOS)
+                            .buttonStyle(.borderless)
+                            #endif
                             .disabled(aliasInput.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
+                .padding(.vertical, 2)
 
                 optionalDateRow(titleKey: "game.releaseDate", isOn: $hasReleaseDate, selection: $releaseDate)
 
-                LabeledContent(L10n.tr("game.developer", lang: language)) {
-                    BorderedTextField(text: $developer, placeholder: L10n.tr("game.developer", lang: language))
-                }
-                LabeledContent(L10n.tr("game.publisher", lang: language)) {
-                    BorderedTextField(text: $publisher, placeholder: L10n.tr("game.publisher", lang: language))
-                }
-                LabeledContent(L10n.tr("game.genre", lang: language)) {
-                    BorderedTextField(text: $genre, placeholder: L10n.tr("game.genre", lang: language))
-                }
+                formTextFieldRow(L10n.tr("game.developer", lang: language), text: $developer)
+                formTextFieldRow(L10n.tr("game.publisher", lang: language), text: $publisher)
+                formTextFieldRow(L10n.tr("game.genre", lang: language), text: $genre)
+            }
 
-                // 分组
-                let liveGroups = allGroups.filter(\.isLive)
-                if !liveGroups.isEmpty {
-                    Section {
-                        ForEach(liveGroups) { group in
-                            Toggle(group.name, isOn: Binding(
-                                get: { groupIDs.contains(group.persistentModelID) },
-                                set: { on in
-                                    if on { groupIDs.insert(group.persistentModelID) }
-                                    else { groupIDs.remove(group.persistentModelID) }
-                                }
-                            ))
-                        }
-                    } header: {
-                        Text(verbatim: L10n.tr("game.groups", lang: language))
+            // 分组
+            let liveGroups = allGroups.filter(\.isLive)
+            if !liveGroups.isEmpty {
+                Section {
+                    ForEach(liveGroups) { group in
+                        Toggle(group.name, isOn: Binding(
+                            get: { groupIDs.contains(group.persistentModelID) },
+                            set: { on in
+                                if on { groupIDs.insert(group.persistentModelID) }
+                                else { groupIDs.remove(group.persistentModelID) }
+                            }
+                        ))
                     }
+                } header: {
+                    Text(verbatim: L10n.tr("game.groups", lang: language))
                 }
+            }
 
-                // 五类图：kind 表驱动（封面恒显示；其余 Toggle 门控，关 = 保存时清空）。
-                // 接线（开关触发/改名触发自动匹配、面板与选图器、删除）全部由 kind 参数化。
+            // 五类图：kind 表驱动（封面恒显示；其余 Toggle 门控，关 = 保存时清空）。
+            // 接线（开关触发/改名触发自动匹配、面板与选图器、删除）全部由 kind 参数化。
+            Section {
                 ForEach(ArtworkKind.allCases.filter { !$0.isToggleGated }) { kind in
                     artworkRow(kind)
                 }
@@ -511,9 +512,15 @@ struct GameEditView: View {
 
             // 评价
             Section {
+                #if os(macOS)
                 BorderedTextField(text: $reviewTitle, placeholder: L10n.tr("game.reviewTitleShortPlaceholder", lang: language))
                     .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
                     .id("validation.review")
+                #else
+                TextField(L10n.tr("game.reviewTitleShortPlaceholder", lang: language), text: $reviewTitle)
+                    .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
+                    .id("validation.review")
+                #endif
                 BorderedTextEditor(text: $reviewBody, minHeight: 140)
             } header: {
                 Text(verbatim: L10n.tr("game.reviewTitle", lang: language))
@@ -525,9 +532,11 @@ struct GameEditView: View {
                 Section {
                     Toggle(L10n.tr("game.createHolding", lang: language), isOn: $createHolding)
                     if createHolding {
-                        LabeledContent(L10n.tr("copy.version", lang: language)) {
-                            BorderedTextField(text: $holdingVersion, placeholder: L10n.tr("copy.versionPlaceholder", lang: language))
-                        }
+                        formTextFieldRow(
+                            L10n.tr("copy.version", lang: language),
+                            text: $holdingVersion,
+                            placeholder: L10n.tr("copy.versionPlaceholder", lang: language)
+                        )
                         Stepper(value: $holdingCount, in: 1...999) {
                             HStack {
                                 LText("copy.count")
@@ -552,28 +561,37 @@ struct GameEditView: View {
                             collapsible: true,
                             value: $holdingPlatform
                         )
+                        #if os(macOS)
                         LabeledContent("\(L10n.tr("copy.price", lang: language)) (\(holdingCurrency.rawValue))") {
                             BorderedTextField(text: $holdingPriceText, placeholder: "0")
                                 .id("validation.price")
-                                #if os(macOS)
                                 .frame(width: 160)
-                                #else
-                                .frame(maxWidth: .infinity)
-                                #endif
                         }
                         LabeledContent("\(L10n.tr("copy.estValue", lang: language)) (\(holdingCurrency.rawValue))") {
                             BorderedTextField(text: $holdingEstText, placeholder: "0")
                                 .id("validation.estimate")
-                                #if os(macOS)
                                 .frame(width: 160)
-                                #else
-                                .frame(maxWidth: .infinity)
-                                #endif
                         }
+                        #else
+                        formTextFieldRow(
+                            "\(L10n.tr("copy.price", lang: language)) (\(holdingCurrency.rawValue))",
+                            text: $holdingPriceText,
+                            placeholder: "0"
+                        )
+                        .id("validation.price")
+                        formTextFieldRow(
+                            "\(L10n.tr("copy.estValue", lang: language)) (\(holdingCurrency.rawValue))",
+                            text: $holdingEstText,
+                            placeholder: "0"
+                        )
+                        .id("validation.estimate")
+                        #endif
                         optionalDateRow(titleKey: "copy.purchaseDate", isOn: $holdingHasDate, selection: $holdingDate)
-                        LabeledContent(L10n.tr("copy.notes", lang: language)) {
-                            BorderedTextField(text: $holdingNotes, placeholder: L10n.tr("copy.notesPlaceholder", lang: language))
-                        }
+                        formTextFieldRow(
+                            L10n.tr("copy.notes", lang: language),
+                            text: $holdingNotes,
+                            placeholder: L10n.tr("copy.notesPlaceholder", lang: language)
+                        )
                     }
                 } header: {
                     Text(verbatim: L10n.tr("game.holdingArchive", lang: language))
@@ -591,14 +609,12 @@ struct GameEditView: View {
                         category: .degree,
                         value: $degree
                     )
-                    LabeledContent(L10n.tr("completion.playtime", lang: language)) {
-                        BorderedTextField(
-                            text: $playtimeText,
-                            placeholder: L10n.tr("completion.playtime", lang: language),
-                            isEnabled: !playtimeIsNone
-                        )
-                        .id("validation.playtime")
-                    }
+                    formTextFieldRow(
+                        L10n.tr("completion.playtime", lang: language),
+                        text: $playtimeText,
+                        isEnabled: !playtimeIsNone
+                    )
+                    .id("validation.playtime")
                     Toggle(L10n.tr("completion.noPlaytime", lang: language), isOn: $playtimeIsNone)
                     VStack(alignment: .leading, spacing: 6) {
                         LText("copy.notes")
@@ -628,6 +644,9 @@ struct GameEditView: View {
         .frame(minWidth: 560, minHeight: 600)
         #endif
         .navigationTitle(isCreating ? L10n.tr("title.newGame", lang: language) : L10n.tr("title.editGame", lang: language))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
@@ -678,6 +697,32 @@ struct GameEditView: View {
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)
         }
+    }
+
+    // MARK: - 表单文本行（macOS 保持 LabeledContent + BorderedTextField；iOS 统一无边框上下排布，杜绝中英文行型割裂与白卡套灰框）
+
+    @ViewBuilder
+    private func formTextFieldRow(
+        _ title: String,
+        text: Binding<String>,
+        placeholder: String? = nil,
+        isEnabled: Bool = true
+    ) -> some View {
+        #if os(macOS)
+        LabeledContent(title) {
+            BorderedTextField(text: text, placeholder: placeholder ?? title, isEnabled: isEnabled)
+        }
+        #else
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(placeholder ?? title, text: text)
+                .disabled(!isEnabled)
+                .opacity(isEnabled ? 1 : 0.45)
+        }
+        .padding(.vertical, 2)
+        #endif
     }
 
     // MARK: - 可选日期行（开关 + 原生紧凑日期选择器，避免重复标签）
@@ -1065,79 +1110,120 @@ struct ArtworkRow: View {
     }
 
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @ObservedObject private var artworkCredentials = ArtworkCredentials.shared
     private var steamGridDBKey: String { artworkCredentials.value }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let data, let image = AppImage(data: data) {
-                    if let aspect {
-                        // 预览**所见即库内所得**：判据与库里各处共用一处
-                        // `AppImage.letterboxes(inBoxAspect:)` —— 比这个槽位宽的图（导入的横图）
-                        // 完整显示、上下留空，与网格卡 / 详情页一致；比槽位窄的（竖版封面、
-                        // 1:1 图标）照旧填满裁切。
-                        Image(appImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: image.letterboxes(inBoxAspect: CGFloat(aspect)) ? .fit : .fill)
-                            .aspectRatio(aspect, contentMode: .fit)
-                    } else {
-                        // Logo 等透明 PNG：contain 显示 + 固定浅灰衬底（白 logo 在纯白衬底上会隐形，
-                        // 浅灰在深浅色模式下都能衬托白/彩色 logo），描边标出边界。
-                        // 宽高必须同时给定：只给高度时宽度无约束，宽幅 logo 会溢出被居中裁掉两侧。
-                        Image(appImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .padding(6)
-                            .background(Rectangle().fill(Color(red: 0.88, green: 0.88, blue: 0.90)))
-                            .overlay(Rectangle().strokeBorder(Color.semantic(.separator), lineWidth: 0.5))
-                            .frame(width: thumbWidth, height: thumbWidth)
-                    }
-                } else {
-                    ZStack {
-                        Rectangle().fill(Color.semantic(.quaternarySystemFill))
-                        Image(systemName: "photo")
-                            .foregroundStyle(.tertiary)
-                    }
-                    .aspectRatio(aspect ?? 1, contentMode: .fit)
-                }
-            }
-            .frame(width: thumbWidth)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                if isAutoMatching {
-                    ZStack {
-                        Color.black.opacity(0.35)
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-            }
+    private var isWideArtwork: Bool {
+        (aspect ?? 0) >= 1.8
+    }
 
+    private var stacksVertically: Bool {
+        if dynamicTypeSize.isAccessibilitySize { return true }
+        #if os(iOS)
+        if horizontalSizeClass == .compact && isWideArtwork {
+            return true
+        }
+        #endif
+        return false
+    }
+
+    var body: some View {
+        if stacksVertically {
             VStack(alignment: .leading, spacing: 10) {
                 LText(titleKey)
                     .font(.callout.weight(.medium))
-                Button(L10n.tr("game.chooseCover", lang: language), action: onPick)
-                    .appStandardButton()
-                    .controlSize(.small)
-                #if os(macOS)
-                if let onPickFromLibrary {
-                    Button(L10n.tr("image.photoLibrary", lang: language), action: onPickFromLibrary)
-                        .appStandardButton()
-                        .controlSize(.small)
-                }
-                #endif
-                Button(L10n.tr(searchCoverTitleKey, lang: language), action: onSearch)
-                    .appStandardButton()
-                    .controlSize(.small)
-                    .disabled(steamGridDBKey.isEmpty)
-                if data != nil {
-                    Button(L10n.tr("common.delete", lang: language), role: .destructive, action: onDelete)
-                        .appStandardButton()
-                        .controlSize(.small)
+                thumbnail(fullWidth: isWideArtwork)
+                actionButtons
+            }
+            .padding(.vertical, 2)
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                thumbnail(fullWidth: false)
+                VStack(alignment: .leading, spacing: 10) {
+                    LText(titleKey)
+                        .font(.callout.weight(.medium))
+                    actionButtons
                 }
             }
+        }
+    }
+
+    private func thumbnail(fullWidth: Bool) -> some View {
+        Group {
+            if let data, let image = AppImage(data: data) {
+                if let aspect {
+                    // 预览**所见即库内所得**：判据与库里各处共用一处
+                    // `AppImage.letterboxes(inBoxAspect:)` —— 比这个槽位宽的图（导入的横图）
+                    // 完整显示、上下留空，与网格卡 / 详情页一致；比槽位窄的（竖版封面、
+                    // 1:1 图标）照旧填满裁切。
+                    Color.clear
+                        .aspectRatio(aspect, contentMode: .fit)
+                        .overlay {
+                            Image(appImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: image.letterboxes(inBoxAspect: CGFloat(aspect)) ? .fit : .fill)
+                        }
+                        .clipped()
+                } else {
+                    // Logo 等透明 PNG：contain 显示 + 固定浅灰衬底（白 logo 在纯白衬底上会隐形，
+                    // 浅灰在深浅色模式下都能衬托白/彩色 logo），描边标出边界。
+                    // 宽高必须同时给定：只给高度时宽度无约束，宽幅 logo 会溢出被居中裁掉两侧。
+                    Image(appImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(6)
+                        .background(Rectangle().fill(Color(red: 0.88, green: 0.88, blue: 0.90)))
+                        .overlay(Rectangle().strokeBorder(Color.semantic(.separator), lineWidth: 0.5))
+                        .frame(width: thumbWidth, height: thumbWidth)
+                }
+            } else {
+                ZStack {
+                    Rectangle().fill(Color.semantic(.quaternarySystemFill))
+                    Image(systemName: "photo")
+                        .foregroundStyle(.tertiary)
+                }
+                .aspectRatio(aspect ?? 1, contentMode: .fit)
+            }
+        }
+        .frame(width: fullWidth ? nil : thumbWidth)
+        .frame(maxWidth: fullWidth ? .infinity : nil)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            if isAutoMatching {
+                ZStack {
+                    Color.black.opacity(0.35)
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        Button(L10n.tr("game.chooseCover", lang: language), action: onPick)
+            .appStandardButton()
+            .controlSize(.small)
+        #if os(macOS)
+        if let onPickFromLibrary {
+            Button(L10n.tr("image.photoLibrary", lang: language), action: onPickFromLibrary)
+                .appStandardButton()
+                .controlSize(.small)
+        }
+        #endif
+        Button(L10n.tr(searchCoverTitleKey, lang: language), action: onSearch)
+            .appStandardButton()
+            .controlSize(.small)
+            .disabled(steamGridDBKey.isEmpty)
+        if data != nil {
+            Button(L10n.tr("common.delete", lang: language), role: .destructive, action: onDelete)
+                .appStandardButton()
+                .controlSize(.small)
         }
     }
 }

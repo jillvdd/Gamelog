@@ -29,6 +29,7 @@ struct GroupPickerSheet: View {
     }
 
     private var content: some View {
+        #if os(macOS)
         VStack(alignment: .leading, spacing: 16) {
             Text(verbatim: game.displayName(for: language))
                 .font(.headline)
@@ -66,9 +67,42 @@ struct GroupPickerSheet: View {
         }
         .padding(20)
         .frame(width: 320)
-        #if os(macOS)
         // Esc 关面板：即时落库的面板没有 cancelAction 按钮，不接管的话 Esc 完全没反应。
         .onExitCommand { dismiss() }
+        #else
+        NavigationStack {
+            Group {
+                if liveGroups.isEmpty {
+                    ContentUnavailableView(
+                        L10n.tr("group.noneAvailable", lang: language),
+                        systemImage: "folder"
+                    )
+                } else {
+                    List {
+                        Section {
+                            ForEach(liveGroups) { group in
+                                Toggle(isOn: binding(for: group)) {
+                                    Text(verbatim: group.name)
+                                        .lineLimit(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        } header: {
+                            Text(verbatim: game.displayName(for: language))
+                                .textCase(nil)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L10n.tr("game.groups", lang: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.done", lang: language)) { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
         #endif
     }
 

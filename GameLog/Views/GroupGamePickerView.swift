@@ -7,6 +7,7 @@ import SwiftData
 struct GroupGamePickerView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dismiss) private var dismiss
     let group: GameGroup
 
     @Query(sort: \Game.createdAt) private var games: [Game]
@@ -50,21 +51,34 @@ struct GroupGamePickerView: View {
         }
     }
 
+    private var liveMemberCount: Int {
+        guard group.isLive else { return 0 }
+        return group.games.filter(\.isLive).count
+    }
+
     var body: some View {
         Group {
             if group.isLive {
                 content
             } else {
-                Color.clear
+                Color.clear.onAppear { dismiss() }
             }
         }
     }
 
     private var content: some View {
+        #if os(macOS)
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "\(group.name) · \(L10n.tr("group.memberCount", [group.games.count], lang: language))")
-                .font(.headline)
-                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: group.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(verbatim: L10n.tr("group.memberCount", [liveMemberCount], lang: language))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
 
             HStack(spacing: 8) {
                 BorderedTextField(text: $searchText, placeholder: L10n.tr("group.pickSearch", lang: language))
@@ -80,25 +94,86 @@ struct GroupGamePickerView: View {
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110, maximum: 150), spacing: 10)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110, maximum: 150), spacing: 10, alignment: .top)], spacing: 12) {
                         ForEach(visibleGames) { game in
                             cell(for: game)
                         }
                     }
                     .padding(2)
                 }
-                #if os(macOS)
                 .frame(maxHeight: 460)
-                #else
-                .frame(maxHeight: .infinity)
-                #endif
             }
         }
         .padding(16)
-        #if os(macOS)
         .frame(width: 460)
         #else
-        .frame(maxWidth: .infinity)
+        NavigationStack {
+            Group {
+                if visibleGames.isEmpty {
+                    ContentUnavailableView(
+                        L10n.tr("library.noResult", lang: language),
+                        systemImage: "magnifyingglass"
+                    )
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(verbatim: L10n.tr("group.memberCount", [liveMemberCount], lang: language))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                Spacer(minLength: 8)
+                                if let platformFilter {
+                                    HStack(spacing: 6) {
+                                        PlatformIcon(platform: platformFilter, size: 14)
+                                        Text(verbatim: Presets.display(platformFilter, category: .platform, language: language))
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        Button {
+                                            self.platformFilter = nil
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel(L10n.tr("library.clearFilter", lang: language))
+                                    }
+                                }
+                            }
+
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 10, alignment: .top)],
+                                spacing: 12
+                            ) {
+                                ForEach(visibleGames) { game in
+                                    cell(for: game)
+                                }
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+            .navigationTitle(group.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: L10n.tr("group.pickSearch", lang: language)
+            )
+            .toolbar {
+                if !platforms.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        platformMenu
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.done", lang: language)) { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
         #endif
     }
 
@@ -122,8 +197,10 @@ struct GroupGamePickerView: View {
                 }
                 Text(verbatim: game.displayName(for: language))
                     .font(.caption)
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
             }
             .contentShape(Rectangle())
@@ -185,6 +262,7 @@ struct GroupGamePickerView: View {
                 }
             }
         } label: {
+            #if os(macOS)
             HStack(spacing: 4) {
                 if let platformFilter {
                     PlatformIcon(platform: platformFilter, size: 14)
@@ -193,11 +271,17 @@ struct GroupGamePickerView: View {
                 Text(verbatim: platformMenuLabel)
                     .lineLimit(1)
             }
+            #else
+            Label(
+                platformMenuLabel,
+                systemImage: platformFilter == nil
+                    ? "line.3.horizontal.decrease"
+                    : "line.3.horizontal.decrease.circle.fill"
+            )
+            #endif
         }
         #if os(macOS)
         .fixedSize()
-        #else
-        .frame(maxWidth: 140)
         #endif
         .help(L10n.tr("library.filterPlatform", lang: language))
     }

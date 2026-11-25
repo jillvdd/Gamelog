@@ -91,6 +91,13 @@ struct LibraryView: View {
     @State private var mergeSourceGame: Game?
     @State private var showingNewGame = false
     @State private var showingShare = false
+    #if os(iOS)
+    private enum SidebarCollectionInfoTarget: Identifiable {
+        case stats, review
+        var id: Self { self }
+    }
+    @State private var sidebarInfoTarget: SidebarCollectionInfoTarget?
+    #endif
 
     private var sortOption: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .completionDate }
 
@@ -256,6 +263,9 @@ struct LibraryView: View {
         mergeSourceGame = nil
         showingNewGame = false
         showingShare = false
+        #if os(iOS)
+        sidebarInfoTarget = nil
+        #endif
     }
 
     // MARK: - 分组视图（游戏 + 底部统计/评价）
@@ -721,6 +731,14 @@ struct LibraryView: View {
             // 传引用会让它拿旧对象再渲染一帧（见 GameMergeSheet 的说明）。
             GameMergeSheet(sourceID: game.persistentModelID)
         }
+        #if os(iOS)
+        .sheet(item: Binding(
+            get: { libraryReplacing ? nil : sidebarInfoTarget },
+            set: { sidebarInfoTarget = $0 }
+        )) { target in
+            sidebarCollectionInfoSheet(target: target)
+        }
+        #endif
         .platformConfirmDialog(
             L10n.tr("common.confirmDelete", lang: language),
             isPresented: Binding(
@@ -773,17 +791,159 @@ struct LibraryView: View {
     }
 
     private var sidebarHeading: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                accessibilitySidebarHeading
-            } else {
-                standardSidebarHeading
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    accessibilitySidebarHeading
+                } else {
+                    standardSidebarHeading
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, (groupFilter?.isLive == true || favoritesOnly) ? 4 : 8)
+            #if os(iOS)
+            sidebarCollectionTrigger
+            #endif
+            Divider()
+        }
+        .background(.bar)
+    }
+
+    #if os(iOS)
+    private var sidebarCollectionAverageScore: Double? {
+        let source: [Game]
+        if let group = groupFilter, group.isLive {
+            source = group.games.filter(\.isLive)
+        } else if favoritesOnly {
+            source = allFavorites
+        } else {
+            return nil
+        }
+        let scores = source.compactMap(\.libraryScore)
+        guard !scores.isEmpty else { return nil }
+        return ScoreMath.roundScore(scores.reduce(0, +) / Double(scores.count))
+    }
+
+    @ViewBuilder
+    private var sidebarCollectionTrigger: some View {
+        if groupFilter?.isLive == true || favoritesOnly {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        sidebarStatsButton
+                        if groupFilter?.isLive == true {
+                            sidebarReviewButton
+                        }
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            sidebarStatsButton
+                            Spacer(minLength: 4)
+                            if groupFilter?.isLive == true {
+                                sidebarReviewButton
+                            } else if let avg = sidebarCollectionAverageScore {
+                                Text(verbatim: String(format: "%.1f", avg))
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            sidebarStatsButton
+                            if groupFilter?.isLive == true {
+                                sidebarReviewButton
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private var sidebarStatsButton: some View {
+        Button {
+            sidebarInfoTarget = .stats
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "chart.bar")
+                Text(verbatim: L10n.tr("group.stats", lang: language))
+                    .lineLimit(1)
+                if groupFilter?.isLive == true, let avg = sidebarCollectionAverageScore {
+                    Text(verbatim: String(format: "%.1f", avg))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.secondary)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var sidebarReviewButton: some View {
+        Button {
+            sidebarInfoTarget = .review
+        } label: {
+            Label(L10n.tr("group.review", lang: language), systemImage: "text.alignleft")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func sidebarCollectionInfoSheet(target: SidebarCollectionInfoTarget) -> some View {
+        NavigationStack {
+            Group {
+                if let group = groupFilter {
+                    if group.isLive {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 24) {
+                                    GroupStatsSection(group: group)
+                                        .id(SidebarCollectionInfoTarget.stats)
+                                    GroupReviewSection(group: group)
+                                        .id(SidebarCollectionInfoTarget.review)
+                                }
+                                .padding()
+                            }
+                            .onAppear {
+                                if target == .review {
+                                    proxy.scrollTo(SidebarCollectionInfoTarget.review, anchor: .top)
+                                }
+                            }
+                        }
+                    } else {
+                        Color.clear.onAppear { sidebarInfoTarget = nil }
+                    }
+                } else if favoritesOnly {
+                    ScrollView {
+                        GroupStatsSectionContent(games: allFavorites)
+                            .padding()
+                    }
+                } else {
+                    Color.clear.onAppear { sidebarInfoTarget = nil }
+                }
+            }
+            .navigationTitle(navigationTitleText)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.done", lang: language)) { sidebarInfoTarget = nil }
+                        .fontWeight(.semibold)
+                }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(Color.semantic(.textBackground))
     }
+    #endif
 
     private var accessibilitySidebarHeading: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -881,7 +1041,35 @@ struct LibraryView: View {
     /// 库内容（不含 NavigationStack；macOS 由本视图自己的栈包装，iOS 复用外层栈）。
     private var libraryContent: some View {
         Group {
-            if let group = groupFilter {
+            if presentsAsSidebar {
+                if liveGames.isEmpty {
+                    ContentUnavailableView {
+                        Image(systemName: "gamecontroller")
+                            .font(.system(size: 48))
+                    } description: {
+                        LText("library.noGames")
+                    } actions: {
+                        Button(L10n.tr("library.addGame", lang: language)) { showingNewGame = true }
+                    }
+                } else if let group = groupFilter, !group.isLive {
+                    Color.clear
+                } else if visibleGames.isEmpty {
+                    ContentUnavailableView {
+                        Image(systemName: favoritesOnly && allFavorites.isEmpty ? "heart" : "magnifyingglass")
+                            .font(.system(size: 48))
+                    } description: {
+                        if let group = groupFilter, group.isLive, group.games.filter(\.isLive).isEmpty {
+                            LText("group.noGames")
+                        } else if favoritesOnly && allFavorites.isEmpty {
+                            LText("home.favoritesHint")
+                        } else {
+                            LText("library.noResult")
+                        }
+                    }
+                } else {
+                    sidebarLibrary
+                }
+            } else if let group = groupFilter {
                 groupContent(group: group)
             } else if favoritesOnly {
                 favoritesContent
@@ -901,10 +1089,6 @@ struct LibraryView: View {
                 } description: {
                     LText("library.noResult")
                 }
-            } else if presentsAsSidebar {
-                // Rebind the native list's scroll proxy when columns collapse or expand.
-                // Only the master list changes identity; the selected detail remains mounted.
-                sidebarLibrary.id(navigationViewport.width)
             } else {
                 #if os(iOS)
                 switch resultViewMode {
@@ -948,7 +1132,7 @@ struct LibraryView: View {
                     List {
                         if showsHomeCarousel {
                             carousel
-                                .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 2, trailing: 8))
+                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 2, trailing: 16))
                                 .listRowSeparator(.hidden)
                             // 内联标题与网格/宽卡分支同位（轮播下方、列表上方）。
                             if showsInlineHomeTitle {
@@ -1009,7 +1193,7 @@ struct LibraryView: View {
                     List {
                         if showsHomeCarousel {
                             carousel
-                                .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 2, trailing: 8))
+                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 2, trailing: 16))
                                 .listRowSeparator(.hidden)
                             allGamesHeading
                                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 0, trailing: 16))
@@ -1026,47 +1210,56 @@ struct LibraryView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if presentsAsSidebar { sidebarHeading }
             else if let resetFilter, groupFilter != nil || platform != nil || statusFilter != nil || favoritesOnly {
-                HStack {
-                    if let filterContents {
-                        Menu { filterContents } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "line.3.horizontal.decrease")
-                                Text(verbatim: navigationTitleText)
-                                Text(verbatim: "\(visibleGames.count)")
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        if let filterContents {
+                            Menu { filterContents } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "line.3.horizontal.decrease")
+                                    Text(verbatim: navigationTitleText)
+                                        .lineLimit(1)
+                                    Text(verbatim: "\(visibleGames.count)")
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(minHeight: 44).contentShape(Rectangle())
                             }
-                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        Spacer(minLength: 8)
+                        Button(action: resetFilter) {
+                            Text(verbatim: L10n.tr("library.clearFilter", lang: language))
+                                .lineLimit(1)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
                     }
-                    Spacer()
-                    Button(action: resetFilter) {
-                        Text(verbatim: L10n.tr("library.clearFilter", lang: language))
-                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                    Divider()
                 }
-                .font(.subheadline)
-                .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(Color.semantic(.textBackground))
+                .background(.bar)
             }
         }
         #if os(iOS)
         .safeAreaInset(edge: .top, spacing: 0) {
             if hasSearchQuery && !searchPresented {
-                HStack {
-                    Text(verbatim: L10n.tr("library.appliedSearch", [searchText], lang: language))
-                        .lineLimit(2)
-                    Spacer(minLength: 8)
-                    Button { searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(verbatim: L10n.tr("library.appliedSearch", [searchText], lang: language))
+                            .lineLimit(2)
+                        Spacer(minLength: 8)
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
                     }
-                    .accessibilityLabel(L10n.tr("library.clearSearch", lang: language))
+                    .font(.subheadline)
+                    .padding(.horizontal, 16)
+                    Divider()
                 }
-                .font(.subheadline)
-                .padding(.horizontal, 20)
-                .background(Color.semantic(.textBackground))
+                .background(.bar)
             }
         }
         #endif
@@ -1089,10 +1282,11 @@ struct LibraryView: View {
         #if os(macOS)
         .navigationTitle(hideToolbarGlass ? "" : navigationTitleText)
         #else
-        // Compact home uses the native library title; expanded master columns use inline titles.
+        // Compact home uses the native library title; expanded master columns and
+        // short compact-height viewports (e.g. Duo Closed Landscape) use inline titles.
         .navigationTitle(presentsAsSidebar ? "" : (isUnfilteredLibrary
             ? L10n.tr("library.homeTitle", lang: language) : navigationTitleText))
-        .navigationBarTitleDisplayMode(presentsAsSidebar ? .inline : .large)
+        .navigationBarTitleDisplayMode((presentsAsSidebar || verticalSizeClass == .compact) ? .inline : .large)
         #endif
         // 全屏毛玻璃下推 + 「隐藏上方毛玻璃」开关由全局 appToolbar() 统一处理（库/详情/统计一致）。
         .appToolbar()

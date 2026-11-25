@@ -8,16 +8,26 @@ struct StatsView: View {
     @Environment(\.appLanguageCode) private var language
     @AppStorage(CollectorCurrency.preferenceKey) private var currencyRaw = ""
     private var currency: CollectorCurrency { CollectorCurrency(rawValue: currencyRaw) ?? .defaultCurrency(for: language) }
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .title) private var metricValueSize = 25
-    @ScaledMetric(relativeTo: .title2) private var collectorValueSize = 21
-    @ScaledMetric(relativeTo: .caption) private var playtimeChartHeight = 150
+    @ScaledMetric(relativeTo: .title2) private var metricValueSize: CGFloat = 25
+    @ScaledMetric(relativeTo: .title2) private var collectorValueSize: CGFloat = 21
+    @ScaledMetric(relativeTo: .caption) private var playtimeChartHeight: CGFloat = 150
+    #if os(macOS)
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
+    #endif
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
     @State private var showingOverall = false
     @State private var rankingCategory = 0 // 0 = 评分榜, 1 = 时长榜
     @State private var selectedGame: Game?
     @State private var showAllPlatforms = false
+
+    /// 浅色模式下的深琥珀前景色（提升文字与数值对比度）；深色模式沿用品牌暖琥珀。
+    private var accentInk: Color {
+        colorScheme == .dark
+            ? BrandPalette.accent
+            : Color(red: 0.72, green: 0.35, blue: 0.03)
+    }
 
     /// 还活着的游戏。本页所有统计、图表、榜单、封面都从这单一入口取。
     private var liveGames: [Game] { games.filter(\.isLive) }
@@ -134,7 +144,11 @@ struct StatsView: View {
                 .modifier(AdaptivePreviewScroll())
                 #endif
             }
+            #if os(macOS)
             .navigationTitle(hideToolbarGlass ? "" : L10n.tr("library.stats", lang: language))
+            #else
+            .navigationTitle(L10n.tr("library.stats", lang: language))
+            #endif
             .appToolbar()
             .navigationDestination(item: Binding(
                 get: { selectedGame?.isLive == true ? selectedGame : nil },
@@ -197,8 +211,9 @@ struct StatsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: title)
-                .font(.subheadline.weight(.medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(.secondary)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -207,10 +222,13 @@ struct StatsView: View {
                     .font(.system(size: metricValueSize, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 if let unit {
                     Text(verbatim: unit)
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.secondary)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
             }
 
@@ -218,6 +236,7 @@ struct StatsView: View {
                 Text(verbatim: subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
         }
@@ -244,7 +263,7 @@ struct StatsView: View {
                         .foregroundStyle(.secondary)
                     Text(verbatim: "\(count)")
                         .font(.caption.bold().monospacedDigit())
-                        .foregroundStyle(count > 0 && status.isCompletedOrLongRunning ? BrandPalette.accent : (count == 0 ? Color.secondary : Color.primary))
+                        .foregroundStyle(count > 0 && status.isCompletedOrLongRunning ? accentInk : (count == 0 ? Color.secondary : Color.primary))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -326,7 +345,7 @@ struct StatsView: View {
                                     .foregroundStyle(.primary)
                                 Text(verbatim: "\(item.count)")
                                     .font(.subheadline.bold().monospacedDigit())
-                                    .foregroundStyle(BrandPalette.accent)
+                                    .foregroundStyle(accentInk)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
@@ -400,7 +419,7 @@ struct StatsView: View {
     // MARK: - 5. 平台生态与常玩厂商
 
     private func platformsAndStudiosSection(width: CGFloat) -> some View {
-        let isWide = width >= 620
+        let isWide = width >= 620 && !dynamicTypeSize.isAccessibilitySize
         return Group {
             if isWide {
                 HStack(alignment: .top, spacing: 12) {
@@ -454,12 +473,16 @@ struct StatsView: View {
                                     ? L10n.tr("stats.showLessPlatforms", lang: language)
                                     : String(format: L10n.tr("stats.showAllPlatforms", lang: language), platformCounts.count))
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(BrandPalette.accent)
+                                    .foregroundStyle(accentInk)
                                 Image(systemName: showAllPlatforms ? "chevron.up" : "chevron.down")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(BrandPalette.accent)
+                                    .foregroundStyle(accentInk)
                             }
+                            #if os(macOS)
                             .frame(maxWidth: .infinity, minHeight: 28, alignment: .center)
+                            #else
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+                            #endif
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -498,7 +521,8 @@ struct StatsView: View {
                                 .frame(width: 16, alignment: .leading)
                             Text(verbatim: dev.name)
                                 .font(.callout.weight(.medium))
-                                .lineLimit(1)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
                             Text(verbatim: String(format: L10n.tr("stats.gamesCountFmt", lang: language), dev.count))
@@ -541,38 +565,26 @@ struct StatsView: View {
                             .foregroundStyle(.secondary)
 
                         ForEach(Array(topCopies.enumerated()), id: \.offset) { idx, item in
-                            HStack(spacing: 10) {
-                                Text(verbatim: "\(idx + 1)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 16, alignment: .leading)
-
-                                if let g = item.copy.game, g.isLive {
-                                    Button {
-                                        selectedGame = g
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(verbatim: g.displayName(for: language))
-                                                .font(.callout.weight(.medium))
-                                                .lineLimit(1)
-                                            Text(verbatim: L10n.tr(item.copy.media.labelKey, lang: language))
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    Text(verbatim: L10n.tr(item.copy.media.labelKey, lang: language))
-                                        .font(.callout)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                            if let g = item.copy.game, g.isLive {
+                                Button {
+                                    selectedGame = g
+                                } label: {
+                                    topCopyRowContent(
+                                        rank: idx + 1,
+                                        title: g.displayName(for: language),
+                                        subtitle: L10n.tr(item.copy.media.labelKey, lang: language),
+                                        value: item.value
+                                    )
                                 }
-
-                                Text(verbatim: PriceFormat.string(item.value, currency: currency) ?? "—")
-                                    .font(.callout.bold().monospacedDigit())
-                                    .foregroundStyle(BrandPalette.accent)
+                                .buttonStyle(.plain)
+                            } else {
+                                topCopyRowContent(
+                                    rank: idx + 1,
+                                    title: L10n.tr(item.copy.media.labelKey, lang: language),
+                                    subtitle: nil,
+                                    value: item.value
+                                )
                             }
-                            .padding(.vertical, 2)
                         }
                     }
                 }
@@ -583,9 +595,43 @@ struct StatsView: View {
         }
     }
 
+    private func topCopyRowContent(rank: Int, title: String, subtitle: String?, value: Double) -> some View {
+        HStack(spacing: 10) {
+            Text(verbatim: "\(rank)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 16, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(verbatim: PriceFormat.string(value, currency: currency) ?? "—")
+                .font(.callout.bold().monospacedDigit())
+                .foregroundStyle(accentInk)
+        }
+        #if os(macOS)
+        .padding(.vertical, 2)
+        #else
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        #endif
+        .contentShape(Rectangle())
+    }
+
     @ViewBuilder
     private func collectorTilesGrid(width: CGFloat) -> some View {
-        let isWide = width >= 620 && !dynamicTypeSize.isAccessibilitySize
+        let isWide = width >= 720 && !dynamicTypeSize.isAccessibilitySize
         if isWide {
             HStack(spacing: 12) {
                 collectorTile(value: "\(totalCopyCount)", label: L10n.tr("copy.overviewEditions", lang: language))
@@ -611,28 +657,57 @@ struct StatsView: View {
             Text(verbatim: value)
                 .font(.system(size: collectorValueSize, weight: .bold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text(verbatim: label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 7. 排行榜大厅 (评分榜 / 时长榜双模式)
 
+    private var rankingCategoryPicker: some View {
+        Picker("", selection: $rankingCategory) {
+            Text(verbatim: L10n.tr("stats.rankingsScore", lang: language)).tag(0)
+            Text(verbatim: L10n.tr("stats.rankingsPlaytime", lang: language)).tag(1)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
     private func rankingsSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                LText("stats.rankings")
-                    .font(.title3.bold())
-                Spacer()
-                // 双模式切换滑块
-                Picker("", selection: $rankingCategory) {
-                    Text(verbatim: L10n.tr("stats.rankingsScore", lang: language)).tag(0)
-                    Text(verbatim: L10n.tr("stats.rankingsPlaytime", lang: language)).tag(1)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    LText("stats.rankings")
+                        .font(.title3.bold())
+                    SegmentSlider(
+                        titles: [
+                            L10n.tr("stats.rankingsScore", lang: language),
+                            L10n.tr("stats.rankingsPlaytime", lang: language)
+                        ],
+                        selection: $rankingCategory
+                    )
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 180)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        LText("stats.rankings")
+                            .font(.title3.bold())
+                            .fixedSize()
+                        Spacer(minLength: 12)
+                        rankingCategoryPicker
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        LText("stats.rankings")
+                            .font(.title3.bold())
+                        rankingCategoryPicker
+                    }
+                }
             }
 
             if rankingCategory == 0 {
@@ -684,6 +759,9 @@ struct StatsView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
+                #if !os(macOS)
+                .frame(minHeight: 44)
+                #endif
                 .appCardSurface()
                 .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
                 .contentShape(Rectangle())
@@ -693,7 +771,7 @@ struct StatsView: View {
     }
 
     private func rankingColumns(for width: CGFloat) -> [GridItem] {
-        if width >= 620 {
+        if width >= 620 && !dynamicTypeSize.isAccessibilitySize {
             return [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         }
         return [GridItem(.flexible(), spacing: 10)]
