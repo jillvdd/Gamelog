@@ -40,9 +40,9 @@ struct ReviewEditorView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let game, game.isLive {
-                editorContent(game)
+                editorContent(title: game.displayName(for: language), subtitle: reviewTitle)
             } else if let group, group.isLive {
-                editorContent(group)
+                editorContent(title: group.name, subtitle: nil)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,24 +64,23 @@ struct ReviewEditorView: View {
     }
 
     private func load() {
-        // 分组编辑：单字段 review，无题眼。编辑窗口开着时目标可能在主窗口被删（级联），
-        // 已销毁的对象不加载，避免读已失效模型。
-        // ⚠️ 判据是 `isLive`，不是 `isDeleted` —— 后者在 save() 之后会翻回 false（见 Game.isLive）。
+        // Use FetchDescriptor lookup rather than context.model(for:) so deleted targets never fault.
         if let gid = session.groupID,
-           let resolved = context.model(for: gid) as? GameGroup,
-           resolved.isLive {
+           let resolved = ((try? context.fetch(FetchDescriptor<GameGroup>())) ?? [])
+                .first(where: { $0.persistentModelID == gid && $0.isLive }) {
             group = resolved
             game = nil
             reviewTitle = ""
             controller.load(markdown: resolved.review)
             return
         }
-        // 游戏编辑（默认路径，不破坏既有行为）。
         guard let id = session.gameID,
-              let resolved = context.model(for: id) as? Game,
-              resolved.isLive else {
+              let resolved = ((try? context.fetch(FetchDescriptor<Game>())) ?? [])
+                .first(where: { $0.persistentModelID == id && $0.isLive }) else {
             game = nil
             group = nil
+            reviewTitle = ""
+            controller.load(markdown: "")
             return
         }
         game = resolved
@@ -91,17 +90,15 @@ struct ReviewEditorView: View {
     }
 
     @ViewBuilder
-    private func editorContent(_ game: Game) -> some View {
+    private func editorContent(title: String, subtitle: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 顶栏：当前游戏名 + 保存 / 取消
             HStack(alignment: .center, spacing: 12) {
-                Text(verbatim: game.displayName(for: language))
+                Text(verbatim: title)
                     .font(.title2.bold())
                     .lineLimit(1)
                     .truncationMode(.tail)
-                // 一句话评价（tagline）轻量标注
-                if !reviewTitle.isEmpty {
-                    Text(verbatim: "·  \(reviewTitle)")
+                if let subtitle, !subtitle.isEmpty {
+                    Text(verbatim: "·  \(subtitle)")
                         .font(.body)
                         .italic()
                         .foregroundStyle(.secondary)
@@ -113,7 +110,7 @@ struct ReviewEditorView: View {
                     dismissWindow()
                 }
                 .keyboardShortcut(.cancelAction)
-                    .disabled(isSaving)
+                .disabled(isSaving)
                 Button(L10n.tr("review.save", lang: language)) {
                     saveCurrent()
                 }
@@ -125,57 +122,11 @@ struct ReviewEditorView: View {
 
             Divider()
 
-            // 格式工具条：仿系统备忘录顶部，直接改选中文字样式（所见即所得）。
             formatToolbar
                 .padding(.vertical, 4)
 
             Divider()
 
-            // 大富文本书写区：占满剩余空间，像备忘录一样连续滚动。
-            ReviewRichEditorRepresentable { textView in
-                controller.register(textView)
-            }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .frame(minWidth: 640, minHeight: 480)
-    }
-
-    /// 分组版编辑内容：单字段 review，无题眼输入框。
-    @ViewBuilder
-    private func editorContent(_ group: GameGroup) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // 顶栏：当前分组名 + 保存 / 取消
-            HStack(alignment: .center, spacing: 12) {
-                Text(verbatim: group.name)
-                    .font(.title2.bold())
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer()
-                Button(L10n.tr("common.cancel", lang: language)) {
-                    dismissWindow()
-                }
-                .keyboardShortcut(.cancelAction)
-                    .disabled(isSaving)
-                Button(L10n.tr("review.save", lang: language)) {
-                    saveCurrent()
-                }
-                .keyboardShortcut("s", modifiers: .command)
-                .buttonStyle(.borderedProminent)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-
-            Divider()
-
-            // 格式工具条（与游戏版一致）
-            formatToolbar
-                .padding(.vertical, 4)
-
-            Divider()
-
-            // 大富文本书写区
             ReviewRichEditorRepresentable { textView in
                 controller.register(textView)
             }
@@ -249,13 +200,11 @@ struct ReviewEditorView: View {
         isSaving = true
         let editedGame = game
         let editedGroup = group
-        let title = reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = controller.markdown
         let targetID = session.targetID
             Persistence.perform {
                 defer { isSaving = false }
                 if let game = editedGame, game.isLive {
-                    game.reviewTitle = title
                     game.reviewBody = body
                 } else if let group = editedGroup, group.isLive {
                     group.review = body

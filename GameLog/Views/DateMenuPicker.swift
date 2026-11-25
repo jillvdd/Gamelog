@@ -43,15 +43,18 @@ struct DateMenuPickerMac: View {
     @State private var year: Int
     @State private var month: Int
     @State private var day: Int
+    @State private var yearLowerBound: Int
 
     init(title: String, selection: Binding<Date>, lowerBoundYear: Int = 1960) {
         self.title = title
         _selection = selection
         self.lowerBoundYear = lowerBoundYear
         let c = Calendar.current.dateComponents([.year, .month, .day], from: selection.wrappedValue)
-        _year = State(initialValue: c.year ?? 2000)
+        let initialYear = c.year ?? 2000
+        _year = State(initialValue: initialYear)
         _month = State(initialValue: c.month ?? 1)
         _day = State(initialValue: c.day ?? 1)
+        _yearLowerBound = State(initialValue: min(lowerBoundYear, initialYear))
     }
 
     var body: some View {
@@ -101,8 +104,8 @@ struct DateMenuPickerMac: View {
     /// 2027 年运行时自动扩展到 2029。若当前选中年更晚（导入数据），以其为准。
     private var yearUpper: Int { max(currentYear + 2, year) }
 
-    /// 年份下界：1960 与当前选中年之小者，保证导入的 1950 年老数据也能显示。
-    private var yearLower: Int { min(lowerBoundYear, year) }
+    /// 年份下界单调下扩，避免选择 1960 年前日期后再滚动导致下界回弹收缩。
+    private var yearLower: Int { min(yearLowerBound, year) }
 
     /// 年份滚轮全部候选（线性，滚轮内自由滚选）。
     private var years: [Int] { Array(yearLower...yearUpper) }
@@ -175,6 +178,7 @@ struct DateMenuPickerMac: View {
     private func sync(to date: Date) {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         if let y = c.year, let m = c.month, let d = c.day {
+            yearLowerBound = min(yearLowerBound, y)
             year = y
             month = m
             day = d
@@ -229,6 +233,9 @@ private struct WheelColumn: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        if let wheelScroll = scroll as? WheelScrollView {
+            wheelScroll.isEnabled = context.environment.isEnabled
+        }
         guard let doc = scroll.documentView as? WheelDocumentView else { return }
         if doc.items != items {
             updateDocument(doc, in: scroll)
@@ -354,7 +361,12 @@ private struct WheelColumn: NSViewRepresentable {
 /// 用户明确不想要「滚到头自动变成滚页面」——滚轮区域应独占滚动，
 /// 要滚动页面需把鼠标移出滚轮区域。
 private final class WheelScrollView: NSScrollView {
+    var isEnabled = true
     override func scrollWheel(with event: NSEvent) {
+        guard isEnabled else {
+            nextResponder?.scrollWheel(with: event)
+            return
+        }
         let delta = event.scrollingDeltaY
         let currentY = contentView.bounds.origin.y
         let maxY = max(0, (documentView?.frame.height ?? 0) - contentView.bounds.height)

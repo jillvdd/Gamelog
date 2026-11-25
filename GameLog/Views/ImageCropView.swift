@@ -193,7 +193,7 @@ struct ImageCropSheet: View {
     // MARK: - 几何映射与渲染
 
     private static func cgImage(from image: AppImage) -> CGImage? {
-        image.cgImageValue
+        image.normalizedCGImage
     }
 
     /// 把「遮罩框在画布中的区域」映射回源图像素，按目标形状裁出并放大到目标尺寸。

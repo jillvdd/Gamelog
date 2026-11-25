@@ -73,6 +73,7 @@ enum MarkdownReview {
             }
 
             // 普通正文行：累积到段落。
+            flushList()
             paragraphs.append(line)
         }
         flushParagraph()

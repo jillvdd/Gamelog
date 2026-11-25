@@ -43,6 +43,12 @@ let markdownCases: [(input: String, expected: String)] = [
     ("多行\n段落\n文本", "多行\n段落\n文本"),
     // 段落 + 标题 + 列表混排
     ("引言段落\n\n# 标题\n\n- a\n- b\n\n结尾", "引言段落\n# 标题\n- a\n- b\n结尾"),
+    // 列表后紧接正文：正文必须在列表之后
+    ("- a\n- b\n正文", "- a\n- b\n正文"),
+    // 两个独立正文段落保留空行
+    ("第一段\n\n第二段", "第一段\n\n第二段"),
+    // 粗斜体
+    ("***粗斜体***", "***粗斜体***"),
     // 空输入
     ("", ""),
 ]
@@ -103,6 +109,25 @@ MainActor.assumeIsolated {
     let emptyView = NSTextView(frame: .zero)
     empty.register(emptyView)
     check("latest empty target clears deferred review", empty.markdown.isEmpty && empty.isEmpty)
+
+    // Toggle list on -> off, and set heading on an empty line
+    let listController = ReviewRichTextController()
+    let listView = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+    listController.register(listView)
+    listController.load(markdown: "Body line")
+    listView.setSelectedRange(NSRange(location: 0, length: 0))
+    listController.toggleList()
+    check("toggleList turns body into list", listController.markdown == "- Body line")
+    listController.toggleList()
+    check("toggleList toggles list back to body", listController.markdown == "Body line")
+
+    let headingController = ReviewRichTextController()
+    let headingView = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+    headingController.register(headingView)
+    headingController.load(markdown: "")
+    headingController.setHeading1()
+    let headingFont = headingView.typingAttributes[.font] as? NSFont
+    check("setHeading1 on empty line updates typingAttributes", (headingFont?.pointSize ?? 0) == ReviewRichEditor.h1Pt)
 }
 
 print(failures == 0 ? "RICH REVIEW TEST PASSED" : "RICH REVIEW TEST FAILED (\(failures))")

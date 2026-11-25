@@ -34,6 +34,7 @@ struct CompletionEditView: View {
     @State private var sPerformance = 7.0
 
     @State private var validationError: String?
+    @State private var didLoad = false
 
     /// 是否是游戏的首条记录（首条评分必填）。
     private var isFirst: Bool {
@@ -122,7 +123,9 @@ struct CompletionEditView: View {
     }
 
     private func load() {
-        guard let completion else { return }
+        guard !didLoad else { return }
+        didLoad = true
+        guard let completion, completion.isLive else { return }
         platform = completion.platform
         date = completion.date ?? Date()
         dateIsNone = completion.date == nil

@@ -111,9 +111,12 @@ struct BorderedTextFieldMac: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
         nsView.isEnabled = isEnabled
-        // 关键：仅外部值变化才回写，避免输入途中被重置。
-        if nsView.stringValue != text {
+        nsView.placeholderString = placeholder
+        let isComposing = (nsView.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
+        // 关键：仅外部值变化且非 IME 组词才回写，避免输入途中被重置。
+        if !isComposing, nsView.stringValue != text {
             nsView.stringValue = text
         }
     }
@@ -203,7 +206,7 @@ private struct TextEditorNSView: NSViewRepresentable {
             scroll.maxHeight = maxHeight
         }
         guard let textView = context.coordinator.textView else { return }
-        if textView.string != text {
+        if !textView.hasMarkedText(), textView.string != text {
             textView.string = text
         }
     }

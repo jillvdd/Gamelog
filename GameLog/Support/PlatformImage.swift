@@ -107,6 +107,23 @@ extension AppImage {
         #endif
     }
 
+    /// Orientation-normalized CGImage so portrait iOS photos crop in displayed orientation.
+    var normalizedCGImage: CGImage? {
+        #if os(macOS)
+        return cgImageValue
+        #else
+        if imageOrientation == .up, let cg = cgImage { return cg }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let targetSize = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
+        let rendered = UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+        return rendered.cgImage
+        #endif
+    }
+
     /// 压缩为 JPEG：最长边 ≤ maxEdge、quality（尺寸未超限只转 JPEG，不放大）。
     func compressedJPEGData(maxEdge: CGFloat = 1600, quality: CGFloat = 0.8) -> Data? {
         #if os(macOS)

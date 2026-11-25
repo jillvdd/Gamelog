@@ -42,15 +42,22 @@ enum MarkdownRichModel {
     /// - 段落 → 按换行拆开（kind = body）
     static func lines(from markdown: String) -> [Line] {
         var out: [Line] = []
+        var previousWasParagraph = false
         for block in MarkdownReview.parse(markdown) {
             switch block {
             case .heading(let level, let text):
+                previousWasParagraph = false
                 out.append(Line(inline: parseInline(text), kind: .heading(level)))
             case .list(let items):
+                previousWasParagraph = false
                 for item in items {
                     out.append(Line(inline: parseInline(item), kind: .list))
                 }
             case .paragraph(let text):
+                if previousWasParagraph {
+                    out.append(Line(inline: [], kind: .body))
+                }
+                previousWasParagraph = true
                 // 段落可能跨多行：拆成多行 body，保留行内样式。
                 for rawLine in text.components(separatedBy: .newlines) {
                     out.append(Line(inline: parseInline(rawLine), kind: .body))
@@ -100,6 +107,24 @@ enum MarkdownRichModel {
         }
 
         while i < chars.count {
+            // *** 粗斜体
+            if chars[i] == "*", i + 2 < chars.count, chars[i + 1] == "*", chars[i + 2] == "*" {
+                var j = i + 3
+                var body = ""
+                while j < chars.count {
+                    if chars[j] == "*", j + 2 < chars.count, chars[j + 1] == "*", chars[j + 2] == "*" { break }
+                    body.append(chars[j])
+                    j += 1
+                }
+                if j < chars.count {
+                    runs.append(Inline(text: body, bold: true, italic: true))
+                    i = j + 3
+                    continue
+                }
+                pushPlain("***")
+                i += 3
+                continue
+            }
             // ** 加粗
             if chars[i] == "*", i + 1 < chars.count, chars[i + 1] == "*" {
                 var j = i + 2
@@ -153,7 +178,9 @@ enum MarkdownRichModel {
     private static func inlineMarkdown(_ inline: [Inline]) -> String {
         var out = ""
         for run in inline {
-            if run.bold {
+            if run.bold && run.italic {
+                out += "***" + run.text + "***"
+            } else if run.bold {
                 out += "**" + run.text + "**"
             } else if run.italic {
                 out += "*" + run.text + "*"

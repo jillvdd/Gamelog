@@ -238,6 +238,16 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
         }
     }
 
+    private var activeGlyphRange = NSRange(location: NSNotFound, length: 0)
+    private var nextGlyphCursor = 0
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        activeGlyphRange = glyphsToShow
+        nextGlyphCursor = glyphsToShow.location
+        defer { activeGlyphRange = NSRange(location: NSNotFound, length: 0) }
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+    }
+
     // TextKit 1 callback retained for the supported editor and CJK italic rendering.
     @available(macOS, deprecated: 10.15)
     override func showCGGlyphs(
@@ -249,16 +259,19 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
         attributes: [NSAttributedString.Key: Any] = [:],
         in graphicsContext: NSGraphicsContext
     ) {
+        let baseGlyphIndex = resolveBaseGlyphIndex(firstGlyph: glyphCount > 0 ? glyphs[0] : 0)
         // 仅当该 run 是 italic 才做中文合成斜体。
         let runFont = (attributes[.font] as? NSFont) ?? font
         let isItalic = runFont.fontDescriptor.symbolicTraits.contains(.italic)
         guard isItalic, glyphCount > 0 else {
+            nextGlyphCursor = min(nextGlyphCursor + glyphCount, numberOfGlyphs)
             super.showCGGlyphs(glyphs, positions: positions, count: glyphCount, font: font,
                                matrix: textMatrix, attributes: attributes, in: graphicsContext)
             return
         }
 
-        let glyphRanges = splitCJKRanges(count: glyphCount)
+        let glyphRanges = splitCJKRanges(baseGlyphIndex: baseGlyphIndex, count: glyphCount)
+        nextGlyphCursor = min(baseGlyphIndex + glyphCount, numberOfGlyphs)
         guard !glyphRanges.isEmpty else {
             super.showCGGlyphs(glyphs, positions: positions, count: glyphCount, font: font,
                                matrix: textMatrix, attributes: attributes, in: graphicsContext)
@@ -270,9 +283,11 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
             let ptr = glyphs + seg.location
             let pos = positions + seg.location
             if seg.cjk {
+                let baselineY = pos.pointee.y
                 cg.saveGState()
-                cg.translateBy(x: 0, y: 0)
+                cg.translateBy(x: 0, y: baselineY)
                 cg.concatenate(CGAffineTransform(a: 1, b: 0, c: -shearC, d: 1, tx: 0, ty: 0))
+                cg.translateBy(x: 0, y: -baselineY)
                 super.showCGGlyphs(ptr, positions: pos, count: seg.length, font: font,
                                    matrix: textMatrix, attributes: attributes, in: graphicsContext)
                 cg.restoreGState()
@@ -283,6 +298,17 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
         }
     }
 
+    private func resolveBaseGlyphIndex(firstGlyph: CGGlyph) -> Int {
+        guard activeGlyphRange.location != NSNotFound else { return nextGlyphCursor }
+        let limit = min(NSMaxRange(activeGlyphRange), numberOfGlyphs)
+        var probe = max(activeGlyphRange.location, nextGlyphCursor)
+        while probe < limit {
+            if cgGlyph(at: probe) == firstGlyph { return probe }
+            probe += 1
+        }
+        return nextGlyphCursor
+    }
+
     private struct Segment {
         let location: Int
         let length: Int
@@ -290,15 +316,14 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
     }
 
     /// 把 0..<glyphCount 的 glyph 按「对应字符是否为 CJK」切成连续段。
-    private func splitCJKRanges(count glyphCount: Int) -> [Segment] {
+    private func splitCJKRanges(baseGlyphIndex: Int, count glyphCount: Int) -> [Segment] {
         var segs: [Segment] = []
         guard glyphCount > 0 else { return segs }
         var i = 0
         while i < glyphCount {
-            let glyphIndex = i
-            let cjk = Self.isCJK(characterByGlyph(glyphIndex))
+            let cjk = Self.isCJK(characterByGlyph(baseGlyphIndex + i))
             var j = i + 1
-            while j < glyphCount && Self.isCJK(characterByGlyph(j)) == cjk { j += 1 }
+            while j < glyphCount && Self.isCJK(characterByGlyph(baseGlyphIndex + j)) == cjk { j += 1 }
             segs.append(Segment(location: i, length: j - i, cjk: cjk))
             i = j
         }
@@ -307,6 +332,7 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
 
     /// 取某个 glyph 对应的字符。
     private func characterByGlyph(_ glyphIndex: Int) -> unichar {
+        guard glyphIndex >= 0, glyphIndex < numberOfGlyphs else { return 0 }
         let charIndex = characterIndexForGlyph(at: glyphIndex)
         let s = textStorage?.string as NSString? ?? ""
         guard charIndex >= 0, charIndex < s.length else { return 0 }
@@ -376,6 +402,10 @@ struct ReviewRichEditorRepresentable: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {}
 
+    static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
+        (nsView.documentView as? NSTextView)?.delegate = nil
+    }
+
     final class Coordinator: NSObject {}
 }
 
@@ -426,7 +456,7 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
     /// 无论 typingAttributes 设成多少都被忽略。这里在文本已落库后整篇扫描，
     /// 把非规范字号（非 15/16/18/22）的 run 按所在段落样式纠正回正确字号。
     private func normalizeFonts() {
-        guard let textView, !isNormalizing else { return }
+        guard let textView, !isNormalizing, !textView.hasMarkedText() else { return }
         let storage = textView.textStorage
         let attr = textView.attributedString()
         let n = attr.length
@@ -435,25 +465,43 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
         isNormalizing = true
         defer { isNormalizing = false }
 
-        var rewrites: [(NSRange, NSFont, NSParagraphStyle)] = []
+        var fontRewrites: [(NSRange, NSFont, NSParagraphStyle)] = []
+        var clearBgRanges: [NSRange] = []
+        var fixFgRanges: [NSRange] = []
         attr.enumerateAttributes(in: NSRange(location: 0, length: n), options: []) { attrs, r, _ in
+            if attrs[.backgroundColor] != nil {
+                clearBgRanges.append(r)
+            }
+            if (attrs[.foregroundColor] as? NSColor) != NSColor.labelColor {
+                fixFgRanges.append(r)
+            }
             let f = attrs[.font] as? NSFont
             guard let f, !Self.isKnownSize(f.pointSize) else { return }
-            // 该 run 归属的段落样式（kindKey 段落级 attribute）
             let (kind, paraStyle) = Self.paragraphInfo(for: attr, at: r.location)
             let target = Self.font(for: kind, base: f)
-            rewrites.append((r, target, paraStyle))
+            fontRewrites.append((r, target, paraStyle))
         }
-        guard !rewrites.isEmpty else { return }
+        guard !fontRewrites.isEmpty || !clearBgRanges.isEmpty || !fixFgRanges.isEmpty else { return }
 
         storage?.beginEditing()
-        for (r, font, paraStyle) in rewrites {
+        for r in clearBgRanges {
+            storage?.removeAttribute(.backgroundColor, range: r)
+        }
+        for r in fixFgRanges {
+            storage?.addAttribute(.foregroundColor, value: NSColor.labelColor, range: r)
+        }
+        for (r, font, paraStyle) in fontRewrites {
             storage?.addAttribute(.font, value: font, range: r)
             storage?.addAttribute(.paragraphStyle, value: paraStyle, range: r)
         }
         storage?.endEditing()
-        textView.typingAttributes[.font] = NSFont.systemFont(ofSize: ReviewRichEditor.bodyPt)
-        textView.typingAttributes[.paragraphStyle] = ReviewRichEditor.bodyParagraphStyle
+        if let typingFont = textView.typingAttributes[.font] as? NSFont, Self.isKnownSize(typingFont.pointSize) {
+            textView.typingAttributes[.foregroundColor] = NSColor.labelColor
+        } else {
+            textView.typingAttributes[.font] = NSFont.systemFont(ofSize: ReviewRichEditor.bodyPt)
+            textView.typingAttributes[.paragraphStyle] = ReviewRichEditor.bodyParagraphStyle
+            textView.typingAttributes[.foregroundColor] = NSColor.labelColor
+        }
     }
 
     /// 该字号是否为编辑器规范字号（正文/列表 15、副标题 16、标题2 18、标题1 22）。
@@ -490,9 +538,20 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
     /// 正文/列表/空档 → 正文（15pt）；标题段 → 继承该标题字号，保证任何位置直打都一致。
     func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
                   replacementString: String?) -> Bool {
-        // 删除 / 非输入回调不干扰。
-        guard replacementString != nil else { return true }
+        // 删除 / 非输入回调或 IME 组词中不干扰。
+        guard replacementString != nil, !textView.hasMarkedText() else { return true }
         guard !textView.isRichText || affectedCharRange.length == 0 else { return true }
+
+        let currentFont = textView.typingAttributes[.font] as? NSFont
+        let existingTraits = currentFont?.fontDescriptor.symbolicTraits ?? []
+
+        if let currentFont, Self.isKnownSize(currentFont.pointSize) {
+            textView.typingAttributes[.foregroundColor] = NSColor.labelColor
+            if textView.typingAttributes[.paragraphStyle] == nil {
+                textView.typingAttributes[.paragraphStyle] = ReviewRichEditor.bodyParagraphStyle
+            }
+            return true
+        }
 
         let ns = textView.attributedString() as NSAttributedString
         let loc = affectedCharRange.location
@@ -500,19 +559,25 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
             ? (ns.attribute(.font, at: loc - 1, effectiveRange: nil) as? NSFont)?.pointSize
             : nil
 
+        let targetSize: CGFloat
+        var targetTraits = existingTraits
         switch previousPointSize {
         case 22, 18, 16:
-            // 在标题段落里继续打：继承该标题字号并保持粗体。
-            let size = previousPointSize!
-            textView.typingAttributes[.font] = NSFont.boldSystemFont(ofSize: size)
-        case 15:
-            // 在正文 / 列表里继续打：已是规范字号，显式重设以防被重置。
-            textView.typingAttributes[.font] = NSFont.systemFont(ofSize: ReviewRichEditor.bodyPt)
+            targetSize = previousPointSize!
+            targetTraits.insert(.bold)
         default:
-            // 文档开头 / 空档 / 意外默认字号：统一回正文。
-            textView.typingAttributes[.font] = NSFont.systemFont(ofSize: ReviewRichEditor.bodyPt)
+            targetSize = ReviewRichEditor.bodyPt
         }
-        textView.typingAttributes[.paragraphStyle] = ReviewRichEditor.bodyParagraphStyle
+        let base = NSFont.systemFont(ofSize: targetSize)
+        if !targetTraits.isEmpty {
+            let desc = base.fontDescriptor.withSymbolicTraits(targetTraits)
+            textView.typingAttributes[.font] = NSFont(descriptor: desc, size: targetSize) ?? base
+        } else {
+            textView.typingAttributes[.font] = base
+        }
+        if textView.typingAttributes[.paragraphStyle] == nil {
+            textView.typingAttributes[.paragraphStyle] = ReviewRichEditor.bodyParagraphStyle
+        }
         textView.typingAttributes[.foregroundColor] = NSColor.labelColor
         return true
     }
@@ -600,7 +665,15 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
     func setHeading1() { setParagraphKind(.heading1) }
     func setHeading2() { setParagraphKind(.heading2) }
     func setHeading3() { setParagraphKind(.heading3) }
-    func toggleList() { setParagraphKind(.list) }
+    func toggleList() {
+        guard let textView else { return }
+        let attr = textView.attributedString()
+        let ranges = paragraphRanges(in: attr, around: textView.selectedRange())
+        let allList = !ranges.isEmpty && ranges.allSatisfy { range in
+            ReviewRichEditor.line(from: attr.attributedSubstring(from: range)).kind == .list
+        }
+        setParagraphKind(allList ? .body : .list)
+    }
 
     private func setParagraphKind(_ kind: ReviewRichEditor.Kind) {
         guard let textView else { return }
@@ -618,6 +691,12 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
             storage.replaceCharacters(in: range, with: rebuilt)
         }
         storage.endEditing()
+        if let last = ranges.last, last.length == 0, kind != .list {
+            textView.typingAttributes[.font] = ReviewRichEditor.displayFont(for: kind, bold: false, italic: false)
+            textView.typingAttributes[.paragraphStyle] = ReviewRichEditor.paragraphStyle(for: kind)
+            textView.typingAttributes[ReviewRichEditor.kindKey] = kind.rawValue
+            textView.typingAttributes[.foregroundColor] = NSColor.labelColor
+        }
         updateIsEmpty()
     }
 

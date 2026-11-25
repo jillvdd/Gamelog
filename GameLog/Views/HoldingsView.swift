@@ -22,7 +22,28 @@ final class QuickLookCoordinator: NSObject, QLPreviewPanelDataSource, QLPreviewP
     }
 
     deinit {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                detachPanelOnMain()
+            }
+        }
         try? FileManager.default.removeItem(at: url)
+    }
+
+    @MainActor
+    func detachPanel() {
+        detachPanelOnMain()
+    }
+
+    @MainActor
+    private func detachPanelOnMain() {
+        guard QLPreviewPanel.sharedPreviewPanelExists(),
+              let panel = QLPreviewPanel.shared() else { return }
+        if panel.dataSource === self || panel.delegate === self {
+            panel.dataSource = nil
+            panel.delegate = nil
+            panel.orderOut(nil)
+        }
     }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
@@ -100,6 +121,7 @@ struct HoldingsView: View {
     /// 用系统 Quick Look 查看一张收藏照片（原生缩放/平移/旋转/全屏）。
     private func showQuickLook(_ data: Data) {
         #if os(macOS)
+        quickLook?.detachPanel()
         let url = Self.writeTempImage(data)
         let coordinator = QuickLookCoordinator(url: url)
         quickLook = coordinator
@@ -130,7 +152,7 @@ struct HoldingsView: View {
             HStack {
                 LText("detail.holdings")
                     .font(.title3.bold())
-                Text(verbatim: "(\(game.copies.count))")
+                Text(verbatim: "(\(sortedCopies.count))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -201,8 +223,18 @@ struct HoldingsView: View {
             }
         }
         .sheet(isPresented: $showingAddVersion) {
-            CopyEditSheet(game: game, copy: nil)
+            if game.isLive {
+                CopyEditSheet(game: game, copy: nil)
+            } else {
+                Color.clear
+            }
         }
+        #if os(macOS)
+        .onDisappear {
+            quickLook?.detachPanel()
+            quickLook = nil
+        }
+        #endif
         .sheet(item: $editingCopyID) { id in
             // 每帧反查（判据同 `editingCopyID`）：找不到就画空，不碰已销毁对象。
             if let copy = sortedCopies.first(where: { $0.persistentModelID == id }) {
@@ -507,12 +539,13 @@ private struct CopyGridCellView: View {
     }
 
     private func pickImages() {
+        guard copy.isLive else { return }
         ImageImport.importCollectionPhotos(into: copy, keepOriginal: keepOriginal, context: context)
     }
 
     private func removeImage(at index: Int) {
         Persistence.perform {
-            guard index < copy.images.count else { return }
+            guard copy.isLive, index < copy.images.count else { return }
             var images = copy.images
             images.remove(at: index)
             copy.images = images
@@ -523,6 +556,7 @@ private struct CopyGridCellView: View {
     }
 
     private func processImages(_ datas: [Data]) {
+        guard copy.isLive else { return }
         ImageImport.appendCollectionPhotos(datas: datas, into: copy, keepOriginal: keepOriginal, context: context)
     }
 }
@@ -733,12 +767,13 @@ private struct CopyCardView: View {
     }
 
     private func pickImages() {
+        guard copy.isLive else { return }
         ImageImport.importCollectionPhotos(into: copy, keepOriginal: keepOriginal, context: context)
     }
 
     private func removeImage(at index: Int) {
         Persistence.perform {
-            guard index < copy.images.count else { return }
+            guard copy.isLive, index < copy.images.count else { return }
             var images = copy.images
             images.remove(at: index)
             copy.images = images
@@ -749,6 +784,7 @@ private struct CopyCardView: View {
     }
 
     private func processImages(_ datas: [Data]) {
+        guard copy.isLive else { return }
         ImageImport.appendCollectionPhotos(datas: datas, into: copy, keepOriginal: keepOriginal, context: context)
     }
 }
@@ -762,11 +798,10 @@ private struct ThumbnailView: View {
     @State private var hovering = false
 
     var body: some View {
-        // 按钮化：按压反馈（原 onTapGesture 无视觉响应）；× 删除角标是嵌套按钮，点按以内层为准。
-        Button {
-            onEnlarge()
-        } label: {
-            ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .topTrailing) {
+            Button {
+                onEnlarge()
+            } label: {
                 Color.clear
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
@@ -779,24 +814,22 @@ private struct ThumbnailView: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 6))
-
-                Group {
-                    #if os(macOS)
-                    if hovering {
-                        deleteBadge.transition(.opacity)
-                    }
-                    #else
-                    deleteBadge
-                    #endif
-                }
+                    .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
+            .help(L10n.tr("copy.viewImage", lang: language))
+
+            #if os(macOS)
+            if hovering {
+                deleteBadge.transition(.opacity)
+            }
+            #else
+            deleteBadge
+            #endif
         }
-        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
         #if os(macOS)
         .onHover { hovering = $0 }
         #endif
-        .help(L10n.tr("copy.viewImage", lang: language))
     }
 
     private var deleteBadge: some View {
@@ -811,6 +844,7 @@ private struct ThumbnailView: View {
         }
         .buttonStyle(.plain)
         .padding(4)
+        .accessibilityLabel(L10n.tr("common.delete", lang: language))
     }
 }
 
@@ -845,19 +879,29 @@ struct CopyEditSheet: View {
         let lang = UserDefaults.standard.string(forKey: "appLanguage") ?? AppLanguage.chinese.localeCode
         let currency = CollectorCurrency.initialize(language: lang)
         self.currency = currency
-        _version = State(initialValue: copy?.version ?? L10n.tr("copy.versionAuto", [game.copies.count + 1], lang: lang))
-        _count = State(initialValue: copy?.count ?? 1)
-        _media = State(initialValue: copy?.media ?? .physicalStandard)
-        _regional = State(initialValue: copy?.regional ?? .jp)
-        _condition = State(initialValue: copy?.condition ?? .used)
-        _acquisition = State(initialValue: copy?.acquisition ?? .officialChannelOverseas)
-        _platform = State(initialValue: (copy?.platform.isEmpty ?? true) ? Presets.platforms[0] : copy!.platform)
+        let liveGame = game.isLive ? game : nil
+        let liveCopy = copy?.isLive == true ? copy : nil
+        let nextIndex = (liveGame?.copies.filter(\.isLive).count ?? 0) + 1
+        _version = State(initialValue: liveCopy?.version ?? L10n.tr("copy.versionAuto", [nextIndex], lang: lang))
+        _count = State(initialValue: liveCopy?.count ?? 1)
+        _media = State(initialValue: liveCopy?.media ?? .physicalStandard)
+        _regional = State(initialValue: liveCopy?.regional ?? .jp)
+        _condition = State(initialValue: liveCopy?.condition ?? .used)
+        _acquisition = State(initialValue: liveCopy?.acquisition ?? .officialChannelOverseas)
+        let initialPlatform: String = if let liveCopy {
+            liveCopy.platform
+        } else if let liveGame, !liveGame.platform.isEmpty {
+            liveGame.platform
+        } else {
+            Presets.platforms[0]
+        }
+        _platform = State(initialValue: initialPlatform)
         // 回填保留原值精度（%.0f 会把 199.5 四舍五入成 "200"，直接点保存就无声改了库里的价格）。
-        _priceText = State(initialValue: copy?.price(for: currency).map(Self.priceText) ?? "")
-        _estValueText = State(initialValue: copy?.estValue(for: currency).map(Self.priceText) ?? "")
-        _hasPurchaseDate = State(initialValue: copy?.purchaseDate != nil)
-        _purchaseDate = State(initialValue: copy?.purchaseDate ?? Date())
-        _notes = State(initialValue: copy?.notes ?? "")
+        _priceText = State(initialValue: liveCopy?.price(for: currency).map(Self.priceText) ?? "")
+        _estValueText = State(initialValue: liveCopy?.estValue(for: currency).map(Self.priceText) ?? "")
+        _hasPurchaseDate = State(initialValue: liveCopy?.purchaseDate != nil)
+        _purchaseDate = State(initialValue: liveCopy?.purchaseDate ?? Date())
+        _notes = State(initialValue: liveCopy?.notes ?? "")
     }
 
     /// 价格回填文本：整数不带小数点，小数保留原值（价格来自用户输入解析，无二进制噪声）。

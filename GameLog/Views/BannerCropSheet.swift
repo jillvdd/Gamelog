@@ -50,7 +50,13 @@ struct BannerCropSheet: View {
                 LText("crop.zoom")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Slider(value: $scale, in: 0.8...8)
+                Slider(value: $scale, in: 1.0...8)
+                    .onChange(of: scale) { _, _ in
+                        let mo = maxOffset(canvasWidth: canvasWidth)
+                        offset = CGSize(width: clampAxis(offset.width, mo.width),
+                                        height: clampAxis(offset.height, mo.height))
+                        dragBase = offset
+                    }
                 Button {
                     offset = .zero
                     dragBase = .zero
@@ -126,7 +132,7 @@ struct BannerCropSheet: View {
 
     /// 每轴允许的最大平移量 =（填充后图像显示尺寸 − 窗口尺寸）/ 2；图像未超窗的那轴不允许平移。
     private func maxOffset(canvasWidth: CGFloat) -> CGSize {
-        guard let cg = sourceImage.cgImageValue else { return .zero }
+        guard let cg = sourceImage.normalizedCGImage else { return .zero }
         let pw = CGFloat(cg.width), ph = CGFloat(cg.height)
         let canvasHeight = canvasWidth / Self.aspect
         let fitted = max(canvasWidth / pw, canvasHeight / ph)
@@ -142,7 +148,7 @@ struct BannerCropSheet: View {
     // MARK: - 确认出图（宽幅几何映射：整窗区域映射回源像素，裁出并放大到目标尺寸）
 
     private func confirm(canvasWidth: CGFloat) {
-        guard let cg = sourceImage.cgImageValue,
+        guard let cg = sourceImage.normalizedCGImage,
               let result = Self.renderCropped(cg, offset: offset, scale: scale, canvasWidth: canvasWidth) else { return }
         onConfirm(result)
     }

@@ -177,6 +177,7 @@ struct GroupStatsSectionContent: View {
 /// iOS 弹出纯文本编辑 sheet（与游戏 iOS 编辑一致）。
 struct GroupReviewSection: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.libraryReplacing) private var libraryReplacing
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -224,7 +225,10 @@ struct GroupReviewSection: View {
                     .appCardSurface()
             }
         }
-        .sheet(isPresented: $showingEditor) {
+        .sheet(isPresented: Binding(
+            get: { showingEditor && group.isLive && !libraryReplacing },
+            set: { showingEditor = $0 }
+        )) {
             groupReviewEditSheet
         }
     }
@@ -233,7 +237,11 @@ struct GroupReviewSection: View {
     @ViewBuilder
     private var groupReviewEditSheet: some View {
         #if os(iOS)
-        GroupReviewEditSheet(group: group)
+        if group.isLive {
+            GroupReviewEditSheet(group: group)
+        } else {
+            Color.clear
+        }
         #else
         EmptyView()
         #endif
@@ -244,37 +252,65 @@ struct GroupReviewSection: View {
 /// macOS 走独立写字台窗口（ReviewEditorView），不使用此 sheet。
 #if os(iOS)
 struct GroupReviewEditSheet: View {
+    @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dismiss) private var dismiss
     let group: GameGroup
-    @State private var text: String
+    @State private var text = ""
+    @State private var didLoad = false
+    @State private var isSaving = false
 
     init(group: GameGroup) {
         self.group = group
-        _text = State(initialValue: group.review)
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
-                TextEditor(text: $text)
-                    .font(.body)
-                    .padding(4)
-            }
-            .navigationTitle(L10n.tr("group.reviewEdit", lang: language))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.tr("review.save", lang: language)) {
-                        group.review = text
-                        dismiss()
+        Group {
+            if group.isLive {
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 0) {
+                        TextEditor(text: $text)
+                            .font(.body)
+                            .padding(4)
                     }
-                    .fontWeight(.semibold)
+                    .navigationTitle(L10n.tr("group.reviewEdit", lang: language))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
+                                .disabled(isSaving)
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(L10n.tr("review.save", lang: language)) { save() }
+                                .fontWeight(.semibold)
+                                .disabled(isSaving)
+                        }
+                    }
                 }
+            } else {
+                Color.clear.onAppear { dismiss() }
             }
+        }
+        .onAppear {
+            guard !didLoad, group.isLive else { return }
+            didLoad = true
+            text = group.review
+        }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func save() {
+        guard !isSaving, group.isLive else { return }
+        isSaving = true
+        Persistence.perform {
+            defer { isSaving = false }
+            guard group.isLive else { return }
+            group.review = text
+            guard Persistence.commit(context) else { return }
+            dismiss()
+        } onCancelled: {
+            isSaving = false
         }
     }
 }

@@ -137,6 +137,7 @@ struct PresetOrCustomPicker: View {
     /// 子视图的 onAppear 先于父视图 load() 执行，因此仅靠 onAppear 同步不够，
     /// 编辑时父视图稍后写入 value，必须再监听 value 变化补一次同步。
     private func sync(to newValue: String) {
+        if isCustom && newValue == customText { return }
         if presets.contains(newValue) {
             isCustom = false
         } else {
@@ -283,9 +284,10 @@ struct GameEditView: View {
     @State private var logoSize: LogoBannerSize = .medium
     @State private var logoVertical: LogoBannerVertical = .bottom
     @State private var logoHorizontal: LogoBannerHorizontal = .leading
-    // 搜索面板 / 选图器当前服务的图类（nil = 关闭；单一 sheet/modifier 由 kind 驱动）。
+    // 搜索面板 / 选图器当前服务的图类（showingPicker 控制呈现，targetPickerKind 保留至异步回调读取）。
     @State private var activeSearchKind: ArtworkKind?
-    @State private var activePickerKind: ArtworkKind?
+    @State private var showingPicker = false
+    @State private var targetPickerKind: ArtworkKind?
     @State private var reviewTitle = ""
     @State private var reviewBody = ""
     @State private var groupIDs: Set<PersistentIdentifier> = []
@@ -478,9 +480,10 @@ struct GameEditView: View {
                 }
 
                 // 分组
-                if !allGroups.isEmpty {
+                let liveGroups = allGroups.filter(\.isLive)
+                if !liveGroups.isEmpty {
                     Section {
-                        ForEach(allGroups) { group in
+                        ForEach(liveGroups) { group in
                             Toggle(group.name, isOn: Binding(
                                 get: { groupIDs.contains(group.persistentModelID) },
                                 set: { on in
@@ -682,21 +685,23 @@ struct GameEditView: View {
             Text(verbatim: validationError ?? "")
         }
         .sheet(item: $activeSearchKind) { kind in
-            CoverSearchSheet(kind: kind, imageData: artworkBinding(kind), initialTerm: name)
+            CoverSearchSheet(kind: kind, imageData: artworkBinding(kind), initialTerm: searchName)
         }
         #if !os(macOS)
-        .imageSourcePicker(isPresented: pickerPresented, onImages: { datas in
-            if let kind = activePickerKind, let data = datas.first {
+        .imageSourcePicker(isPresented: $showingPicker, onImages: { datas in
+            if let kind = targetPickerKind, let data = datas.first {
                 artworkData[kind] = data
             }
+            targetPickerKind = nil
         })
         #endif
         #if os(macOS)
         // macOS 照片图库选择器：与 iOS 相册分支同口径——取 first 原样入库，不压缩。
-        .photoLibraryPicker(isPresented: pickerPresented, onImages: { datas in
-            if let kind = activePickerKind, let data = datas.first {
+        .photoLibraryPicker(isPresented: $showingPicker, onImages: { datas in
+            if let kind = targetPickerKind, let data = datas.first {
                 artworkData[kind] = data
             }
+            targetPickerKind = nil
         })
         #endif
         .onAppear(perform: load)
@@ -720,10 +725,14 @@ struct GameEditView: View {
                 if ImageImport.supportsPanel {
                     pickImageFromPanel { artworkData[kind] = $0 }
                 } else {
-                    activePickerKind = kind
+                    targetPickerKind = kind
+                    showingPicker = true
                 }
             },
-            onPickFromLibrary: { activePickerKind = kind },
+            onPickFromLibrary: {
+                targetPickerKind = kind
+                showingPicker = true
+            },
             onSearch: { activeSearchKind = kind },
             onDelete: { artworkData[kind] = nil }
         )
@@ -745,19 +754,12 @@ struct GameEditView: View {
         )
     }
 
-    /// 选图器呈现绑定：以 activePickerKind 非 nil 驱动；关闭时清 kind。
-    private var pickerPresented: Binding<Bool> {
-        Binding(
-            get: { activePickerKind != nil },
-            set: { if !$0 { activePickerKind = nil } }
-        )
-    }
-
     private var savedKey: String {
         artworkCredentials.value
     }
 
     private func load() {
+        guard !didFinishLoading else { return }
         guard let game else {
             // 新建：字段全部保持默认，直接标记已加载完成，之后输入名字即可触发自动匹配。
             nameAtLoad = ""
@@ -765,6 +767,7 @@ struct GameEditView: View {
             didFinishLoading = true
             return
         }
+        guard game.isLive else { dismiss(); return }
         name = game.name
         nameAtLoad = game.name
         searchNameAtLoad = game.primaryName
@@ -857,7 +860,7 @@ struct GameEditView: View {
     private func autoMatchOnToggle(_ kind: ArtworkKind) async {
         guard (artworkGated[kind] ?? false), artworkData[kind] == nil,
               autoMatchCover, !steamGridDBKey.isEmpty, didFinishLoading else { return }
-        let term = name.trimmingCharacters(in: .whitespaces)
+        let term = searchName
         guard term.count >= 2 else { return }
         try? await Task.sleep(nanoseconds: 600_000_000)
         guard !Task.isCancelled else { return }
@@ -898,7 +901,7 @@ struct GameEditView: View {
                 return
             }
             let playtimeTextTrimmed = playtimeText.trimmingCharacters(in: .whitespaces)
-            if !playtimeIsNone && !playtimeTextTrimmed.isEmpty {
+            if isCreating && status.isCompletedOrLongRunning && !playtimeIsNone && !playtimeTextTrimmed.isEmpty {
                 guard NumericInput.parse(playtimeTextTrimmed) != nil else {
                     validationTarget = "validation.playtime"
                     validationError = L10n.tr("validation.playtimeInvalid", lang: language)
@@ -956,7 +959,7 @@ struct GameEditView: View {
                     version: hasCustomVersion ? customVersion : nil
                 )
                 context.insert(newGame)
-                newGame.groups = allGroups.filter { groupIDs.contains($0.persistentModelID) }
+                newGame.groups = allGroups.filter { $0.isLive && groupIDs.contains($0.persistentModelID) }
 
                 if status == .completed || status == .longRunning {
                     let completion = Completion(
@@ -1026,9 +1029,9 @@ struct GameEditView: View {
                 game.logoSizeValue = logoSize
                 game.logoVerticalValue = logoVertical
                 game.logoHorizontalValue = logoHorizontal
-                game.reviewTitle = reviewTitle
+                game.reviewTitle = reviewTitle.trimmingCharacters(in: .whitespaces)
                 game.reviewBody = reviewBody
-                game.groups = allGroups.filter { groupIDs.contains($0.persistentModelID) }
+                game.groups = allGroups.filter { $0.isLive && groupIDs.contains($0.persistentModelID) }
                 game.updatedAt = .now
             }
             guard Persistence.commit(context) else { return }

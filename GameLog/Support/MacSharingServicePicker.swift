@@ -28,6 +28,7 @@ struct MacSharingAnchor: NSViewRepresentable {
         /// 非 nil 即面板仍在屏上——连点触发源时不再 show 第二张（NSSharingServicePicker
         /// 自身不防重入，重复 show 会叠开多个 popover）。
         var heldPicker: NSSharingServicePicker?
+        var isPendingShow = false
 
         func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
             heldPicker = nil
@@ -36,17 +37,18 @@ struct MacSharingAnchor: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {
         guard isPresented else { return }
-        // 防重入：上一张面板还开着（用户未选服务也未关）就不再弹新的。
-        guard context.coordinator.heldPicker == nil else {
-            isPresented = false
+        let coordinator = context.coordinator
+        // 防重入：异步弹出队列中或上一张面板还开着时不再叠开第二张。
+        guard !coordinator.isPendingShow, coordinator.heldPicker == nil else {
+            DispatchQueue.main.async { self.isPresented = false }
             return
         }
-        // items 在此刻捕获，避免闭包稍后读到已变化的 state。
+        coordinator.isPendingShow = true
         let items = itemsProvider()
-        let coordinator = context.coordinator
         DispatchQueue.main.async {
-            // 复位与 show 同轮执行（异步块内改绑定不会踩「视图更新期间修改状态」）。
+            coordinator.isPendingShow = false
             self.isPresented = false
+            guard nsView.window != nil, !items.isEmpty else { return }
             let picker = NSSharingServicePicker(items: items)
             picker.delegate = coordinator
             coordinator.heldPicker = picker
