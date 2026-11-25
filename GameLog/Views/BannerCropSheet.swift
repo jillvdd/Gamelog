@@ -29,18 +29,27 @@ struct BannerCropSheet: View {
 
     var body: some View {
         #if os(macOS)
-        sheetContent(canvasWidth: Self.maxCanvasWidth)
+        sheetContent(canvasWidth: Self.maxCanvasWidth, controlsWidth: Self.maxCanvasWidth, compactVertical: false)
         #else
         GeometryReader { geo in
-            sheetContent(canvasWidth: min(Self.maxCanvasWidth, max(260, geo.size.width - 32)))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            let compactVertical = geo.size.height < 430
+            let horizontalMax = min(Self.maxCanvasWidth, max(160, geo.size.width - 40))
+            // Reserve outer vertical padding, title, zoom row, action bar, and gaps so
+            // Cancel/Save stay visible even on compact landscape heights (~350pt).
+            let chromeHeight: CGFloat = compactVertical ? 168 : 196
+            let availableCanvasHeight = max(84, geo.size.height - chromeHeight)
+            let canvasWidth = min(horizontalMax, availableCanvasHeight * Self.aspect)
+            let controlsWidth = min(horizontalMax, max(canvasWidth, min(horizontalMax, 320)))
+            sheetContent(canvasWidth: canvasWidth, controlsWidth: controlsWidth, compactVertical: compactVertical)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compactVertical ? .center : .top)
         }
         #endif
     }
 
-    private func sheetContent(canvasWidth: CGFloat) -> some View {
+    private func sheetContent(canvasWidth: CGFloat, controlsWidth: CGFloat, compactVertical: Bool) -> some View {
         let canvasHeight = canvasWidth / Self.aspect
-        return VStack(spacing: 14) {
+        let canvasSize = CGSize(width: canvasWidth, height: canvasHeight)
+        return VStack(spacing: compactVertical ? 10 : 14) {
             LText("crop.titleBanner")
                 .font(.headline)
 
@@ -73,7 +82,7 @@ struct BannerCropSheet: View {
                 .buttonStyle(.borderless)
                 .help(L10n.tr("crop.reset", lang: language))
             }
-            .frame(width: canvasWidth)
+            .frame(width: controlsWidth)
 
             HStack {
                 Button(L10n.tr("common.cancel", lang: language)) { onCancel() }
@@ -82,9 +91,24 @@ struct BannerCropSheet: View {
                 Button(L10n.tr("common.save", lang: language)) { confirm(canvasWidth: canvasWidth) }
                     .keyboardShortcut(.defaultAction)
             }
-            .frame(width: canvasWidth)
+            .frame(width: controlsWidth)
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.vertical, compactVertical ? 12 : 20)
+        .onChange(of: canvasSize) { oldSize, newSize in
+            guard newSize.width > 0 else { return }
+            let scaled: CGSize
+            if oldSize.width > 0 {
+                let ratio = newSize.width / oldSize.width
+                scaled = CGSize(width: offset.width * ratio, height: offset.height * ratio)
+            } else {
+                scaled = offset
+            }
+            let mo = maxOffset(canvasWidth: newSize.width)
+            offset = CGSize(width: clampAxis(scaled.width, mo.width),
+                            height: clampAxis(scaled.height, mo.height))
+            dragBase = offset
+        }
     }
 
     // MARK: - 画布（整窗 = 裁区：拖拽/缩放把想要的背景部分放进窗口）

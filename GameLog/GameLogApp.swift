@@ -120,7 +120,8 @@ struct GameLogApp: App {
         #if os(macOS)
         Settings {
             StartupContainerView(startup: startup) {
-                AutoBackupContainer { SettingsView() }
+                SettingsView()
+                    .modifier(AppErrorPresenter())
                     .environment(\.appLanguageCode, languageCode)
                     .environment(\.locale, Locale(identifier: languageCode))
             }

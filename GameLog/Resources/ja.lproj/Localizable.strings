@@ -761,3 +761,28 @@
 
 "library.appliedSearch" = "検索: %@";
 "library.clearSearch" = "検索をクリア";
+
+/* 設定画面のリデザイン */
+"settings.tab.general" = "一般";
+"settings.tab.profileHome" = "プロフィールとホーム";
+"settings.tab.browseCollector" = "表示とコレクション";
+"settings.profileHomeSubtitle" = "ホームバナーとプロフィール";
+"settings.section.profile" = "プロフィール";
+"settings.section.homeCarousel" = "ホームカルーセル";
+"settings.section.browsing" = "ライブラリ表示";
+"settings.section.browse" = "表示";
+"settings.section.collector" = "コレクター";
+"settings.currency" = "通貨";
+"settings.collectionCurrency" = "コレクションの通貨";
+"settings.currencyFooter" = "通貨ごとに保存され、換算されません。";
+"settings.storageData" = "ストレージとデータ";
+"settings.tempCache" = "一時キャッシュ";
+"settings.cacheClearShort" = "削除";
+"settings.action.choose" = "選択";
+"settings.action.change" = "変更";
+"settings.action.chooseMenu" = "選択…";
+"settings.action.changeMenu" = "変更…";
+"settings.chooseFromFiles" = "ファイルから選択…";
+"settings.searchBannerBackground" = "ゲーム背景を検索…";
+"settings.cardDensity" = "カードの情報量";
+"settings.openLinkSettings" = "連携設定を開く…";

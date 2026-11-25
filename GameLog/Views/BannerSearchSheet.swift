@@ -29,24 +29,25 @@ struct BannerSearchSheet: View {
     private var client: SteamGridDBClient { SteamGridDBClient(apiKey: apiKey) }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
+            #if os(macOS)
             HStack {
                 LText("cover.titleHero")
                     .font(.headline)
                 Spacer()
                 Button(L10n.tr("cover.close", lang: language)) {
-                    generation += 1
-                    searchTask?.cancel()
-                    pendingCrop = nil
-                    dismiss()
+                    closeSheet()
                 }
                 .keyboardShortcut(.cancelAction)
             }
+            .padding(.horizontal, 16)
+            #endif
 
             BorderedTextField(text: $searchText, placeholder: L10n.tr("library.search", lang: language), onSubmit: { searchNow() })
                 .onChange(of: searchText) { _, newValue in
                     scheduleSearch(newValue)
                 }
+                .padding(.horizontal, 16)
 
             if let errorMessage {
                 HStack {
@@ -55,6 +56,7 @@ struct BannerSearchSheet: View {
                         .foregroundStyle(.red)
                     Button(L10n.tr("common.retry", lang: language)) { retry() }
                 }
+                .padding(.horizontal, 16)
             }
 
             if isLoading {
@@ -63,21 +65,35 @@ struct BannerSearchSheet: View {
                 Spacer()
             } else if let selectedGame {
                 candidatesSection(selectedGame)
+                    .padding(.horizontal, 16)
             } else if hasSearched {
                 if results.isEmpty {
                     LText("library.noResult")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 16)
                 } else {
                     resultsList
                 }
+            } else {
+                Spacer(minLength: 0)
             }
         }
-        .padding(16)
         #if os(macOS)
+        .padding(.vertical, 16)
         .frame(width: 640, height: 520, alignment: .top)
         #else
+        .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .navigationTitle(L10n.tr("cover.titleHero", lang: language))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L10n.tr("common.cancel", lang: language)) {
+                    closeSheet()
+                }
+            }
+        }
         #endif
         .onDisappear {
             generation += 1
@@ -105,6 +121,13 @@ struct BannerSearchSheet: View {
         }
     }
 
+    private func closeSheet() {
+        generation += 1
+        searchTask?.cancel()
+        pendingCrop = nil
+        dismiss()
+    }
+
     // MARK: - 搜索结果（名 + 类型）
 
     private var resultsList: some View {
@@ -116,7 +139,7 @@ struct BannerSearchSheet: View {
                     VStack(alignment: .leading) {
                         Text(verbatim: hit.name)
                         if let types = hit.types, !types.isEmpty {
-                            Text(verbatim: types.joined(separator: " · "))
+                            Text(verbatim: types.joined(separator: " / "))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -129,6 +152,7 @@ struct BannerSearchSheet: View {
             }
             .buttonStyle(PressFeedbackButtonStyle(pressedOpacity: 0.55))
         }
+        .listStyle(.plain)
     }
 
     // MARK: - 背景候选（hero / 342×482 / 660×930，混排网格）
@@ -166,35 +190,41 @@ struct BannerSearchSheet: View {
                 }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
                         ForEach(candidates) { grid in
                             candidateCell(grid)
                         }
                     }
+                    .padding(.bottom, 16)
                 }
             }
         }
     }
 
     private func candidateCell(_ grid: SteamGridDBGrid) -> some View {
-        Button {
+        let ratio = CGFloat(grid.width) / max(CGFloat(grid.height), 1)
+        return Button {
             download(grid)
         } label: {
             ZStack(alignment: .bottomTrailing) {
-                AsyncImage(url: grid.thumb.flatMap(URL.init(string:)) ?? URL(string: grid.url)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    case .failure:
-                        Rectangle().fill(Color.semantic(.quaternarySystemFill))
-                            .overlay(Image(systemName: "photo").foregroundStyle(.tertiary))
-                    default:
-                        Rectangle().fill(Color.semantic(.quaternarySystemFill))
-                            .overlay(ProgressView())
+                Color.clear
+                    .aspectRatio(ratio, contentMode: .fit)
+                    .overlay {
+                        AsyncImage(url: grid.thumb.flatMap(URL.init(string:)) ?? URL(string: grid.url)) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image.resizable().scaledToFill()
+                            case .failure:
+                                Rectangle().fill(Color.semantic(.quaternarySystemFill))
+                                    .overlay(Image(systemName: "photo").foregroundStyle(.tertiary))
+                            default:
+                                Rectangle().fill(Color.semantic(.quaternarySystemFill))
+                                    .overlay(ProgressView())
+                            }
+                        }
                     }
-                }
-                .aspectRatio(CGFloat(grid.width) / max(CGFloat(grid.height), 1), contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
 
                 if downloadingURL == grid.url {
                     ProgressView()
@@ -202,6 +232,7 @@ struct BannerSearchSheet: View {
                         .background(.black.opacity(0.5), in: Circle())
                 }
             }
+            .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94))

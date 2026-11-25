@@ -420,94 +420,14 @@ struct HomeCarousel: View {
         return game.heroImage ?? game.landscapeImage
     }
 
-    @State private var bannerNeedsContrast = false
-
-    /// Sample a tiny thumbnail only when the resolved image changes, not on body updates.
-    private static func isLightBanner(_ image: AppImage) -> Bool {
-        guard let cgImage = image.cgImageValue else { return false }
-        let side = 16
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
-                                          bitsPerComponent: 8, bytesPerRow: side * 4,
-                                          space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.interpolationQuality = .low
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
-            return true
-        }
-        guard drawn else { return false }
-        let luminances = stride(from: 0, to: pixels.count, by: 4).map { i in
-            0.2126 * Double(pixels[i]) + 0.7152 * Double(pixels[i + 1]) + 0.0722 * Double(pixels[i + 2])
-        }.sorted()
-        return luminances[luminances.count * 3 / 4] > 204
-    }
-
     private var bannerPage: some View {
-        let image = resolvedBannerImage
-        return ZStack {
-            // 背景：用户自定义图等比填充裁边；无图回退品牌深色渐变（与开屏/分享卡同款配色）。
-            // 同 spotlightBackdrop 根治口径：Color.clear 承接尺寸、图做 overlay 永不参与布局
-            // （弹性 frame 不钳制布局，任意比例图都会以理想尺寸撑破 ZStack，§46 实证）。
-            Color.clear
-                .overlay {
-                    if let image {
-                        Image(appImage: image).resizable().scaledToFill()
-                    } else {
-                        LinearGradient(
-                            colors: [BrandPalette.gradientTop, BrandPalette.background],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
-                    }
-                }
-                .clipped()
-            // 深色遮罩保证前景文字在任何背景图上可读。
-            LinearGradient(
-                colors: [.black.opacity(0), .black.opacity(0.6)],
-                startPoint: .top, endPoint: .bottom
-            )
-
-            // Protect the left-aligned identity against light artwork while leaving
-            // the rest of the banner visible. The vertical shade alone is too light
-            // at the title's mid-height on white backgrounds.
-            if bannerNeedsContrast {
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.62), location: 0),
-                    .init(color: .black.opacity(0.62), location: 0.48),
-                    .init(color: .clear, location: 0.85)
-                ], startPoint: .leading, endPoint: .trailing)
-                .allowsHitTesting(false)
-            }
-
-            HStack(spacing: 26 * contentUnit) {
-                if let image = avatarImage {
-                    bannerAvatar(image)
-                }
-                VStack(alignment: .leading, spacing: 8 * contentUnit) {
-                    Text(verbatim: bannerTitle)
-                        .font(.system(size: 34 * contentUnit, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .layoutPriority(1)
-                    Text(verbatim: bannerSubtitle)
-                        .font(.system(size: 18 * contentUnit))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(30 * contentUnit)
-        }
-        // 帧定位在前、裁切在后（§40.1 教训：scaledToFill 图不得铺出图区）。
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .clipShape(Self.cardShape)
-        .overlay(Self.cardShape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-        .task(id: image.map { ObjectIdentifier($0) }) {
-            bannerNeedsContrast = image.map(Self.isLightBanner) ?? false
-        }
+        HomeBannerVisual(
+            backgroundImage: resolvedBannerImage,
+            avatarImage: avatarImage,
+            title: bannerTitle,
+            subtitle: bannerSubtitle,
+            scaleUnit: contentUnit
+        )
     }
 
     /// 横幅标题：用户自定义（空则回退 app 名）。
@@ -518,17 +438,6 @@ struct HomeCarousel: View {
     /// 横幅副标题：用户自定义（空则回退「共 N 款游戏」）。
     private var bannerSubtitle: String {
         storedBannerSubtitle.isEmpty ? L10n.tr("home.bannerSubtitleDefault", [liveGames.count], lang: language) : storedBannerSubtitle
-    }
-
-    /// 大头像：仅在用户设置自定义头像时显示（圆框 + 描边）；随卡片缩放。
-    private func bannerAvatar(_ image: AppImage) -> some View {
-        Image(appImage: image)
-            .resizable()
-            .scaledToFill()
-            .frame(width: 96 * contentUnit, height: 96 * contentUnit)
-            .clipShape(Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 3 * contentUnit.rounded(.up)))
-            .shadow(color: .black.opacity(0.35), radius: 10 * contentUnit, y: 4 * contentUnit)
     }
 
     // MARK: - ③ 我的最爱
@@ -555,12 +464,20 @@ struct HomeCarousel: View {
             } else if let featured = featuredFavorite {
                 GeometryReader { geo in
                     let rest = favorites.filter { $0.persistentModelID != featured.persistentModelID }
-                    // Reserve both stack gaps and the divider, then fit only complete rows.
-                    // Row artwork plus vertical padding scales with contentUnit on every platform.
+                    // Reserve enough vertical height for featuredFavoriteCard so title, metadata,
+                    // and a 2-line review never crush on ~265pt tall Open Portrait cards.
                     let rowHeight = (Self.rowThumbSize.height + 8) * contentUnit
-                    let rowsHeight = max(0, geo.size.height * 0.50 - 13)
-                    let maxRestCount = max(0, Int((rowsHeight + 1) / (rowHeight + 1)))
+                    let dividerChrome: CGFloat = 13
+                    let targetFeaturedHeight = max(geo.size.height * 0.50, min(geo.size.height, 128 * contentUnit))
+                    let rowsBudget = max(0, geo.size.height - targetFeaturedHeight - dividerChrome)
+                    let maxRestCount = max(0, Int((rowsBudget + 1) / (rowHeight + 1)))
                     let visibleRest = Array(rest.prefix(maxRestCount))
+                    let usedRowsHeight = visibleRest.isEmpty
+                        ? 0
+                        : CGFloat(visibleRest.count) * rowHeight + CGFloat(max(0, visibleRest.count - 1))
+                    let featuredHeight = visibleRest.isEmpty
+                        ? geo.size.height
+                        : max(targetFeaturedHeight, geo.size.height - usedRowsHeight - dividerChrome)
                     VStack(spacing: 6) {
                         if visibleRest.isEmpty {
                             // 只有一款最爱：置顶卡占满整页。
@@ -568,7 +485,7 @@ struct HomeCarousel: View {
                                 .frame(height: geo.size.height)
                         } else {
                             featuredFavoriteCard(featured)
-                                .frame(height: geo.size.height * 0.50)
+                                .frame(height: featuredHeight)
                             Divider().opacity(0.6)
                             gameRows(visibleRest) { game, _ in
                                 gameRow(rank: nil, game) { onSelect(game) }
@@ -587,38 +504,44 @@ struct HomeCarousel: View {
                 squareCover(game)
                     .frame(maxHeight: .infinity)
                     .aspectRatio(1, contentMode: .fit)
-                VStack(alignment: .leading, spacing: 3 * contentUnit) {
+                VStack(alignment: .leading, spacing: 4 * contentUnit) {
                     HStack(alignment: .firstTextBaseline, spacing: 6 * contentUnit) {
                         Text(verbatim: game.displayName(for: language))
-                            .font(.system(size: 18 * contentUnit, weight: .semibold))
+                            .font(.system(size: 17 * contentUnit, weight: .semibold))
                             .lineLimit(2)
+                            .minimumScaleFactor(0.9)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 4 * contentUnit)
                         Image(systemName: "heart.fill")
                             .font(.system(size: 12 * contentUnit))
                             .foregroundStyle(Color.pink)
                     }
-                    if !game.platformList.isEmpty {
-                        GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 12 * contentUnit)
-                    }
-                    if let score = game.libraryScore {
-                        Text(verbatim: GameCardView.formatScore(score))
-                            .font(.system(size: 16 * contentUnit, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                    if !game.platformList.isEmpty || game.libraryScore != nil {
+                        HStack(alignment: .center, spacing: 8 * contentUnit) {
+                            if !game.platformList.isEmpty {
+                                GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 12 * contentUnit)
+                            }
+                            if let score = game.libraryScore {
+                                Text(verbatim: GameCardView.formatScore(score))
+                                    .font(.system(size: 15 * contentUnit, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                     Spacer(minLength: 2 * contentUnit)
                     let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !review.isEmpty {
                         Text(verbatim: review)
-                            .font(.system(size: 14 * contentUnit))
+                            .font(.system(size: 13.5 * contentUnit))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(10 * contentUnit)
+            .padding(9 * contentUnit)
             .background(Self.cardShape.fill(Color.semantic(.quaternarySystemFill)))
             .clipShape(Self.cardShape)
         }
@@ -652,19 +575,22 @@ struct HomeCarousel: View {
     /// 全幅版：底图铺满 + 压底文字块（评分小胶囊 / 名称+平台 / 评价标题），右上角爱心标。
     /// 高度走硬性定值（§51 口径：只有定值 frame 才钳制布局，否则内容撑破页面盒会连圆角一起被裁）。
     private func favoritesFullBleed(_ game: Game) -> some View {
-        Button(action: { onSelect(game) }) {
+        let compactCard = pageHeight < 180
+        return Button(action: { onSelect(game) }) {
             ZStack(alignment: .bottom) {
                 spotlightBackdrop(game)
                 LinearGradient(
                     colors: [.clear, .black.opacity(0.42), .black.opacity(0.84)],
                     startPoint: .top, endPoint: .bottom
                 )
-                favoritesTextBlock(game, onPhoto: true)
-                    .padding(16 * contentUnit)
+                favoritesTextBlock(game, onPhoto: true, compactCard: compactCard)
+                    .padding(.horizontal, 16 * contentUnit)
+                    .padding(.bottom, (compactCard ? 12 : 16) * contentUnit)
+                    .padding(.top, (compactCard ? 40 : 16) * contentUnit)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: max(pageHeight, 80), alignment: .topLeading)
+            .frame(height: max(pageHeight, 80), alignment: .bottomLeading)
         }
         .buttonStyle(PressFeedbackButtonStyle())
         .clipShape(Self.cardShape)
@@ -675,16 +601,21 @@ struct HomeCarousel: View {
 
     /// 竖版回退版（该最爱没有横图/背景图）：左 2:3 封面 + 右文字列，版式对齐②的 iOS 回退分支。
     private func favoritesPortraitFallback(_ game: Game) -> some View {
-        Button(action: { onSelect(game) }) {
-            HStack(spacing: 16 * contentUnit) {
-                posterCover(game)
-                favoritesTextBlock(game, onPhoto: false)
+        let compactCard = pageHeight < 180
+        let compactPosterHeight = min(Self.posterSize.height * contentUnit,
+                                      max(max(pageHeight, 80) - 32 * contentUnit, 40))
+        let posterBox = CGSize(width: compactPosterHeight * Self.posterAspect,
+                               height: compactPosterHeight)
+        return Button(action: { onSelect(game) }) {
+            HStack(spacing: 14 * contentUnit) {
+                posterCover(game, box: posterBox)
+                favoritesTextBlock(game, onPhoto: false, compactCard: compactCard)
                 Spacer(minLength: 0)
             }
             .padding(16 * contentUnit)
             .contentShape(Rectangle())
             .frame(maxWidth: .infinity)
-            .frame(height: max(pageHeight, 80), alignment: .topLeading)
+            .frame(height: max(pageHeight, 80), alignment: .leading)
         }
         .buttonStyle(PressFeedbackButtonStyle())
         .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
@@ -696,27 +627,30 @@ struct HomeCarousel: View {
 
     /// 文字块。`onPhoto` = 压在照片上：白字版、评价标题紧随（靠 ZStack 压底）；
     /// false = 普通卡上：主色字版、评价标题用 Spacer 推到文字列底部（与②回退版同款）。
-    private func favoritesTextBlock(_ game: Game, onPhoto: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6 * contentUnit) {
+    private func favoritesTextBlock(_ game: Game, onPhoto: Bool, compactCard: Bool) -> some View {
+        VStack(alignment: .leading, spacing: (compactCard ? 4 : 6) * contentUnit) {
             spotlightScoreInline(game)
+                .padding(.trailing, 36 * contentUnit)
             // 平台图标与标题中轴对齐（详情页 nameRow 统一口径）。
             HStack(alignment: .center, spacing: 8 * contentUnit) {
                 Text(verbatim: game.displayName(for: language))
-                    .font(.system(size: 20 * contentUnit, weight: .bold))
+                    .font(.system(size: (compactCard ? 18 : 20) * contentUnit, weight: .bold))
                     .foregroundStyle(onPhoto ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                     .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                     .multilineTextAlignment(.leading)
                 if !game.platformList.isEmpty {
                     GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit)
                 }
             }
+            .padding(.trailing, 36 * contentUnit)
             let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             if !review.isEmpty {
-                if !onPhoto { Spacer(minLength: 4 * contentUnit) }
+                if !onPhoto { Spacer(minLength: 2 * contentUnit) }
                 Text(verbatim: review)
-                    .font(.system(size: 15 * contentUnit, weight: .medium))
+                    .font(.system(size: (compactCard ? 13.5 : 15) * contentUnit, weight: .medium))
                     .foregroundStyle(onPhoto ? AnyShapeStyle(.white.opacity(0.92)) : AnyShapeStyle(.secondary))
-                    .lineLimit(2)
+                    .lineLimit(onPhoto && compactCard && game.libraryScore != nil ? 1 : 2)
                     .multilineTextAlignment(.leading)
             }
         }
@@ -773,27 +707,50 @@ struct HomeCarousel: View {
         liveGames.filter(\.isCompletedOrLongRunning).count
     }
 
-    /// 六状态计数分布行（想玩…已通关，每状态一个计数胶囊）。
+    private static let statusDisplayOrder: [GameStatus] = [
+        .completed, .playing, .backlog, .longRunning, .paused, .dropped
+    ]
+
+    /// 六状态计数分布行（按优先级排序；0 计数走中性灰；窄屏溢出行用全幅横滑 + 右缘柔和淡出避免腰斩文字）。
     private var statusDistribution: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(GameStatus.allCases) { status in
-                    let n = liveGames.filter { $0.statusValue == status }.count
-                    HStack(spacing: 4) {
-                        Text(verbatim: L10n.tr(status.labelKey, lang: language))
-                            .lineLimit(1)
-                        Text(verbatim: "\(n)")
-                            .monospacedDigit()
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    .font(.system(size: 10 * contentUnit, weight: .medium))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 7 * contentUnit)
-                    .padding(.vertical, 3 * contentUnit)
-                    .background(
-                        Capsule().fill(Color.accentColor.opacity(0.12))
-                    )
+        ViewThatFits(in: .horizontal) {
+            statusPillRow
+            ScrollView(.horizontal, showsIndicators: false) {
+                statusPillRow
+                    .padding(.leading, 16)
+                    .padding(.trailing, 28)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .padding(.horizontal, -16)
+            .mask(
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.88),
+                    .init(color: .clear, location: 1.0)
+                ], startPoint: .leading, endPoint: .trailing)
+            )
+        }
+    }
+
+    private var statusPillRow: some View {
+        HStack(spacing: 6) {
+            ForEach(Self.statusDisplayOrder) { status in
+                let n = liveGames.filter { $0.statusValue == status }.count
+                HStack(spacing: 4) {
+                    Text(verbatim: L10n.tr(status.labelKey, lang: language))
+                        .foregroundStyle(n == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .lineLimit(1)
+                    Text(verbatim: "\(n)")
+                        .monospacedDigit()
+                        .foregroundStyle(n == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
                 }
+                .font(.system(size: 10 * contentUnit, weight: .medium))
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 7 * contentUnit)
+                .padding(.vertical, 3 * contentUnit)
+                .background(
+                    Capsule().fill(n == 0 ? Color.semantic(.quaternarySystemFill) : Color.accentColor.opacity(0.12))
+                )
             }
         }
     }
@@ -861,7 +818,8 @@ struct HomeCarousel: View {
     /// iOS 小屏紧凑布局（§46 末，用户拍板）：平均分改**单行小胶囊**（「平均分 ★数字」）放标题
     /// 上方（文字块整体下移一行）、平台图标并入标题右侧一行——大屏胶囊 + 图标独立行太占纵向空间。
     private func spotlightFullBleed(_ game: Game) -> some View {
-        Button(action: { onSelect(game) }) {
+        let compactCard = pageHeight < 180
+        return Button(action: { onSelect(game) }) {
             // ZStack 压底对齐：文字块钉在卡片底缘；底图/渐变吃满提案不受对齐影响。
             ZStack(alignment: .bottom) {
                 spotlightBackdrop(game)
@@ -870,30 +828,35 @@ struct HomeCarousel: View {
                     startPoint: .top, endPoint: .bottom
                 )
                 #if os(iOS)
-                VStack(alignment: .leading, spacing: 6 * contentUnit) {
+                VStack(alignment: .leading, spacing: (compactCard ? 4 : 6) * contentUnit) {
                     spotlightScoreInline(game)
+                        .padding(.trailing, compactCard ? 36 * contentUnit : 0)
                     // 平台图标与标题中轴对齐（详情页 nameRow 统一口径；firstTextBaseline 对
                     // 图片等效底对齐，图标放大系数不同会顶部参差）。
                     HStack(alignment: .center, spacing: 8 * contentUnit) {
                         Text(verbatim: game.displayName(for: language))
-                            .font(.system(size: 20 * contentUnit, weight: .bold))
+                            .font(.system(size: (compactCard ? 18 : 20) * contentUnit, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(2)
+                            .minimumScaleFactor(0.85)
                             .multilineTextAlignment(.leading)
                         if !game.platformList.isEmpty {
                             GamePlatformIcons(platforms: game.platformList, maxCount: 4, iconSize: 13 * contentUnit)
                         }
                     }
+                    .padding(.trailing, compactCard ? 36 * contentUnit : 0)
                     let review = game.reviewTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !review.isEmpty {
                         Text(verbatim: review)
-                            .font(.system(size: 15 * contentUnit, weight: .medium))
+                            .font(.system(size: (compactCard ? 13.5 : 15) * contentUnit, weight: .medium))
                             .foregroundStyle(.white.opacity(0.92))
-                            .lineLimit(2)
+                            .lineLimit(compactCard && game.libraryScore != nil ? 1 : 2)
                             .multilineTextAlignment(.leading)
                     }
                 }
-                .padding(16 * contentUnit)
+                .padding(.horizontal, 16 * contentUnit)
+                .padding(.bottom, (compactCard ? 12 : 16) * contentUnit)
+                .padding(.top, (compactCard ? 40 : 16) * contentUnit)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 #else
                 VStack(alignment: .leading, spacing: 6 * contentUnit) {
@@ -918,6 +881,10 @@ struct HomeCarousel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 #endif
             }
+            #if os(iOS)
+            .frame(maxWidth: .infinity)
+            .frame(height: max(pageHeight, 80), alignment: .bottomLeading)
+            #endif
         }
         .buttonStyle(PressFeedbackButtonStyle())
         .clipShape(Self.cardShape)
@@ -988,7 +955,7 @@ struct HomeCarousel: View {
         let tScale: CGFloat = boost ? 1.4 : 1
         let innerH = max(pageHeight - 32 * contentUnit, 150)
         let compactPosterHeight = min(Self.posterSize.height * contentUnit,
-                                      max(pageHeight - 32 * contentUnit, 0))
+                                      max(max(pageHeight, 80) - 32 * contentUnit, 40))
         let posterBox: CGSize? = boost
             ? CGSize(width: innerH * Self.posterAspect, height: innerH)
             : (usesTightHoldingsSpacing ? CGSize(width: compactPosterHeight * Self.posterAspect, height: compactPosterHeight) : nil)
@@ -1216,7 +1183,7 @@ struct HomeCarousel: View {
             content()
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, compactContents ? 12 : 16)
+        .padding(.vertical, compactContents ? 10 : 16)
         // 宽度走弹性（内容本就撑满页面宽），**高度必须硬性定值**——§46 口径：只有定值 frame
         // 才钳制布局。用 `maxHeight: .infinity` 时，内容自然高超过页面盒的页（④⑤ 速览页：
         // 2×2 瓦片 + 六状态分布实测 ~145pt > 可用 ~119pt）会把卡片撑破页面盒，超出的部分被
@@ -1244,7 +1211,7 @@ struct HomeCarousel: View {
         #if os(macOS)
         false
         #else
-        usesCompactStatTiles && dynamicTypeSize <= .large
+        usesCompactStatTiles
         #endif
     }
 
@@ -1285,7 +1252,7 @@ struct HomeCarousel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10 * contentUnit)
-        .padding(.vertical, (compactVerticalPadding ? 6 : 10) * contentUnit)
+        .padding(.vertical, (compactVerticalPadding ? 5 : 10) * contentUnit)
         .background(
             RoundedRectangle(cornerRadius: 10)
                 .fill(Color.semantic(.quaternarySystemFill))
@@ -1374,5 +1341,143 @@ struct HomeCarousel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 共享主页横幅视觉（轮播第 1 页与设置实时微缩预览同源渲染）
+
+/// True-to-aspect Home Banner visual shared between `HomeCarousel` and `SettingsView`.
+/// Renders the resolved background image (or warm brand gradient), adaptive contrast scrims
+/// for light artwork, an optional circular avatar (only when set), and live title/subtitle.
+internal struct HomeBannerVisual: View {
+    let backgroundImage: AppImage?
+    let avatarImage: AppImage?
+    let title: String
+    let subtitle: String
+    /// Explicit scaling factor supplied by `HomeCarousel` (`contentUnit`).
+    /// When `nil` (Settings miniature preview), derives a proportional scale from rendered bounds.
+    var scaleUnit: CGFloat? = nil
+    var cornerRadius: CGFloat = 16
+    var showsBorder: Bool = true
+    var showsShadow: Bool = true
+
+    @State private var needsLightContrast = false
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
+    var body: some View {
+        ZStack {
+            // Color.clear owns layout dimensions; overlay image never stretches the card box.
+            Color.clear
+                .overlay {
+                    if let backgroundImage {
+                        Image(appImage: backgroundImage)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        LinearGradient(
+                            colors: [BrandPalette.gradientTop, BrandPalette.background],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        )
+                    }
+                }
+                .clipped()
+
+            LinearGradient(
+                colors: [.black.opacity(0), .black.opacity(0.6)],
+                startPoint: .top, endPoint: .bottom
+            )
+
+            // Protect the left-aligned identity against bright artwork while leaving
+            // the rest of the banner visible.
+            if needsLightContrast {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.62), location: 0),
+                    .init(color: .black.opacity(0.62), location: 0.48),
+                    .init(color: .clear, location: 0.85)
+                ], startPoint: .leading, endPoint: .trailing)
+                .allowsHitTesting(false)
+            }
+
+            if let scaleUnit {
+                identityRow(unit: scaleUnit, isExplicitScale: true)
+            } else {
+                GeometryReader { geo in
+                    let autoUnit = max(0.54, min(geo.size.width / 720, geo.size.height / 240))
+                    identityRow(unit: autoUnit, isExplicitScale: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .clipShape(shape)
+        .overlay {
+            if showsBorder {
+                shape.strokeBorder(.white.opacity(0.12), lineWidth: 1)
+            }
+        }
+        .shadow(
+            color: showsShadow ? .black.opacity(0.18) : .clear,
+            radius: showsShadow ? 12 : 0,
+            y: showsShadow ? 4 : 0
+        )
+        .task(id: backgroundImage.map { ObjectIdentifier($0) }) {
+            needsLightContrast = backgroundImage.map(Self.isLightBanner) ?? false
+        }
+    }
+
+    private func identityRow(unit: CGFloat, isExplicitScale: Bool) -> some View {
+        let subtitleSize = isExplicitScale ? 18 * unit : max(11.5, 18 * unit)
+        let strokeWidth = isExplicitScale ? 3 * unit.rounded(.up) : max(1.5, (3 * unit).rounded())
+        return HStack(spacing: 26 * unit) {
+            if let avatarImage {
+                Image(appImage: avatarImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 96 * unit, height: 96 * unit)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: strokeWidth))
+                    .shadow(color: .black.opacity(0.35), radius: 10 * unit, y: 4 * unit)
+            }
+            VStack(alignment: .leading, spacing: 8 * unit) {
+                Text(verbatim: title)
+                    .font(.system(size: 34 * unit, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(isExplicitScale ? 0.8 : 0.75)
+                    .layoutPriority(1)
+                Text(verbatim: subtitle)
+                    .font(.system(size: subtitleSize))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(30 * unit)
+    }
+
+    /// Sample a tiny thumbnail only when the resolved image changes, not on body updates.
+    static func isLightBanner(_ image: AppImage) -> Bool {
+        guard let cgImage = image.cgImageValue else { return false }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .low
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return false }
+        let luminances = stride(from: 0, to: pixels.count, by: 4).map { i in
+            0.2126 * Double(pixels[i]) + 0.7152 * Double(pixels[i + 1]) + 0.0722 * Double(pixels[i + 2])
+        }.sorted()
+        return luminances[luminances.count * 3 / 4] > 204
     }
 }

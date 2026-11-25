@@ -762,3 +762,28 @@
 
 "library.appliedSearch" = "搜索：%@";
 "library.clearSearch" = "清除搜索";
+
+/* 设置页重构 */
+"settings.tab.general" = "通用";
+"settings.tab.profileHome" = "个人与主页";
+"settings.tab.browseCollector" = "浏览与收藏";
+"settings.profileHomeSubtitle" = "主页横幅与个人资料";
+"settings.section.profile" = "个人资料";
+"settings.section.homeCarousel" = "主页轮播";
+"settings.section.browsing" = "资料库浏览";
+"settings.section.browse" = "浏览";
+"settings.section.collector" = "收藏家";
+"settings.currency" = "货币";
+"settings.collectionCurrency" = "收藏货币";
+"settings.currencyFooter" = "按币种分别保存，不换算。";
+"settings.storageData" = "存储与数据";
+"settings.tempCache" = "临时缓存";
+"settings.cacheClearShort" = "清除";
+"settings.action.choose" = "选择";
+"settings.action.change" = "更改";
+"settings.action.chooseMenu" = "选择…";
+"settings.action.changeMenu" = "更改…";
+"settings.chooseFromFiles" = "从文件选择…";
+"settings.searchBannerBackground" = "搜索游戏背景图…";
+"settings.cardDensity" = "卡片信息密度";
+"settings.openLinkSettings" = "前往关联设置…";

@@ -761,3 +761,28 @@
 
 "library.appliedSearch" = "Search: %@";
 "library.clearSearch" = "Clear Search";
+
+/* Settings redesign */
+"settings.tab.general" = "General";
+"settings.tab.profileHome" = "Profile & Home";
+"settings.tab.browseCollector" = "Browse & Collector";
+"settings.profileHomeSubtitle" = "Home banner and profile";
+"settings.section.profile" = "Profile";
+"settings.section.homeCarousel" = "Home Carousel";
+"settings.section.browsing" = "Library Browsing";
+"settings.section.browse" = "Browsing";
+"settings.section.collector" = "Collector";
+"settings.currency" = "Currency";
+"settings.collectionCurrency" = "Collection Currency";
+"settings.currencyFooter" = "Stored per currency; no conversion.";
+"settings.storageData" = "Storage & Data";
+"settings.tempCache" = "Temporary Cache";
+"settings.cacheClearShort" = "Clear";
+"settings.action.choose" = "Choose";
+"settings.action.change" = "Change";
+"settings.action.chooseMenu" = "Choose…";
+"settings.action.changeMenu" = "Change…";
+"settings.chooseFromFiles" = "Choose from Files…";
+"settings.searchBannerBackground" = "Search Game Backgrounds…";
+"settings.cardDensity" = "Card Information Density";
+"settings.openLinkSettings" = "Open Link Settings…";
