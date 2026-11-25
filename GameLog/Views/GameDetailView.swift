@@ -280,33 +280,59 @@ private struct DimensionScoreBars: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let game: Game
     var labelWidth: CGFloat = 96
+    var barWidth: CGFloat? = nil
+    var columns: Int = 1
+
+    private var ratedDimensions: [Dimension] {
+        Dimension.allCases.filter { game.dimensionAverage(for: $0) != nil }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 14 : 6) {
-            ForEach(Dimension.allCases.filter { game.dimensionAverage(for: $0) != nil }) { dimension in
-                let value = game.dimensionAverage(for: dimension)
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline) {
-                            LText(dimension.labelKey).font(.caption2)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
-                            scoreText(value)
-                        }
-                        progress(dimension, value: value)
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        LText(dimension.labelKey)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(width: labelWidth, alignment: .leading)
-                        progress(dimension, value: value).frame(width: 150)
-                        scoreText(value)
-                    }
+        if columns > 1 && !dynamicTypeSize.isAccessibilitySize {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns),
+                spacing: 10
+            ) {
+                ForEach(ratedDimensions) { dimension in
+                    row(for: dimension)
                 }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 14 : 6) {
+                ForEach(ratedDimensions) { dimension in
+                    row(for: dimension)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(for dimension: Dimension) -> some View {
+        let value = game.dimensionAverage(for: dimension)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    LText(dimension.labelKey).font(.caption2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    scoreText(value)
+                }
+                progress(dimension, value: value)
+            }
+        } else {
+            HStack(spacing: 8) {
+                LText(dimension.labelKey)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: labelWidth, alignment: .leading)
+                if let barWidth {
+                    progress(dimension, value: value).frame(width: barWidth)
+                } else {
+                    progress(dimension, value: value).frame(maxWidth: .infinity)
+                }
+                scoreText(value)
             }
         }
     }
@@ -316,6 +342,7 @@ private struct DimensionScoreBars: View {
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
             .fixedSize()
+            .frame(minWidth: 28, alignment: .trailing)
     }
 
     private func progress(_ dimension: Dimension, value: Double?) -> some View {
@@ -379,15 +406,62 @@ private struct LocalizedNamesSubtitle: View {
     }
 }
 
-/// 详情页状态选择器：自定义滑动条（图标 + 文字），选中滑块用 offset 定位滑动。
-/// 滑块位置由内部独立 @State 驱动——点击立即在本视图内动画，不依赖父视图重算（保证流畅）。
+/// 详情页状态选择器：macOS 用紧凑原生下拉菜单，iOS 窄屏回落下拉菜单、宽屏走分段滑块。
 private struct DetailStatusPicker: View {
     @Environment(\.appLanguageCode) private var language
+    #if !os(macOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
     @Binding var status: GameStatus
-    /// 紧凑模式（只图标，窄屏如 iPhone 用）；macOS 显示图标 + 小字。
+    /// 紧凑模式（只图标，窄屏用）。
     var compact: Bool = false
 
+    var body: some View {
+        #if os(macOS)
+        HStack(spacing: 8) {
+            Text(verbatim: L10n.tr("game.status", lang: language))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            nativeMenuPicker
+                .labelsHidden()
+                .fixedSize()
+        }
+        #else
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                nativeMenuPicker
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            } else {
+                GeometryReader { geo in
+                    if geo.size.width < CGFloat(GameStatus.allCases.count) * 44 {
+                        nativeMenuPicker
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    } else {
+                        statusTrack(width: geo.size.width, height: geo.size.height)
+                    }
+                }
+                .frame(height: compact ? 44 : 56)
+            }
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
+        }
+        #endif
+    }
+
+    private var nativeMenuPicker: some View {
+        Picker(L10n.tr("game.status", lang: language), selection: $status) {
+            ForEach(GameStatus.allCases) { item in
+                Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
+                    .tag(item)
+            }
+        }
+        .pickerStyle(.menu)
+    }
+
+    #if !os(macOS)
     /// 滑块当前列：由 `status` 派生（点击与 onAppear 同步都经 status 驱动），
     /// 不另存独立状态，避免初始化时因默认值错位而卡在「已通关」。
     private var sliderIndex: Int {
@@ -410,50 +484,6 @@ private struct DetailStatusPicker: View {
         .foregroundStyle(status == s ? Color.accentColor : Color.secondary)
         .frame(width: cellWidth, height: height)
         .contentShape(Rectangle())
-    }
-
-    var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                nativeMenuPicker
-                .padding(12)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            } else {
-                GeometryReader { geo in
-                    #if os(macOS)
-                    if !compact && geo.size.width < CGFloat(GameStatus.allCases.count) * 80 {
-                        nativeMenuPicker
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    } else {
-                        statusTrack(width: geo.size.width, height: geo.size.height)
-                    }
-                    #else
-                    if geo.size.width < CGFloat(GameStatus.allCases.count) * 44 {
-                        nativeMenuPicker
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    } else {
-                        statusTrack(width: geo.size.width, height: geo.size.height)
-                    }
-                    #endif
-                }
-                .frame(height: compact ? 44 : 56)
-            }
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
-        }
-    }
-
-    private var nativeMenuPicker: some View {
-        Picker(L10n.tr("game.status", lang: language), selection: $status) {
-            ForEach(GameStatus.allCases) { item in
-                Label(L10n.tr(item.labelKey, lang: language), systemImage: item.statusIcon)
-                    .tag(item)
-            }
-        }
-        .pickerStyle(.menu)
     }
 
     private func statusTrack(width: CGFloat, height: CGFloat) -> some View {
@@ -487,7 +517,7 @@ private struct DetailStatusPicker: View {
             }
         }
     }
-
+    #endif
 }
 
 /// 详情页内部页签（收藏家模式开启时显示分段切换）：详情 = 现有内容，持有 = 收藏记录。
@@ -560,6 +590,13 @@ struct GameDetailView: View {
 
     private var platforms: [String] {
         game.platformList
+    }
+
+    private var formattedPlatforms: String {
+        let separator = (language == "zh-Hans" || language == "ja") ? "、" : ", "
+        return platforms
+            .map { Presets.display($0, category: .platform, language: language) }
+            .joined(separator: separator)
     }
 
     /// 是否有评价内容（标题或正文）。
@@ -766,8 +803,6 @@ struct GameDetailView: View {
                 recordsHeader(count: items.count)
                 if recordsExpanded {
                     VStack(alignment: .leading, spacing: 28) {
-                        Text(verbatim: language == "zh-Hans" ? "统计时优先使用通关记录中的时长之和；若其总和不大于零，则使用所有关联账号记录的时长之和。" : language == "ja" ? "統計ではクリア記録の時間の合計を優先し、その合計がゼロ以下の場合は連携アカウント記録の時間を合計します。" : "Statistics use the sum of logged completion times when positive; otherwise, times from all linked account records are summed.")
-                            .font(.caption).foregroundStyle(.secondary)
                         externalActivitySection(width: width)
                     }
                 }
@@ -1096,16 +1131,25 @@ struct GameDetailView: View {
                         editorialSummary
                         if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
-                            reviewSection.id("reading-review")
-                            if game.libraryScore != nil {
-                                VStack(alignment: .leading, spacing: 14) {
-                                    LText("score.dimensions").font(.headline)
-                                    DimensionScoreBars(game: game)
-                                        .adaptivePreviewAnchor("scores")
+                            if usesExpandedLayout(width: detailWidth) && detailWidth >= 700 {
+                                if hasReview && game.libraryScore != nil {
+                                    HStack(alignment: .top, spacing: 24) {
+                                        reviewSection
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        iOSDimensionScoreCard(columns: 1)
+                                            .frame(width: 320, alignment: .leading)
+                                    }
+                                    .id("reading-review")
+                                } else if game.libraryScore != nil {
+                                    iOSDimensionScoreCard(columns: 2)
+                                } else {
+                                    reviewSection.id("reading-review")
                                 }
-                                .padding(18)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .appPanelSurface()
+                            } else {
+                                reviewSection.id("reading-review")
+                                if game.libraryScore != nil {
+                                    iOSDimensionScoreCard(columns: 1)
+                                }
                             }
                             externalRecordsSection(width: max(0, detailWidth - 40))
                                 .adaptivePreviewAnchor("external-records")
@@ -1442,11 +1486,11 @@ struct GameDetailView: View {
                                     .font(.title2.bold())
                                     .foregroundStyle(.white)
                                     .lineLimit(3)
-                                Text(verbatim: platforms.map {
-                                    Presets.display($0, category: .platform, language: language)
-                                }.joined(separator: " · "))
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.9))
+                                if !platforms.isEmpty {
+                                    Text(verbatim: formattedPlatforms)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.white.opacity(0.9))
+                                }
                             }
                         }
                         .padding(20)
@@ -1457,14 +1501,26 @@ struct GameDetailView: View {
                     Text(verbatim: game.displayName(for: language))
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: platforms.map {
-                        Presets.display($0, category: .platform, language: language)
-                    }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    if !platforms.isEmpty {
+                        Text(verbatim: formattedPlatforms)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.horizontal, 20)
             }
         }
+    }
+
+    private func iOSDimensionScoreCard(columns: Int) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LText("score.dimensions").font(.headline)
+            DimensionScoreBars(game: game, labelWidth: 76, columns: columns)
+                .adaptivePreviewAnchor("scores")
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .appPanelSurface()
     }
 
     @ViewBuilder
@@ -1499,10 +1555,29 @@ struct GameDetailView: View {
         let countText: String = (language == "en" && count == 1)
             ? "1 completion record"
             : String(format: L10n.tr("completion.summaryCount", lang: language), count)
-        let dateText = latest.map { " · " + L10n.tr("completion.latest", lang: language) + " " + GameCardView.cardDate($0, language: language) } ?? ""
-        return Text(verbatim: countText + dateText)
-            .font(.subheadline).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        let latestText = latest.map {
+            L10n.tr("completion.latest", lang: language) + " " + GameCardView.cardDate($0, language: language)
+        }
+        return Group {
+            if let latestText {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: countText)
+                        Text(verbatim: latestText)
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: countText)
+                        Text(verbatim: latestText)
+                    }
+                }
+            } else {
+                Text(verbatim: countText)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var editorialScore: some View {
@@ -1659,7 +1734,6 @@ struct GameDetailView: View {
                     LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
                     metadataFlowRow
                     DetailStatusPicker(status: $detailStatus)
-                        .frame(maxWidth: 640, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1782,12 +1856,9 @@ struct GameDetailView: View {
     /// 元数据区（宽窗）：平台行 → 发售日期行 → 厂商/发行商/游戏类型行，各自缺项跳过。
     @ViewBuilder
     private var metadataFlowRow: some View {
-        let platformText = platforms
-            .map { Presets.display($0, category: .platform, language: language) }
-            .joined(separator: " · ")
         VStack(alignment: .leading, spacing: 8) {
             if !platforms.isEmpty {
-                Text(verbatim: platformText)
+                Text(verbatim: formattedPlatforms)
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
@@ -1812,14 +1883,14 @@ struct GameDetailView: View {
         }
     }
 
-    /// 厂商 · 发行商（一段式小字）；游戏类型独立成行。各自缺项跳过，全空整行不占位。
+    /// 开发商 / 发行商（一段式小字）；游戏类型独立成行。各自缺项跳过，全空整行不占位。
     /// 字体参数：宽窗传 body 与评分卡平衡，窄布局保持 callout。
     @ViewBuilder
     private func factPieces(font: Font = .callout) -> some View {
         let house = [game.developer, game.publisher].compactMap { $0 }.filter { !$0.isEmpty }
         let genre = game.genre?.trimmingCharacters(in: .whitespaces) ?? ""
         if !house.isEmpty {
-            Text(verbatim: house.joined(separator: " · "))
+            Text(verbatim: house.joined(separator: " / "))
                 .font(font)
                 .foregroundStyle(.secondary)
         }
@@ -1905,9 +1976,7 @@ struct GameDetailView: View {
             LocalizedNamesSubtitle(game: game, currentLanguage: language)
 
             if !platforms.isEmpty {
-                Text(verbatim: platforms
-                    .map { Presets.display($0, category: .platform, language: language) }
-                    .joined(separator: " · "))
+                Text(verbatim: formattedPlatforms)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -1948,7 +2017,7 @@ struct GameDetailView: View {
                     }
                 }
                 if game.libraryScore != nil {
-                    DimensionScoreBars(game: game).adaptivePreviewAnchor("scores")
+                    DimensionScoreBars(game: game, barWidth: 160).adaptivePreviewAnchor("scores")
                 }
             }
             .padding(.top, 6)

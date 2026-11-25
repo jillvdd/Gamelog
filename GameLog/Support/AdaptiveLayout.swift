@@ -10,6 +10,8 @@ enum AdaptiveLayout {
     static let horizontalCardsMinimumWidth: CGFloat = 760
     // A banner header needs room for artwork, metadata and a score card.
     static let wideBannerMinimumWidth: CGFloat = 760
+    // Side-by-side library sidebar + detail needs a wide regular landscape canvas.
+    static let splitLibraryMinimumWidth: CGFloat = 760
 
     static func usesExpandedContent(regularWidth: Bool, regularHeight: Bool, width: CGFloat) -> Bool {
         regularWidth && regularHeight && width >= minimumColumnWidth * 2 + cardSpacing
@@ -21,6 +23,16 @@ enum AdaptiveLayout {
 
     static func usesHorizontalCards(expanded: Bool, width: CGFloat) -> Bool {
         expanded && width >= horizontalCardsMinimumWidth
+    }
+
+    /// Side-by-side library sidebar + detail requires a regular landscape/wide canvas.
+    /// Regular portrait canvases (e.g. iPad Portrait) start on the full-width gallery grid.
+    static func usesSplitLibrary(regularWidth: Bool, regularHeight: Bool,
+                                 width: CGFloat, height: CGFloat) -> Bool {
+        guard regularWidth, regularHeight,
+              width.isFinite, height.isFinite,
+              width > 0, height > 0 else { return false }
+        return width >= height && width >= splitLibraryMinimumWidth
     }
 
     /// A desktop header needs a cover, a readable title column, and optionally a score card.

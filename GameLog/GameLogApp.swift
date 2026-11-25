@@ -158,7 +158,9 @@ struct GameLogApp: App {
         }
         // 这一整块已经在 `#if os(macOS)` 里（见上），不必再套一层 —— 此前多包的那层
         // 让「哪些 scene 是 macOS 专属」读起来比实际更绕。
-        .defaultSize(width: 760, height: 520)
+        .defaultSize(width: 800, height: 600)
+        .defaultPosition(.center)
+        .windowResizability(.contentMinSize)
         #endif
     }
 }

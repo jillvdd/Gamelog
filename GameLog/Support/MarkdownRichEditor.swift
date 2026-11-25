@@ -342,15 +342,60 @@ final class ObliqueReviewLayoutManager: NSLayoutManager {
 
 // MARK: - 富文本 NSTextView 壳（NSViewRepresentable）
 
-/// 富文本 NSTextView 的 SwiftUI 壳：占满给定区域、滚动、isRichText=on。
+/// Keeps the writing measure centered up to `maxContentWidth` while keeping full-window scrolling
+/// and margin click-to-focus intact.
+private final class CenteredReviewScrollView: NSScrollView {
+    var maxContentWidth: CGFloat = 680 {
+        didSet {
+            if oldValue != maxContentWidth { needsLayout = true }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        guard let textView = documentView as? NSTextView else { return }
+        let visibleSize = contentSize
+        guard visibleSize.width > 0 else { return }
+
+        let horizontalInset = max(32, floor((visibleSize.width - maxContentWidth) / 2))
+        let targetInset = NSSize(width: horizontalInset, height: 24)
+        if textView.textContainerInset != targetInset {
+            textView.textContainerInset = targetInset
+        }
+
+        let targetMinSize = NSSize(width: visibleSize.width, height: visibleSize.height)
+        if textView.minSize != targetMinSize {
+            let shrunkVertically = targetMinSize.height < textView.minSize.height
+            textView.minSize = targetMinSize
+            if shrunkVertically {
+                textView.sizeToFit()
+            }
+        }
+        if textView.frame.width != visibleSize.width || textView.frame.height < visibleSize.height {
+            textView.setFrameSize(NSSize(width: visibleSize.width,
+                                         height: max(textView.frame.height, visibleSize.height)))
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        if let textView = documentView as? NSTextView, window?.firstResponder !== textView {
+            window?.makeFirstResponder(textView)
+        }
+    }
+}
+
+/// 富文本 NSTextView 的 SwiftUI 壳：占满给定区域、居中定宽专栏、滚动、isRichText=on。
 struct ReviewRichEditorRepresentable: NSViewRepresentable {
+    var maxContentWidth: CGFloat = 680
     /// 让外部控制器能拿到 textView 引用。
     var onTextViewReady: (NSTextView) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = CenteredReviewScrollView()
+        scrollView.maxContentWidth = maxContentWidth
 
         // 标准私有文本栈：NSTextStorage → NSLayoutManager → NSTextContainer → NSTextView。
         // 必须显式创建并挂接 NSTextStorage，否则 textView 没有后备存储、无法输入/渲染。
@@ -382,7 +427,7 @@ struct ReviewRichEditorRepresentable: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.widthTracksTextView = true
-        textView.textContainerInset = NSSize(width: 8, height: 8)
+        textView.textContainerInset = NSSize(width: 32, height: 24)
         textView.drawsBackground = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -400,7 +445,11 @@ struct ReviewRichEditorRepresentable: NSViewRepresentable {
         return scrollView
     }
 
-    func updateNSView(_ nsView: NSScrollView, context: Context) {}
+    func updateNSView(_ nsView: NSScrollView, context: Context) {
+        if let centered = nsView as? CenteredReviewScrollView {
+            centered.maxContentWidth = maxContentWidth
+        }
+    }
 
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
         (nsView.documentView as? NSTextView)?.delegate = nil
@@ -417,6 +466,9 @@ struct ReviewRichEditorRepresentable: NSViewRepresentable {
 final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDelegate {
     weak var textView: NSTextView?
     @Published var isEmpty = true
+    @Published var activeKind: ReviewRichEditor.Kind = .body
+    @Published var isBold = false
+    @Published var isItalic = false
     // SwiftUI may load a target before it mounts the native editor.
     private var pendingMarkdown: String?
 
@@ -445,11 +497,17 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
             load(markdown: pendingMarkdown)
         }
         updateIsEmpty()
+        updateActiveState()
     }
 
     @objc private func textChanged() {
         updateIsEmpty()
         normalizeFonts()
+        updateActiveState()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        updateActiveState()
     }
 
     /// 真实键盘输入落库后，NSTextView 用的是它内部固定默认字号（诊断显示 12pt），
@@ -589,6 +647,9 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
         guard let textView else {
             pendingMarkdown = markdown
             isEmpty = markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            activeKind = .body
+            isBold = false
+            isItalic = false
             return
         }
         pendingMarkdown = nil
@@ -597,6 +658,7 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
         for line in lines { ReviewRichEditor.appendLine(line, to: attr) }
         textView.textStorage?.setAttributedString(attr)
         updateIsEmpty()
+        updateActiveState()
     }
 
     /// 当前富文本 → Markdown 源码（保存时调用）。
@@ -646,6 +708,7 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
         }
         storage.endEditing()
         textView.textStorage?.fixAttributes(in: selected)
+        updateActiveState()
     }
 
     private func toggleTypingAttributes(_ trait: Trait) {
@@ -657,6 +720,7 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
         let base = NSFont.systemFont(ofSize: size)
         let desc = base.fontDescriptor.withSymbolicTraits(traits)
         textView.typingAttributes[.font] = NSFont(descriptor: desc, size: size) ?? base
+        updateActiveState()
     }
 
     // MARK: 段落级样式（正文 / 大标题 / 副标题 / 列表）
@@ -698,6 +762,69 @@ final class ReviewRichTextController: NSObject, ObservableObject, NSTextViewDele
             textView.typingAttributes[.foregroundColor] = NSColor.labelColor
         }
         updateIsEmpty()
+        updateActiveState()
+    }
+
+    private func updateActiveState() {
+        guard let textView else {
+            if activeKind != .body { activeKind = .body }
+            if isBold { isBold = false }
+            if isItalic { isItalic = false }
+            return
+        }
+        let attr = textView.attributedString()
+        let sel = textView.selectedRange()
+        guard sel.location != NSNotFound, sel.location <= attr.length else { return }
+
+        let kind: ReviewRichEditor.Kind
+        let ranges = paragraphRanges(in: attr, around: sel)
+        if let first = ranges.first, first.length > 0, first.location < attr.length {
+            if let raw = attr.attribute(ReviewRichEditor.kindKey, at: first.location, effectiveRange: nil) as? String,
+               let parsed = ReviewRichEditor.Kind(rawValue: raw) {
+                kind = parsed
+            } else {
+                kind = .body
+            }
+        } else if let raw = textView.typingAttributes[ReviewRichEditor.kindKey] as? String,
+                  let parsed = ReviewRichEditor.Kind(rawValue: raw) {
+            kind = parsed
+        } else if let typingFont = textView.typingAttributes[.font] as? NSFont {
+            switch typingFont.pointSize {
+            case ReviewRichEditor.h1Pt: kind = .heading1
+            case ReviewRichEditor.h2Pt: kind = .heading2
+            case ReviewRichEditor.h3Pt: kind = .heading3
+            default: kind = .body
+            }
+        } else {
+            kind = .body
+        }
+
+        let bold: Bool
+        let italic: Bool
+        if sel.length > 0, NSMaxRange(sel) <= attr.length {
+            var anyBold = false
+            var anyItalic = false
+            attr.enumerateAttribute(.font, in: sel, options: []) { value, _, _ in
+                if let font = value as? NSFont {
+                    let traits = font.fontDescriptor.symbolicTraits
+                    if traits.contains(.bold) { anyBold = true }
+                    if traits.contains(.italic) { anyItalic = true }
+                }
+            }
+            bold = anyBold
+            italic = anyItalic
+        } else if let typingFont = textView.typingAttributes[.font] as? NSFont {
+            let traits = typingFont.fontDescriptor.symbolicTraits
+            bold = traits.contains(.bold)
+            italic = traits.contains(.italic)
+        } else {
+            bold = false
+            italic = false
+        }
+
+        if activeKind != kind { activeKind = kind }
+        if isBold != bold { isBold = bold }
+        if isItalic != italic { isItalic = italic }
     }
 
     /// 找出选区涉及的完整段落 range 列表（每段不含段尾换行）。

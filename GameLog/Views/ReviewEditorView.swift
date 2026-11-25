@@ -16,11 +16,15 @@ final class ReviewEditorSession: ObservableObject {
     private init() {}
 }
 
-/// macOS 独立评价编辑窗口：一个仿系统备忘录入的全屏富文本编辑器（所见即所得）。
-/// 顶栏只留「取消 / 保存」——「保存」才把富文本转回 Markdown 写回 `game` 并关闭；
+/// macOS 独立评价编辑窗口（写字台）：居中 680pt 写作专栏 + 原生统一工具栏（所见即所得）。
+/// 顶栏保留段落样式、加粗/斜体/列表及「取消 / 保存」——「保存」才把富文本转回 Markdown 写回并关闭；
 /// 取消 / 直接关窗不写回。写作时看到的是富文本（加粗/标题/列表就在原地显示），
 /// 详情页展示时 `MarkdownReviewView` 再把同一份 Markdown 渲染成文章（编辑 / 展示分离）。
 struct ReviewEditorView: View {
+    private enum ParagraphStyle: Hashable {
+        case body, heading1, heading2
+    }
+
     @State private var isSaving = false
 
     @Environment(\.modelContext) private var context
@@ -34,21 +38,120 @@ struct ReviewEditorView: View {
     @State private var group: GameGroup?
     @State private var reviewTitle = ""
 
+    private static let maxReadingWidth: CGFloat = 680
+
+    private var hasLiveTarget: Bool {
+        !libraryReplacing && ((game?.isLive == true) || (group?.isLive == true))
+    }
+
+    private var resolvedTitle: String {
+        if let game, game.isLive {
+            return game.displayName(for: language)
+        }
+        if let group, group.isLive {
+            return group.name
+        }
+        return L10n.tr("review.editor", lang: language)
+    }
+
+    private var resolvedSubtitle: String {
+        hasLiveTarget ? L10n.tr("review.editor", lang: language) : ""
+    }
+
+    private var paragraphStyleBinding: Binding<ParagraphStyle> {
+        Binding(
+            get: {
+                switch controller.activeKind {
+                case .heading1: .heading1
+                case .heading2, .heading3: .heading2
+                case .body, .list: .body
+                }
+            },
+            set: { newValue in
+                switch newValue {
+                case .body: controller.setBody()
+                case .heading1: controller.setHeading1()
+                case .heading2: controller.setHeading2()
+                }
+            }
+        )
+    }
+
     var body: some View {
         Group {
             if libraryReplacing {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let game, game.isLive {
-                editorContent(title: game.displayName(for: language), subtitle: reviewTitle)
+                editorContent(subtitle: reviewTitle)
             } else if let group, group.isLive {
-                editorContent(title: group.name, subtitle: nil)
+                editorContent(subtitle: nil)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .id(session.targetID) // 切换编辑目标时重建内部状态
+        .id(session.targetID) // 切换编辑目标时重建编辑器实例
+        .frame(minWidth: 600, minHeight: 440)
+        .background(Color.semantic(.textBackground))
+        .navigationTitle(resolvedTitle)
+        .navigationSubtitle(resolvedSubtitle)
+        .toolbar {
+            ToolbarItemGroup(placement: .principal) {
+                Picker(L10n.tr("review.main", lang: language), selection: paragraphStyleBinding) {
+                    Text(L10n.tr("review.main", lang: language)).tag(ParagraphStyle.body)
+                    Text(L10n.tr("review.title", lang: language)).tag(ParagraphStyle.heading1)
+                    Text(L10n.tr("review.subtitle", lang: language)).tag(ParagraphStyle.heading2)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(!hasLiveTarget)
+
+                formatToggleButton(
+                    systemImage: "bold",
+                    label: L10n.tr("review.bold", lang: language),
+                    isActive: controller.isBold
+                ) {
+                    controller.toggleBold()
+                }
+                .keyboardShortcut("b", modifiers: .command)
+
+                formatToggleButton(
+                    systemImage: "italic",
+                    label: L10n.tr("review.italic", lang: language),
+                    isActive: controller.isItalic
+                ) {
+                    controller.toggleItalic()
+                }
+                .keyboardShortcut("i", modifiers: .command)
+
+                formatToggleButton(
+                    systemImage: "list.bullet",
+                    label: L10n.tr("review.list", lang: language),
+                    isActive: controller.activeKind == .list
+                ) {
+                    controller.toggleList()
+                }
+            }
+
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L10n.tr("common.cancel", lang: language)) {
+                    dismissWindow()
+                }
+                .keyboardShortcut(.cancelAction)
+                .disabled(isSaving)
+            }
+
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L10n.tr("review.save", lang: language)) {
+                    saveCurrent()
+                }
+                .keyboardShortcut("s", modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(isSaving || !hasLiveTarget)
+            }
+        }
         .task(id: session.targetID) { load() }
         .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
             guard libraryReplacing || game?.isLive == false || group?.isLive == false else { return }
@@ -58,7 +161,6 @@ struct ReviewEditorView: View {
             session.groupID = nil
             dismissWindow()
         }
-        .background(WindowSizer()) // 打开即放大到可用屏幕，营造备忘录式沉浸写作
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)
     }
@@ -90,107 +192,40 @@ struct ReviewEditorView: View {
     }
 
     @ViewBuilder
-    private func editorContent(title: String, subtitle: String?) -> some View {
+    private func editorContent(subtitle: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(verbatim: title)
-                    .font(.title2.bold())
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(verbatim: "·  \(subtitle)")
-                        .font(.body)
-                        .italic()
+            if let subtitle, !subtitle.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(verbatim: subtitle)
+                        .font(.title3.weight(.medium))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Divider()
                 }
-                Spacer()
-                Button(L10n.tr("common.cancel", lang: language)) {
-                    dismissWindow()
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(isSaving)
-                Button(L10n.tr("review.save", lang: language)) {
-                    saveCurrent()
-                }
-                .keyboardShortcut("s", modifiers: .command)
-                .buttonStyle(.borderedProminent)
+                .padding(.horizontal, 32)
+                .padding(.top, 20)
+                .frame(maxWidth: Self.maxReadingWidth + 64, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
 
-            Divider()
-
-            formatToolbar
-                .padding(.vertical, 4)
-
-            Divider()
-
-            ReviewRichEditorRepresentable { textView in
+            ReviewRichEditorRepresentable(maxContentWidth: Self.maxReadingWidth) { textView in
                 controller.register(textView)
             }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(minWidth: 640, minHeight: 480)
     }
 
-    /// 格式工具条：把选中文字直接改样式（所见即所得），仿系统备忘录顶部。
-    /// 段落样式用文字标签（正文 / 大标题 / 副标题），比纯图标更直白；
-    /// 行内样式沿用备忘录的 B / I 字母按钮。
-    private var formatToolbar: some View {
-        HStack(spacing: 8) {
-            styleLabelButton(L10n.tr("review.main", lang: language)) { controller.setBody() }
-            styleLabelButton(L10n.tr("review.title", lang: language)) { controller.setHeading1() }
-            styleLabelButton(L10n.tr("review.subtitle", lang: language)) { controller.setHeading2() }
-            Divider().frame(height: 16)
-            toolbarLetterButton("B", L10n.tr("review.bold", lang: language)) { controller.toggleBold() }
-            toolbarLetterButton("I", L10n.tr("review.italic", lang: language)) { controller.toggleItalic() }
-            Divider().frame(height: 16)
-            toolbarIconButton("list.bullet", L10n.tr("review.list", lang: language)) { controller.toggleList() }
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-    }
-
-    /// 段落样式标签按钮：带字号的文字标签，直观表明「点了变多大」。
-    private func styleLabelButton(_ text: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help(text)
-    }
-
-    private func toolbarIconButton(_ systemImage: String, _ help: String, action: @escaping () -> Void) -> some View {
+    private func formatToggleButton(systemImage: String, label: String, isActive: Bool,
+                                    action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 26, height: 22)
+                .foregroundStyle(isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help(help)
-    }
-
-    private func toolbarLetterButton(_ text: String, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text)
-                .font(.system(size: 13, weight: .semibold))
-                .italic()
-                .frame(width: 26, height: 22)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help(help)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .disabled(!hasLiveTarget)
     }
 
     /// 保存当前编辑目标：游戏写回 reviewTitle/reviewBody，分组写回单字段 review。
@@ -214,20 +249,6 @@ struct ReviewEditorView: View {
 
             } onCancelled: { isSaving = false }
     }
-}
-
-/// 窗口打开即放大到可用屏幕区域（仿备忘录沉浸写作）。
-private struct WindowSizer: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            if let window = view.window?.sheetParent ?? view.window {
-                window.setFrame(window.screen?.visibleFrame ?? window.frame, display: true)
-            }
-        }
-        return view
-    }
-    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 #endif

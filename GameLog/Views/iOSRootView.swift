@@ -107,8 +107,10 @@ struct iOSRootView: View {
 /// LibraryView 自身工具栏（排序/网格/分享/新建游戏）复用；分组与平台筛选由本页驱动。
 struct iOSLibraryTab: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.libraryReplacing) private var libraryReplacing
     @State private var selectedLibraryGame: Game?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @State private var navigationViewport: CGSize = .zero
     @State private var librarySearch = ""
@@ -134,6 +136,15 @@ struct iOSLibraryTab: View {
     private var liveGames: [Game] { games.filter(\.isLive) }
     private var liveGroups: [GameGroup] { groups.filter(\.isLive) }
 
+    private var usesSplitLibrary: Bool {
+        AdaptiveLayout.usesSplitLibrary(
+            regularWidth: horizontalSizeClass == .regular,
+            regularHeight: verticalSizeClass == .regular,
+            width: navigationViewport.width,
+            height: navigationViewport.height
+        )
+    }
+
     /// A wide layout can preview the first game without turning it into a
     /// navigation selection when the interface becomes compact again.
     private var displayedLibraryGame: Game? {
@@ -141,7 +152,7 @@ struct iOSLibraryTab: View {
         if let selectedLibraryGame {
             return selectedLibraryGame.isLive ? selectedLibraryGame : nil
         }
-        guard horizontalSizeClass == .regular,
+        guard usesSplitLibrary,
               librarySearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               groupFilter == nil, platformFilter == nil, statusFilter == nil, !favoritesOnly else { return nil }
         let sort = LibrarySort(rawValue: sortRaw) ?? .completionDate
@@ -155,34 +166,57 @@ struct iOSLibraryTab: View {
 
     var body: some View {
         let displayedGame = displayedLibraryGame
-        NavigationSplitView(preferredCompactColumn: $compactColumn) {
-            LibraryView(groupFilter: groupFilter, platform: platformFilter,
-                statusFilter: statusFilter, favoritesOnly: favoritesOnly,
-                presentsAsSidebar: horizontalSizeClass == .regular,
-                onSelect: selectLibraryGame,
-                highlightedGameID: displayedGame?.persistentModelID,
-                navigationViewport: navigationViewport, filterContents: AnyView(filterMenuContents),
-                resetFilter: resetFilter, onSearchChange: updateSearch)
-                .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
-                .toolbar {
-                    if horizontalSizeClass != .regular {
-                        ToolbarItem(placement: .topBarLeading) { filterMenu }
-                            .keepsVisibleWhenPossible()
+        Group {
+            if usesSplitLibrary {
+                NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
+                    LibraryView(groupFilter: groupFilter, platform: platformFilter,
+                        statusFilter: statusFilter, favoritesOnly: favoritesOnly,
+                        presentsAsSidebar: true,
+                        onSelect: selectLibraryGame,
+                        highlightedGameID: displayedGame?.persistentModelID,
+                        navigationViewport: navigationViewport, filterContents: AnyView(filterMenuContents),
+                        resetFilter: resetFilter, onSearchChange: updateSearch)
+                        .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
+                } detail: {
+                    if let game = displayedGame {
+                        GameDetailView(game: game)
+                            .id(game.persistentModelID)
+                    } else {
+                        ContentUnavailableView(
+                            L10n.tr("library.selectGame", lang: language),
+                            systemImage: "books.vertical"
+                        )
                     }
                 }
-        } detail: {
-            if let game = displayedGame {
-                GameDetailView(game: game)
-                    .id(game.persistentModelID)
+                .navigationSplitViewStyle(.balanced)
             } else {
-                ContentUnavailableView(L10n.tr("library.selectGame", lang: language),
-                    systemImage: "books.vertical",
-                    description: Text(L10n.tr("library.selectGameHint", lang: language)))
+                NavigationStack {
+                    LibraryView(groupFilter: groupFilter, platform: platformFilter,
+                        statusFilter: statusFilter, favoritesOnly: favoritesOnly,
+                        presentsAsSidebar: false,
+                        onSelect: selectLibraryGame,
+                        highlightedGameID: selectedLibraryGame?.isLive == true ? selectedLibraryGame?.persistentModelID : nil,
+                        navigationViewport: navigationViewport, filterContents: AnyView(filterMenuContents),
+                        resetFilter: resetFilter, onSearchChange: updateSearch)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) { filterMenu }
+                                .keepsVisibleWhenPossible()
+                        }
+                        .navigationDestination(item: Binding(
+                            get: { (!libraryReplacing && selectedLibraryGame?.isLive == true) ? selectedLibraryGame : nil },
+                            set: { selectedLibraryGame = $0 }
+                        )) { game in
+                            GameDetailView(game: game)
+                                .id(game.persistentModelID)
+                        }
+                }
             }
         }
-        .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             navigationViewport = size
+        }
+        .onChange(of: usesSplitLibrary) { _, _ in
+            librarySearch = ""
         }
         .onChange(of: games) { _, _ in
             if selectedLibraryGame?.isLive == false { clearLibrarySelection() }
@@ -197,7 +231,7 @@ struct iOSLibraryTab: View {
             showingGroupManager = false
         }
         .onChange(of: compactColumn) { _, newColumn in
-            if horizontalSizeClass != .regular, newColumn == .sidebar {
+            if !usesSplitLibrary, newColumn == .sidebar {
                 selectedLibraryGame = nil
             }
         }
