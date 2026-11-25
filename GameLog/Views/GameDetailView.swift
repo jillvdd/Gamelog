@@ -73,23 +73,77 @@ struct CompletionCardView: View {
                     }
                     #else
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            if let date = completion.date {
-                                Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
-                                    .font(.system(size: 12, weight: .semibold))
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                if let date = completion.date {
+                                    Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
+                                        .font(.caption.weight(.semibold))
+                                        .fixedSize()
+                                }
+                                if let playtime = completion.playtime {
+                                    Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize()
+                                }
+                                Spacer(minLength: 4)
+                                scoreView
+                                HStack(spacing: 0) {
+                                    editButton
+                                    deleteButton
+                                }
                             }
-                            if let playtime = completion.playtime {
-                                Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            HStack(alignment: .center, spacing: 8) {
+                                if completion.date != nil || completion.playtime != nil {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if let date = completion.date {
+                                            Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
+                                                .font(.caption.weight(.semibold))
+                                                .fixedSize()
+                                        }
+                                        if let playtime = completion.playtime {
+                                            Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .fixedSize()
+                                        }
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                scoreView
+                                HStack(spacing: 0) {
+                                    editButton
+                                    deleteButton
+                                }
                             }
-                            Spacer()
-                            scoreView
-                            editButton
-                            deleteButton
+                            VStack(alignment: .leading, spacing: 6) {
+                                if completion.date != nil || completion.playtime != nil {
+                                    HStack(spacing: 8) {
+                                        if let date = completion.date {
+                                            Text(verbatim: L10n.date(date, date: .abbreviated, time: .omitted, language: language))
+                                                .font(.caption.weight(.semibold))
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        if let playtime = completion.playtime {
+                                            Text(verbatim: L10n.tr("completion.playtimeFormat", [playtime], lang: language))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                    }
+                                }
+                                HStack(spacing: 8) {
+                                    scoreView
+                                    Spacer(minLength: 4)
+                                    HStack(spacing: 0) {
+                                        editButton
+                                        deleteButton
+                                    }
+                                }
+                            }
                         }
                         if !completion.platform.isEmpty || !completion.degree.isEmpty {
-                            HStack(spacing: 8) {
+                            WrappingLayout(spacing: 6, lineSpacing: 6) {
                                 if !completion.platform.isEmpty {
                                     chip(Presets.display(completion.platform, category: .platform, language: language))
                                 }
@@ -529,6 +583,7 @@ private enum DetailTab: Hashable {
 /// 游戏详情页：信息 + 评价 + 通关记录列表（收藏家模式开启时多一个「持有」页签）。
 struct GameDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .title3) private var taglineFontSize: CGFloat = 21
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -917,15 +972,57 @@ struct GameDetailView: View {
     }
 
     #if os(iOS)
-    private func divisionInsets(in geo: GeometryProxy) -> (leading: CGFloat, trailing: CGFloat) {
-        guard #available(iOS 27.1, *),
-              let division = geo.reservedRegions(kind: .division).first(where: {
-                  $0.frame.height > $0.frame.width && $0.frame.width > 0
-              }) else { return (0, 0) }
-        let left = max(0, min(geo.size.width, division.frame.minX))
-        let right = max(0, min(geo.size.width, division.frame.maxX))
-        let trailingWidth = geo.size.width - right
-        return trailingWidth >= left ? (right, 0) : (0, geo.size.width - left)
+    private struct DivisionAdjustment {
+        var leading: CGFloat = 0
+        var trailing: CGFloat = 0
+        var tabletopHeroHeight: CGFloat? = nil
+        var postHeaderSpacing: CGFloat = 24
+    }
+
+    private func divisionInsets(in geo: GeometryProxy) -> DivisionAdjustment {
+        guard #available(iOS 27.1, *) else { return DivisionAdjustment() }
+        let regions = geo.reservedRegions(kind: .division)
+
+        // Vertical (book) fold: only apply a side inset when the fold cleanly divides
+        // this view into two real panes with comfortable remaining reading width.
+        if let vertical = regions.first(where: {
+            $0.frame.height > $0.frame.width && $0.frame.width > 0
+                && $0.frame.maxX > 0 && $0.frame.minX < geo.size.width
+        }) {
+            let left = max(0, min(geo.size.width, vertical.frame.minX))
+            let right = max(0, min(geo.size.width, vertical.frame.maxX))
+            let trailingWidth = max(0, geo.size.width - right)
+            let largerPane = max(left, trailingWidth)
+            let smallerPane = min(left, trailingWidth)
+            if largerPane >= 340 && smallerPane >= 240 {
+                return trailingWidth >= left
+                    ? DivisionAdjustment(leading: right, trailing: 0)
+                    : DivisionAdjustment(leading: 0, trailing: geo.size.width - left)
+            }
+            return DivisionAdjustment()
+        }
+
+        // Horizontal (tabletop) fold: keep full width, avoid slicing the hero banner
+        // across the crease, and bridge clearance below the fold when the banner sits
+        // right above it.
+        if let horizontal = regions.first(where: {
+            $0.frame.width > $0.frame.height && $0.frame.height > 0
+                && $0.frame.maxY > 0 && $0.frame.minY < geo.size.height
+        }) {
+            let topPane = max(0, min(geo.size.height, horizontal.frame.minY))
+            let foldMaxY = max(0, min(geo.size.height, horizontal.frame.maxY))
+            let bottomPane = max(0, geo.size.height - foldMaxY)
+            guard topPane >= 160 && bottomPane >= 160 else { return DivisionAdjustment() }
+            let clampedHero = min(300, max(140, topPane - 12))
+            let clearance = foldMaxY > clampedHero ? max(24, (foldMaxY - clampedHero) + 12) : 24
+            let shouldBridgeAfterHero = (topPane - clampedHero) < 80
+            return DivisionAdjustment(
+                tabletopHeroHeight: clampedHero,
+                postHeaderSpacing: shouldBridgeAfterHero ? clearance : 24
+            )
+        }
+
+        return DivisionAdjustment()
     }
     #endif
 
@@ -1125,30 +1222,27 @@ struct GameDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
                 #else
-                VStack(alignment: .leading, spacing: 24) {
-                    editorialHeader(width: detailWidth)
+                let titleBelowBanner = dynamicTypeSize >= .xxLarge || game.logoImage != nil
+                VStack(alignment: .leading, spacing: titleBelowBanner ? 24 : division.postHeaderSpacing) {
+                    editorialHeader(width: detailWidth, maxHeroHeight: division.tabletopHeroHeight)
                     VStack(alignment: .leading, spacing: 24) {
                         editorialSummary
                         if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
-                            if usesExpandedLayout(width: detailWidth) && detailWidth >= 700 {
-                                if hasReview && game.libraryScore != nil {
-                                    HStack(alignment: .top, spacing: 24) {
-                                        reviewSection
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                        iOSDimensionScoreCard(columns: 1)
-                                            .frame(width: 320, alignment: .leading)
-                                    }
-                                    .id("reading-review")
-                                } else if game.libraryScore != nil {
-                                    iOSDimensionScoreCard(columns: 2)
-                                } else {
+                            if usesExpandedLayout(width: detailWidth) && detailWidth >= 700 && hasReview && game.libraryScore != nil {
+                                HStack(alignment: .top, spacing: 24) {
+                                    reviewSection
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    iOSDimensionScoreCard(columns: 1)
+                                        .frame(width: 320, alignment: .leading)
+                                }
+                                .id("reading-review")
+                            } else {
+                                if hasReview {
                                     reviewSection.id("reading-review")
                                 }
-                            } else {
-                                reviewSection.id("reading-review")
                                 if game.libraryScore != nil {
-                                    iOSDimensionScoreCard(columns: 1)
+                                    iOSDimensionScoreCard(columns: usesExpandedLayout(width: detailWidth) ? 2 : 1)
                                 }
                             }
                             externalRecordsSection(width: max(0, detailWidth - 40))
@@ -1452,13 +1546,18 @@ struct GameDetailView: View {
 
     #if os(iOS)
     /// One content hierarchy at every width: identity, personal experience, scores, history, facts.
-    private func editorialHeader(width: CGFloat) -> some View {
-        let height = AdaptiveLayout.editorialHeroHeight(width: width,
+    private func editorialHeader(width: CGFloat, maxHeroHeight: CGFloat? = nil) -> some View {
+        let baseHeight = AdaptiveLayout.editorialHeroHeight(width: width,
             compactHeight: verticalSizeClass == .compact)
-        let separateTitle = dynamicTypeSize >= .xxxLarge
+        let height = maxHeroHeight.map { min(baseHeight, $0) } ?? baseHeight
+        let separateTitle = dynamicTypeSize >= .xxLarge
+        let logo = game.logoImage
+        let showsTitleBelowBanner = separateTitle || logo != nil
+        let bannerHeight = separateTitle ? min(140, height) : height
+        let titleText = lineBreakAwareTitle(game.displayName(for: language), language: language)
         return VStack(alignment: .leading, spacing: 16) {
             Color.clear
-                .frame(height: separateTitle ? 140 : height)
+                .frame(height: bannerHeight)
                 .overlay {
                     if let image = game.heroImage ?? game.landscapeImage ?? game.coverImage {
                         Image(appImage: image).resizable().scaledToFill()
@@ -1469,20 +1568,22 @@ struct GameDetailView: View {
                 }
                 .clipped()
                 .overlay {
-                    LinearGradient(colors: [.clear, .black.opacity(0.85)],
-                        startPoint: .top, endPoint: .bottom)
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(showsTitleBelowBanner ? 0.45 : 0.85)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                }
+                .overlay(alignment: .topLeading) {
+                    if let logo {
+                        editorialHeroLogo(logo, bannerWidth: width, bannerHeight: bannerHeight)
+                    }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if !separateTitle {
+                    if !showsTitleBelowBanner {
                         HStack(alignment: .bottom, spacing: 16) {
-                            if let logo = game.logoImage {
-                                Image(appImage: logo).resizable().scaledToFit()
-                                    .frame(width: min(120, width * 0.25), height: min(80, height * 0.4))
-                            } else {
-                                coverBlock(height: min(110, height * 0.55))
-                            }
+                            coverBlock(height: min(110, bannerHeight * 0.55))
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(verbatim: game.displayName(for: language))
+                                Text(verbatim: titleText)
                                     .font(.title2.bold())
                                     .foregroundStyle(.white)
                                     .lineLimit(3)
@@ -1496,20 +1597,55 @@ struct GameDetailView: View {
                         .padding(20)
                     }
                 }
-            if separateTitle {
+            if showsTitleBelowBanner {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: game.displayName(for: language))
+                    Text(verbatim: titleText)
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
                     if !platforms.isEmpty {
                         Text(verbatim: formattedPlatforms)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, 20)
             }
         }
+    }
+
+    /// Honor the game's configured logo size and horizontal/vertical alignment in the iOS hero banner.
+    private func editorialHeroLogo(_ logo: AppImage, bannerWidth: CGFloat, bannerHeight: CGFloat) -> some View {
+        let edgeInset: CGFloat = min(48, max(16, bannerWidth * 0.06))
+        let maxLogoWidth = max(0, bannerWidth - edgeInset * 2)
+        let scaleBoost: CGFloat = bannerWidth < 500 ? 1.35 : 1.0
+        let desiredWidth = min(maxLogoWidth, bannerWidth * game.logoSizeValue.widthRatio * scaleBoost)
+        let logoAspect = max(0.25, logo.size.width / max(logo.size.height, 1))
+        let maxLogoHeight = bannerHeight * 0.72
+        let fittedWidth = min(desiredWidth, maxLogoHeight * logoAspect)
+        let fittedHeight = fittedWidth / logoAspect
+
+        let vPad = max(0, bannerHeight - fittedHeight)
+        let hPad = max(0, bannerWidth - fittedWidth)
+        let topInset: CGFloat = switch game.logoVerticalValue {
+        case .top: min(16, vPad * 0.15)
+        case .center: vPad / 2
+        case .bottom: max(0, vPad - min(20, vPad * 0.25))
+        }
+        let leadingInset: CGFloat = switch game.logoHorizontalValue {
+        case .leading: min(edgeInset, hPad)
+        case .center: hPad / 2
+        case .trailing: max(0, hPad - edgeInset)
+        }
+
+        return Image(appImage: logo)
+            .resizable()
+            .scaledToFit()
+            .frame(width: fittedWidth, height: fittedHeight)
+            .shadow(color: .black.opacity(0.35), radius: 7, y: 2)
+            .padding(.top, topInset)
+            .padding(.leading, leadingInset)
+            .frame(width: bannerWidth, height: bannerHeight, alignment: .topLeading)
     }
 
     private func iOSDimensionScoreCard(columns: Int) -> some View {
@@ -1868,19 +2004,38 @@ struct GameDetailView: View {
                     .foregroundStyle(.secondary)
             }
             factPieces(font: .body)
-            if !game.groups.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(game.groups) { group in
-                        Text(verbatim: group.name)
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
-                    }
-                }
-                .padding(.top, 2)
+            let liveGroups = game.groups.filter(\.isLive)
+            if !liveGroups.isEmpty {
+                groupPills(liveGroups)
+                    .padding(.top, 2)
             }
         }
+    }
+
+    @ViewBuilder
+    private func groupPills(_ liveGroups: [GameGroup]) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(liveGroups) { group in
+                    groupPill(group.name)
+                }
+            }
+        } else {
+            WrappingLayout(spacing: 6, lineSpacing: 6) {
+                ForEach(liveGroups) { group in
+                    groupPill(group.name)
+                }
+            }
+        }
+    }
+
+    private func groupPill(_ name: String) -> some View {
+        Text(verbatim: name)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
     }
 
     /// 开发商 / 发行商（一段式小字）；游戏类型独立成行。各自缺项跳过，全空整行不占位。
@@ -1989,16 +2144,9 @@ struct GameDetailView: View {
 
             factPieces()
 
-            if !game.groups.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(game.groups) { group in
-                        Text(verbatim: group.name)
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
-                    }
-                }
+            let liveGroups = game.groups.filter(\.isLive)
+            if !liveGroups.isEmpty {
+                groupPills(liveGroups)
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -2038,10 +2186,11 @@ struct GameDetailView: View {
     private var taglineView: some View {
         if !game.reviewTitle.isEmpty {
             Text(verbatim: game.reviewTitle)
-                .font(.system(size: 21, weight: .semibold))
+                .font(.system(size: taglineFontSize, weight: .semibold))
                 .italic()
                 .foregroundStyle(.primary)
                 .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
     }
@@ -2065,6 +2214,8 @@ struct GameDetailView: View {
             Label(L10n.tr("review.edit", lang: language), systemImage: "square.and.pencil")
             #else
             Image(systemName: "square.and.pencil")
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
             #endif
         }
         #if os(macOS)
@@ -2073,6 +2224,7 @@ struct GameDetailView: View {
         .controlSize(.small)
         #else
         .buttonStyle(.borderless)
+        .accessibilityLabel(L10n.tr("review.editor", lang: language))
         #endif
         .foregroundStyle(.secondary)
     }
@@ -2233,7 +2385,7 @@ struct GameDetailView: View {
                             .minimumScaleFactor(0.85)
                             .layoutPriority(1)
                         completionCount
-                        Spacer()
+                        Spacer(minLength: 8)
                         addCompletionButton
                     }
                 }
@@ -2278,9 +2430,13 @@ struct GameDetailView: View {
         } label: {
             ViewThatFits(in: .horizontal) {
                 Label(L10n.tr("completion.add", lang: language), systemImage: "plus.circle")
-                    .fixedSize()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "plus.circle")
+                    #if os(iOS)
                     .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    #endif
             }
         }
         .accessibilityLabel(L10n.tr("completion.add", lang: language))

@@ -86,19 +86,27 @@ enum MarkdownReview {
 
 /// 渲染 `Game.reviewBody` 的 markdown 长评正文。
 /// 内部按块排版：标题大字号粗体、正文系统字号、列表『• 』+ 缩进。
-/// 字号 / 行距 / 块间距集中在本文件，双端共享；字体各自用系统字体。
+/// 字号 / 行距 / 块间距集中在本文件，双端共享；字体各自用系统字体并随动态字号缩放。
 struct MarkdownReviewView: View {
 
     let markdown: String
 
-    // MARK: 样式表（双端观感一致的基础）
+    // MARK: 样式表（双端观感一致的基础，iOS 随动态字号缩放）
 
-    private static let bodyFontSize: CGFloat = 15
-    private static let bodyLineSpacing: CGFloat = 5
+    @ScaledMetric(relativeTo: .title2) private var h1FontSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .title3) private var h2FontSize: CGFloat = 18
+    @ScaledMetric(relativeTo: .headline) private var h3FontSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .body) private var bodyLineSpacing: CGFloat = 5
+    @ScaledMetric(relativeTo: .body) private var bulletWidth: CGFloat = 22
+
     private static let blockSpacing: CGFloat = 10
     private static let headingTopSpacing: CGFloat = 6
     private static let listIndent: CGFloat = 8
-    private static let bulletWidth: CGFloat = 22
+
+    init(markdown: String) {
+        self.markdown = markdown
+    }
 
     var body: some View {
         let blocks = MarkdownReview.parse(markdown)
@@ -125,22 +133,24 @@ struct MarkdownReviewView: View {
     @ViewBuilder
     private func headingView(level: Int, text: String) -> some View {
         let size: CGFloat = switch level {
-        case 1: 22
-        case 2: 18
-        default: 16
+        case 1: h1FontSize
+        case 2: h2FontSize
+        default: h3FontSize
         }
         inlineText(text)
             .font(.system(size: size, weight: .bold))
             .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, Self.headingTopSpacing)
     }
 
     @ViewBuilder
     private func paragraphView(_ text: String) -> some View {
         inlineText(text)
-            .font(.system(size: Self.bodyFontSize))
+            .font(.system(size: bodyFontSize))
             .foregroundStyle(.primary)
-            .lineSpacing(Self.bodyLineSpacing)
+            .lineSpacing(bodyLineSpacing)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -149,11 +159,12 @@ struct MarkdownReviewView: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("•")
-                        .font(.system(size: Self.bodyFontSize))
-                        .frame(width: Self.bulletWidth, alignment: .leading)
+                        .font(.system(size: bodyFontSize))
+                        .frame(width: bulletWidth, alignment: .leading)
                     inlineText(item)
-                        .font(.system(size: Self.bodyFontSize))
-                        .lineSpacing(Self.bodyLineSpacing)
+                        .font(.system(size: bodyFontSize))
+                        .lineSpacing(bodyLineSpacing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

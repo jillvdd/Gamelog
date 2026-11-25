@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 
 #if os(macOS)
+import AppKit
 
 /// 共享的评价编辑会话：详情页把当前编辑目标写入 `gameID`，独立窗口据此加载。
 /// 分组编辑写入 `groupID`（单字段 review，无题眼）。独立窗口是单例场景，
@@ -37,6 +38,8 @@ struct ReviewEditorView: View {
     @State private var game: Game?
     @State private var group: GameGroup?
     @State private var reviewTitle = ""
+    @State private var didFocusInitialTarget = false
+    @FocusState private var isTaglineFocused: Bool
 
     private static let maxReadingWidth: CGFloat = 680
 
@@ -167,6 +170,7 @@ struct ReviewEditorView: View {
     }
 
     private func load() {
+        didFocusInitialTarget = false
         // Use FetchDescriptor lookup rather than context.model(for:) so deleted targets never fault.
         if let gid = session.groupID,
            let resolved = ((try? context.fetch(FetchDescriptor<GameGroup>())) ?? [])
@@ -175,6 +179,7 @@ struct ReviewEditorView: View {
             game = nil
             reviewTitle = ""
             controller.load(markdown: resolved.review)
+            focusBodyEditor()
             return
         }
         guard let id = session.gameID,
@@ -190,6 +195,46 @@ struct ReviewEditorView: View {
         group = nil
         reviewTitle = resolved.reviewTitle
         controller.load(markdown: resolved.reviewBody)
+        focusBodyEditor()
+    }
+
+    /// Put initial focus directly in the body editor so macOS never auto-selects/highlights
+    /// the tagline TextField when the review window opens or switches target.
+    private func focusBodyEditor() {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { applyBodyFocus() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            MainActor.assumeIsolated { applyBodyFocus() }
+        }
+    }
+
+    @MainActor
+    private func applyBodyFocus() {
+        isTaglineFocused = false
+        guard let tv = controller.textView, let window = tv.window else { return }
+        window.initialFirstResponder = tv
+        Self.clearSelectionInOtherTextViews(in: window.contentView, excluding: tv)
+        if window.firstResponder !== tv {
+            window.makeFirstResponder(tv)
+        }
+        if tv.selectedRange().length > 0 {
+            tv.setSelectedRange(NSRange(location: tv.selectedRange().location, length: 0))
+        }
+        if window.isKeyWindow {
+            didFocusInitialTarget = true
+        }
+    }
+
+    @MainActor
+    private static func clearSelectionInOtherTextViews(in view: NSView?, excluding bodyTextView: NSTextView) {
+        guard let view else { return }
+        if let textView = view as? NSTextView, textView !== bodyTextView, textView.selectedRange().length > 0 {
+            textView.setSelectedRange(NSRange(location: textView.string.count, length: 0))
+        }
+        for subview in view.subviews {
+            clearSelectionInOtherTextViews(in: subview, excluding: bodyTextView)
+        }
     }
 
     @ViewBuilder
@@ -206,8 +251,10 @@ struct ReviewEditorView: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1...3)
+                    .focused($isTaglineFocused)
                     .accessibilityLabel(L10n.tr("game.reviewTitle", lang: language))
                     .onSubmit {
+                        isTaglineFocused = false
                         controller.textView?.window?.makeFirstResponder(controller.textView)
                     }
                     Divider()
@@ -220,8 +267,20 @@ struct ReviewEditorView: View {
 
             ReviewRichEditorRepresentable(maxContentWidth: Self.maxReadingWidth) { textView in
                 controller.register(textView)
+                focusBodyEditor()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onAppear {
+            focusBodyEditor()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard !didFocusInitialTarget,
+                  let window = notification.object as? NSWindow,
+                  let tv = controller.textView,
+                  tv.window === window else { return }
+            didFocusInitialTarget = true
+            focusBodyEditor()
         }
     }
 
