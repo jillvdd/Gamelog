@@ -6,16 +6,35 @@ struct BorderedTextField: View {
     @Binding var text: String
     var placeholder: String = ""
     var isEnabled: Bool = true
-    /// 回车提交回调（macOS 为 NSTextField 的 action；iOS 为键盘提交）。
+    /// 回车提交回调（macOS 仅在按下回车时经 `doCommandBy(insertNewline:)` 触发，失焦不误触发；iOS 为键盘提交）。
     var onSubmit: (() -> Void)? = nil
+
+    @Environment(\.isEnabled) private var envIsEnabled
+
+    init(
+        text: Binding<String>,
+        placeholder: String = "",
+        isEnabled: Bool = true,
+        onSubmit: (() -> Void)? = nil
+    ) {
+        self._text = text
+        self.placeholder = placeholder
+        self.isEnabled = isEnabled
+        self.onSubmit = onSubmit
+    }
+
+    private var effectiveIsEnabled: Bool {
+        isEnabled && envIsEnabled
+    }
 
     var body: some View {
         #if os(macOS)
-        BorderedTextFieldMac(text: $text, placeholder: placeholder, isEnabled: isEnabled, onSubmit: onSubmit)
+        BorderedTextFieldMac(text: $text, placeholder: placeholder, isEnabled: effectiveIsEnabled, onSubmit: onSubmit)
         #else
         TextField(placeholder, text: $text)
             .textFieldStyle(.roundedBorder)
-            .disabled(!isEnabled)
+            .disabled(!effectiveIsEnabled)
+            .opacity(effectiveIsEnabled ? 1 : 0.45)
             .onSubmit { onSubmit?() }
         #endif
     }
@@ -29,6 +48,11 @@ struct BorderedTextEditor: View {
     var maxHeight: CGFloat
     /// NSTextView 就绪钩子（仅 macOS 有效）。入参需在 macOS 分支 cast 成 NSTextView。
     var onTextViewReady: ((Any) -> Void)?
+
+    @Environment(\.isEnabled) private var envIsEnabled
+    #if os(macOS)
+    @State private var isFocused = false
+    #endif
 
     init(text: Binding<String>, minHeight: CGFloat, maxHeight: CGFloat? = nil,
          onTextViewReady: ((Any) -> Void)? = nil) {
@@ -48,29 +72,36 @@ struct BorderedTextEditor: View {
         #endif
     }
 
+    private var borderShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+    }
+
     var body: some View {
         #if os(macOS)
-        TextEditorNSView(text: $text, minHeight: minHeight, maxHeight: maxHeight,
-                         onTextViewReady: onTextViewReady)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.semantic(.textBackground))
+        let showFocusBorder = isFocused && envIsEnabled
+        TextEditorNSView(
+            text: $text,
+            minHeight: minHeight,
+            maxHeight: maxHeight,
+            isFocused: $isFocused,
+            onTextViewReady: onTextViewReady
+        )
+        .background(borderShape.fill(Color.semantic(.textBackground)))
+        .clipShape(borderShape)
+        .overlay(
+            borderShape.stroke(
+                showFocusBorder ? Color.accentColor.opacity(0.85) : Color.semantic(.separator),
+                lineWidth: showFocusBorder ? 1.5 : 1
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.semantic(.separator))
-            )
+        )
         #else
         TextEditor(text: $text)
+            .scrollContentBackground(.hidden)
             .frame(minHeight: minHeight, maxHeight: maxHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.semantic(.textBackground))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.semantic(.separator))
-            )
+            .background(borderShape.fill(Color.semantic(.textBackground)))
+            .clipShape(borderShape)
+            .overlay(borderShape.stroke(Color.semantic(.separator)))
+            .opacity(envIsEnabled ? 1 : 0.45)
         #endif
     }
 }
@@ -85,7 +116,7 @@ struct BorderedTextFieldMac: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String = ""
     var isEnabled: Bool = true
-    /// 回车提交回调（NSTextField 的 action，替代可能对 representable 失效的 `.onSubmit`）。
+    /// 回车提交回调：通过 `NSTextFieldDelegate.control(_:textView:doCommandBy:)` 仅响应回车，失焦不误触发。
     var onSubmit: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
@@ -98,11 +129,7 @@ struct BorderedTextFieldMac: NSViewRepresentable {
         field.isBezeled = true
         field.bezelStyle = .roundedBezel
         field.usesSingleLineMode = true
-        field.isEnabled = isEnabled
-        if onSubmit != nil {
-            field.target = context.coordinator
-            field.action = #selector(Coordinator.commit(_:))
-        }
+        field.isEnabled = isEnabled && context.environment.isEnabled
         // 让字段在 Form 行/父级提案下横向撑满（与 SwiftUI TextField 行为一致）。
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -112,7 +139,8 @@ struct BorderedTextFieldMac: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
         context.coordinator.parent = self
-        nsView.isEnabled = isEnabled
+        context.coordinator.onSubmit = onSubmit
+        nsView.isEnabled = isEnabled && context.environment.isEnabled
         nsView.placeholderString = placeholder
         let isComposing = (nsView.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
         // 关键：仅外部值变化且非 IME 组词才回写，避免输入途中被重置。
@@ -123,9 +151,11 @@ struct BorderedTextFieldMac: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: BorderedTextFieldMac
+        var onSubmit: (() -> Void)?
 
         init(_ parent: BorderedTextFieldMac) {
             self.parent = parent
+            self.onSubmit = parent.onSubmit
         }
 
         func controlTextDidChange(_ obj: Notification) {
@@ -133,9 +163,17 @@ struct BorderedTextFieldMac: NSViewRepresentable {
             parent.text = field.stringValue
         }
 
-        @objc func commit(_ sender: NSTextField) {
-            parent.text = sender.stringValue
-            parent.onSubmit?()
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.insertNewline(_:)),
+                  !textView.hasMarkedText(),
+                  let onSubmit else {
+                return false
+            }
+            if let field = control as? NSTextField {
+                parent.text = field.stringValue
+            }
+            onSubmit()
+            return true
         }
     }
 }
@@ -145,12 +183,13 @@ private struct TextEditorNSView: NSViewRepresentable {
     @Binding var text: String
     var minHeight: CGFloat
     var maxHeight: CGFloat
+    @Binding var isFocused: Bool
     /// 通用钩子：NSTextView 就绪后暴露引用，供外部（如格式工具条）执行插入/选区操作。
     var onTextViewReady: ((NSTextView) -> Void)?
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: TextEditorNSView
-        weak var textView: NSTextView?
+        weak var textView: FocusReportingTextView?
         var frameObservation: NSKeyValueObservation?
 
         init(_ parent: TextEditorNSView) { self.parent = parent }
@@ -159,6 +198,21 @@ private struct TextEditorNSView: NSViewRepresentable {
             guard let textView else { return }
             parent.text = textView.string
         }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            updateFocus(true)
+        }
+
+        func textDidEndEditing(_ notification: Notification) {
+            updateFocus(false)
+        }
+
+        func updateFocus(_ focused: Bool) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.parent.isFocused != focused else { return }
+                self.parent.isFocused = focused
+            }
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -166,10 +220,12 @@ private struct TextEditorNSView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
+        let isEnabled = context.environment.isEnabled
         let scrollView = AutoGrowScrollView(minHeight: minHeight, maxHeight: maxHeight)
-        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 0, height: 0))
+        let textView = FocusReportingTextView(frame: NSRect(x: 0, y: 0, width: 0, height: 0))
         textView.isRichText = false
         textView.allowsUndo = true
+        textView.isEditable = isEnabled
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
@@ -181,6 +237,9 @@ private struct TextEditorNSView: NSViewRepresentable {
         textView.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         textView.drawsBackground = false
         textView.delegate = context.coordinator
+        textView.onFocusChange = { [weak coordinator = context.coordinator] focused in
+            coordinator?.updateFocus(focused)
+        }
 
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
@@ -189,6 +248,7 @@ private struct TextEditorNSView: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.contentView.drawsBackground = false
         scrollView.hasHorizontalScroller = false
+        scrollView.alphaValue = isEnabled ? 1.0 : 0.5
 
         context.coordinator.textView = textView
         context.coordinator.frameObservation = textView.observe(\.frame, options: [.new]) { [weak scrollView] _, _ in
@@ -201,14 +261,38 @@ private struct TextEditorNSView: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        let isEnabled = context.environment.isEnabled
         if let scroll = nsView as? AutoGrowScrollView {
             scroll.minHeight = minHeight
             scroll.maxHeight = maxHeight
         }
+        nsView.alphaValue = isEnabled ? 1.0 : 0.5
         guard let textView = context.coordinator.textView else { return }
+        textView.isEditable = isEnabled
         if !textView.hasMarkedText(), textView.string != text {
             textView.string = text
         }
+    }
+}
+
+/// 汇报第一响应者切换的 `NSTextView`（补足 `textDidBeginEditing` 仅在首次键入时才触发的缺口）。
+private final class FocusReportingTextView: NSTextView {
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted {
+            onFocusChange?(true)
+        }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onFocusChange?(false)
+        }
+        return resigned
     }
 }
 

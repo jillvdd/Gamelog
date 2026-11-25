@@ -24,26 +24,27 @@ struct DateMenuPicker: View {
     }
 
     var body: some View {
-        picker
+        labeledPicker
             .datePickerStyle(.compact)
             .environment(\.locale, Locale(identifier: language))
+    }
+
+    @ViewBuilder
+    private var labeledPicker: some View {
+        if showsLabel {
+            picker
+        } else {
+            picker.labelsHidden()
+        }
     }
 
     @ViewBuilder
     private var picker: some View {
         if let start = lowerBoundDate {
             let effectiveStart = min(start, selection)
-            if showsLabel {
-                DatePicker(title, selection: $selection, in: effectiveStart..., displayedComponents: [.date])
-            } else {
-                DatePicker(title, selection: $selection, in: effectiveStart..., displayedComponents: [.date])
-                    .labelsHidden()
-            }
-        } else if showsLabel {
-            DatePicker(title, selection: $selection, displayedComponents: [.date])
+            DatePicker(title, selection: $selection, in: effectiveStart..., displayedComponents: [.date])
         } else {
             DatePicker(title, selection: $selection, displayedComponents: [.date])
-                .labelsHidden()
         }
     }
 }

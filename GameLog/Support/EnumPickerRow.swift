@@ -15,19 +15,24 @@ struct EnumPickerRow<E>: View where E: CaseIterable & Identifiable & Hashable & 
     let language: String
 
     var body: some View {
+        #if os(macOS)
         LabeledContent(title) {
-            Picker("", selection: $selection) {
+            Picker(title, selection: $selection) {
                 ForEach(cases) { e in
                     Text(verbatim: L10n.tr(e.labelKey, lang: language)).tag(e)
                 }
             }
             .labelsHidden()
-            #if os(macOS)
             .pickerStyle(.menu)
-            .frame(width: 200)
-            #else
-            .pickerStyle(.menu)
-            #endif
+            .frame(minWidth: 120, maxWidth: 240, alignment: .trailing)
         }
+        #else
+        Picker(title, selection: $selection) {
+            ForEach(cases) { e in
+                Text(verbatim: L10n.tr(e.labelKey, lang: language)).tag(e)
+            }
+        }
+        .pickerStyle(.menu)
+        #endif
     }
 }

@@ -111,6 +111,7 @@ struct TrophyIcon: View {
         Image(systemName: grade.symbolName)
             .font(.system(size: size))
             .foregroundStyle(grade.tint)
+            .accessibilityHidden(true)
     }
 }
 

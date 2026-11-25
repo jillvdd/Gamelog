@@ -16,7 +16,7 @@
 "library.gridView" = "Grid View";
 "library.squareGridView" = "Square Grid";
 "library.listView" = "List View";
-"library.wideCardView" = "Single Column";
+"library.wideCardView" = "Cards";
 "library.viewMode" = "View";
 "library.addGame" = "Add Game";
 "library.share" = "Share";
@@ -127,8 +127,8 @@
 "share.saveFailed" = "Save Failed";
 "share.photoPermissionDenied" = "Photo access is not allowed. Enable it in Settings.";
 "share.noneSelected" = "Select at least one game";
-"share.byGames" = "By Game";
-"share.byGroups" = "By Group";
+"share.byGames" = "Games";
+"share.byGroups" = "Groups";
 "share.groupTitle" = "Group Title";
 "share.noneSelectedGroup" = "Select at least one group";
 "stats.totalGames" = "Games Cleared";
@@ -139,11 +139,11 @@
 "stats.overallRanking" = "Overall Ranking";
 "stats.prevPage" = "Previous";
 "stats.nextPage" = "Next";
-"stats.scoreBoards" = "Score Boards";
-"stats.valueBoards" = "Value Boards";
-"stats.byGameValue" = "By Game Value";
-"stats.byPlatformValue" = "By Platform Value";
-"stats.byGroupValue" = "By Group Value";
+"stats.scoreBoards" = "Scores";
+"stats.valueBoards" = "Value";
+"stats.byGameValue" = "Games";
+"stats.byPlatformValue" = "Platforms";
+"stats.byGroupValue" = "Groups";
 "settings.language" = "Language";
 // Link Settings (external services: SteamGridDB / game accounts / data backup)
 "links.title" = "Link Settings";
@@ -151,11 +151,6 @@
 "links.steamgriddb" = "SteamGridDB";
 "links.steamGridDBKey" = "API Key";
 "links.steamGridDBHint" = "Get your API Key from your profile at steamgriddb.com.";
-"links.showKey" = "Show";
-"links.hideKey" = "Hide";
-"links.copyKey" = "Copy";
-"links.keyValid" = "API Key is valid";
-"links.keyInvalid" = "Invalid API Key. Please check.";
 "links.backup" = "Backup";
 "settings.customization" = "Personalization";
 "settings.username" = "Username";
@@ -252,10 +247,10 @@
 "share.tab.preview" = "Preview";
 "share.tab.select" = "Select Games";
 "share.tab.selectWithCount" = "Select Games (%d)";
-"share.selectedCountLink" = "%d games selected (tap to edit)";
+"share.selectedCountLink" = "%d Selected";
 "share.viewPreview" = "View Preview";
 "share.shareAction" = "Share Image";
-"share.selectedCount" = "%d games selected";
+"share.selectedCount" = "%d Selected";
 "share.size.short.phone" = "9:16";
 "share.size.short.desktop" = "16:9";
 "share.size.short.square" = "1:1";
@@ -263,7 +258,6 @@
 "share.theme.short.dark" = "Dark";
 "share.theme.short.light" = "Light";
 "app.menu" = "My Gamelog";
-"common.confirm" = "OK";
 "group.rename" = "Rename Group";
 "group.deleteTitle" = "Delete Group";
 "group.deleteConfirm" = "Delete group “%@”? Games in it will not be deleted.";
@@ -285,7 +279,6 @@
 "cover.noGrids" = "No Covers Found for This Game";
 "cover.loadMore" = "Load More";
 "cover.title" = "Search Covers";
-"cover.close" = "Close";
 "game.square" = "Square Cover";
 "game.landscape" = "Landscape Cover";
 "game.hero" = "Hero Image";
@@ -304,7 +297,7 @@
 "logo.horizontal.trailing" = "Right";
 "cover.titleSquare" = "Search Square Covers";
 "cover.titleLandscape" = "Search Landscape Covers";
-"cover.titleHero" = "Search Hero Images";
+"cover.titleHero" = "Search Game Backgrounds";
 "cover.titleLogo" = "Search Logos";
 "cover.noSquare" = "No Square Covers Found for This Game";
 "cover.noLandscape" = "No Landscape Covers Found for This Game";
@@ -351,10 +344,10 @@
 "copy.acquisition.digitalStore" = "Digital Store";
 "copy.acquisition.redemption" = "Redemption";
 "copy.acquisition.other" = "Other";
-"copy.editArchive" = "Edit Archive";
+"copy.editArchive" = "Edit Holding";
 "copy.addArchive" = "Add Holding";
 "copy.addShort" = "Add";
-"copy.media" = "Edition";
+"copy.media" = "Format";
 "copy.regional" = "Region";
 "copy.condition" = "State";
 "copy.acquisition" = "Acquired From";
@@ -375,7 +368,7 @@
 "stats.collectorValue" = "Collection Value";
 "game.holdingArchive" = "Holding Archive";
 "game.createHolding" = "I own this (create holding)";
-"game.holdingArchiveHint" = "Record physical copies (edition, media, price...) with this game.";
+"game.holdingArchiveHint" = "Record physical copies (edition, format, price…) with this game.";
 
 "date.year" = "Year";
 "date.day" = "Day";
@@ -389,7 +382,7 @@
 "library.allGroups" = "All Groups";
 "group.manage" = "Manage Groups";
 
-"image.pickSource" = "Add Image";
+"image.pickSource" = "Add Photos";
 "image.fromPhotos" = "Choose from Photo Library";
 "image.photoLibrary" = "Choose from Photo Library…";
 "image.fromFiles" = "Choose from Files";
@@ -502,21 +495,21 @@
 "account.add.titleLocaleHint" = "Sets the language for titles and artwork fetched from the source. Changeable later on the account page; changing it afterwards needs a re-sync to take effect.";
 "account.add.nintendoSignIn" = "Open Nintendo Sign-In";
 "account.add.nintendoSignInHint" = "Uses Nintendo sign-in; password is never shared.";
-"account.add.nintendoPasteLabel" = "Paste manually (fallback)";
+"account.add.nintendoPasteLabel" = "Manual Callback URL";
 "account.add.nintendoPastePlaceholder" = "Paste the full URL you were redirected to";
-"account.add.nintendoPasteConfirm" = "Link with this URL";
+"account.add.nintendoPasteConfirm" = "Link with URL";
 "account.add.nintendoPasteHint" = "If redirect fails, paste the callback URL from your browser.";
 "account.add.npssoPlaceholder" = "64 characters";
-"account.add.npssoConfirm" = "Link this account";
+"account.add.npssoConfirm" = "Link Account";
 "account.add.npssoHint" = "Paste your 64-character NPSSO token; password is never accessed.";
-"account.add.psnSignIn" = "Open PlayStation sign-in page";
-"account.add.psnNpssoPage" = "Open NPSSO page";
+"account.add.psnSignIn" = "Open PlayStation Sign-In";
+"account.add.psnNpssoPage" = "Open NPSSO Page";
 "account.add.psnBrowserHint" = "Use the same browser for both steps to keep your session.";
-"account.add.xboxDashboard" = "Open OpenXBL dashboard";
+"account.add.xboxDashboard" = "OpenXBL Dashboard";
 "account.add.xboxBrowserHint" = "Create a Personal API Key on OpenXBL and enter it below. Note: Xbox data is retrieved via a third-party gateway (OpenXBL).";
 "account.add.xboxKeyHeader" = "OpenXBL API Key";
 "account.add.xboxKeyPlaceholder" = "OpenXBL Personal API Key";
-"account.add.xboxKeyConfirm" = "Link this account";
+"account.add.xboxKeyConfirm" = "Link Account";
 "account.add.xboxKeyHint" = "Key is stored securely in local Keychain only and excluded from backups. Revoke anytime on OpenXBL.";
 "account.detail.trophyUnavailable" = "Trophy data unavailable; retry later.";
 "account.detail.playtimeUnavailable" = "Play time unavailable; retry later.";
@@ -533,7 +526,7 @@
 "account.detail.filter" = "Filter";
 "account.detail.filter.unmatched" = "Unlinked %1$d";
 "account.detail.filter.demo" = "Demo %1$d";
-"account.detail.filter.ignored" = "Not imported %1$d";
+"account.detail.filter.ignored" = "Ignored %1$d";
 "account.detail.filter.all" = "All %1$d";
 "account.detail.noRecords" = "No Records";
 "account.detail.records" = "Play Records";
@@ -545,7 +538,7 @@
 "account.detail.syncSummary" = "%1$d new, %2$d updated, %3$d auto-matched, %4$d games created";
 "account.detail.artworkRefreshed" = "Artwork refreshed: %1$d";
 "account.detail.absent" = "No longer at source";
-"account.detail.ignored" = "Not imported";
+"account.detail.ignored" = "Ignored";
 "account.detail.hours" = "%1$d h";
 "account.detail.firstPlayed" = "First %1$@";
 "account.detail.lastPlayed" = "Last %1$@";
@@ -561,7 +554,7 @@
 "account.titleLocale.title" = "Language";
 "account.titleLocale.header" = "Title & Artwork Language";
 "account.titleLocale.hint" = "The source returns titles and artwork in the language you ask for where it can. \"Follow App Language\" tracks the interface language set in Settings.";
-"account.titleLocale.refresh" = "Re-sync and refresh titles & artwork";
+"account.titleLocale.refresh" = "Re-Sync Titles & Artwork";
 "account.titleLocale.fallback" = "Locale \"%1$@\" is not supported by service — fell back to \"%2$@\".";
 "account.titleLocale.coverage" = "%1$d/%2$d titles in %3$@";
 "account.titleLocale.followApp" = "Follow App Language";
@@ -590,15 +583,15 @@
 "account.link.current" = "Currently linked to";
 "account.link.unbind" = "Unlink";
 "account.link.unbindHint" = "May re-link on future syncs if matched again.";
-"account.link.merge" = "Merge with another game…";
+"account.link.merge" = "Merge with Another Game…";
 "account.link.suggestions" = "Suggestions";
 "account.link.suggestionsHint" = "Suggestions based on fuzzy title match.";
 "account.link.search" = "Search games";
 "account.link.noMatch" = "No matching game.";
 "account.link.allGames" = "All Games";
 "account.link.autoImport" = "Automatic import";
-"account.link.ignore" = "Stop importing this one";
-"account.link.unignore" = "Import this one again";
+"account.link.ignore" = "Ignore Record";
+"account.link.unignore" = "Import Again";
 "account.link.ignoreHint" = "Skipped on future syncs.";
 "account.link.ruleSkippedHint" = "Skipped by rule; link to an existing game to include.";
 
@@ -671,7 +664,7 @@
 "stats.showLessPlatforms" = "Show Less";
 
 /* Share upgrades (tiers 1-3): stats summary card / cover-tint theme / watermark / 9-grid / card language / downscale guard */
-"share.mode.stats" = "Stats Summary";
+"share.mode.stats" = "Stats";
 "share.mode.stats.hint" = "Full library summary";
 "share.theme.coverTint" = "Cover Tint";
 "share.theme.short.cover" = "Tint";
@@ -684,7 +677,7 @@
 "share.watermark.text.hint" = "Leave empty to use the default (username + game log).";
 "share.downscaleWarning" = "%d games — output resolution reduced";
 "share.grid9.action" = "9-Grid Images";
-"share.grid9.save" = "Save 9-Grid to Album";
+"share.grid9.save" = "Save 9-Grid to Photos";
 "share.grid9.done" = "%d square images ready";
 "share.language" = "Card Language";
 "share.language.follow" = "Follow App";
@@ -706,7 +699,7 @@
 
 "backup.recoveryFailed" = "The previous import was interrupted and recovery hasn’t completed. Check available storage and try again. The pre-import backup has been kept.";
 
-"backup.retryRecovery" = "Retry recovery";
+"backup.retryRecovery" = "Retry Recovery";
 
 "backup.recovering" = "Restoring data from before the interrupted import…";
 
@@ -729,9 +722,9 @@
 "completion.latest" = "Latest";
 
 "library.density.cover" = "Cover Only";
-"library.density.compact" = "Compact Information";
-"library.density.detailed" = "Detailed Information";
-"library.density.title" = "Grid Information Density";
+"library.density.compact" = "Compact";
+"library.density.detailed" = "Detailed";
+"library.density.title" = "Card Details";
 
 "home.page.banner" = "Home";
 "home.page.spotlight" = "Discover";
@@ -747,17 +740,17 @@
 "share.prepareFileFailed" = "Could not prepare the temporary share file.";
 "common.retry" = "Retry";
 
-"home.carousel" = "Carousel page";
+"home.carousel" = "Home Highlights";
 "group.noGames" = "No games in this group yet.";
 "stats.noPlatforms" = "No platform data";
 "stats.noDevelopers" = "No developer data";
 "validation.completedRequirements" = "Requires verdict and at least one score";
 
-"home.shuffle" = "Pick another game";
+"home.shuffle" = "Pick Another Game";
 
 "startup.maintenanceFailed" = "Library maintenance could not be completed. Your library is still available. Restart the app to retry.";
 
-"settings.dataBackups" = "Data & backups";
+"settings.dataBackups" = "Data & Backups";
 
 "library.appliedSearch" = "Search: %@";
 "library.clearSearch" = "Clear Search";
@@ -780,9 +773,54 @@
 "settings.cacheClearShort" = "Clear";
 "settings.action.choose" = "Choose";
 "settings.action.change" = "Change";
-"settings.action.chooseMenu" = "Choose…";
-"settings.action.changeMenu" = "Change…";
 "settings.chooseFromFiles" = "Choose from Files…";
 "settings.searchBannerBackground" = "Search Game Backgrounds…";
-"settings.cardDensity" = "Card Information Density";
+"settings.cardDensity" = "Card Details";
 "settings.openLinkSettings" = "Open Link Settings…";
+
+/* Native UX polish & accessibility */
+"common.moreActions" = "More Actions";
+"common.create" = "Create";
+"common.expanded" = "Expanded";
+"common.collapsed" = "Collapsed";
+"sidebar.groups" = "Groups";
+"game.addFavorite" = "Add to Favorites";
+"game.removeFavorite" = "Remove from Favorites";
+"game.editGame" = "Edit Game";
+"game.deleteGame" = "Delete Game";
+"game.groupsEllipsis" = "Groups…";
+"game.mergeEllipsis" = "Merge Games…";
+"copy.deletePhoto" = "Delete Photo";
+"completion.addShort" = "Add";
+"validation.cannotSave" = "Cannot Save";
+"review.paragraphStyle" = "Paragraph Style";
+"review.discardTitle" = "Discard Changes?";
+"review.discardMessage" = "Your review changes have not been saved. Discard them?";
+"review.discardAction" = "Discard";
+"review.hideKeyboard" = "Hide Keyboard";
+"share.styleSettingsTitle" = "Style Settings";
+"share.selectGroup" = "Select Group";
+"share.options" = "Options";
+"share.moveUp" = "Move Up";
+"share.moveDown" = "Move Down";
+"backup.importTitle" = "Import Backup";
+"backup.importAction" = "Import";
+"backup.restoreTitle" = "Restore from Auto Backup";
+"backup.restoreAction" = "Restore";
+"backup.sizeSuffix" = " (%@)";
+"account.purge.confirmAction" = "Delete Imported Data";
+"account.detail.syncAccount" = "Sync %@ Now";
+"about.weibo" = "Weibo";
+"settings.apiKeyShow" = "Show API Key";
+"settings.apiKeyHide" = "Hide API Key";
+"settings.apiKeyCopy" = "Copy API Key";
+"settings.apiKeyCopied" = "Copied";
+"settings.apiKeyValid" = "API Key Valid";
+"settings.apiKeyInvalid" = "API Key Invalid";
+"settings.apiKeyChecking" = "Verifying API Key";
+"settings.searchBannerShort" = "Search Game Backgrounds";
+"cover.titleEllipsis" = "Search Covers…";
+"cover.titleSquareEllipsis" = "Search Square Covers…";
+"cover.titleLandscapeEllipsis" = "Search Landscape Covers…";
+"cover.titleHeroEllipsis" = "Search Game Backgrounds…";
+"cover.titleLogoEllipsis" = "Search Logos…";

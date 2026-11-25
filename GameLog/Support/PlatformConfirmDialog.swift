@@ -27,7 +27,8 @@ extension View {
         isPresented: Binding<Bool>,
         message: String? = nil,
         cancelTitle: String,
-        actions: [ConfirmAction]
+        actions: [ConfirmAction],
+        onDismiss: (() -> Void)? = nil
     ) -> some View {
         #if os(macOS)
         return self.confirmationDialog(title, isPresented: isPresented, titleVisibility: .visible) {
@@ -43,6 +44,11 @@ extension View {
         } message: {
             if let message { Text(verbatim: message) }
         }
+        .onChange(of: isPresented.wrappedValue) { oldValue, newValue in
+            if oldValue && !newValue {
+                onDismiss?()
+            }
+        }
         #else
         return self.modifier(
             IOSActionSheetModifier(
@@ -50,7 +56,8 @@ extension View {
                 message: message,
                 cancelTitle: cancelTitle,
                 isPresented: isPresented,
-                actions: actions
+                actions: actions,
+                onDismiss: onDismiss
             )
         )
         #endif
@@ -58,14 +65,15 @@ extension View {
 }
 
 #if !os(macOS)
-/// iOS/iPadOS 确认弹窗：用 `UIAlertController(.actionSheet)` 呈现（系统液态玻璃样式）。
-/// 外观随系统版本：iOS 26 上 iPhone 为浮卡 + 横排胶囊按钮，iPad 为无箭头 popover 卡。
+/// iOS/iPadOS 确认弹窗：有动作时用 `UIAlertController(.actionSheet)`（系统液态玻璃样式）；
+/// 无动作时自动改用 `.alert`，避免 UIKit 在 iPad/Duo popover 中剥离唯一的取消按钮导致无按钮浮窗。
 private struct IOSActionSheetModifier: ViewModifier {
     let title: String
     let message: String?
     let cancelTitle: String
     @Binding var isPresented: Bool
     let actions: [ConfirmAction]
+    let onDismiss: (() -> Void)?
 
     /// 重试计数：只为让 `updateUIViewController` 再跑一次（无窗口锚点时延后重挂）。
     @State private var attempt = 0
@@ -78,6 +86,7 @@ private struct IOSActionSheetModifier: ViewModifier {
                 cancelTitle: cancelTitle,
                 isPresented: $isPresented,
                 actions: actions,
+                onDismiss: onDismiss,
                 attempt: attempt,
                 retry: { attempt += 1 }
             )
@@ -85,7 +94,7 @@ private struct IOSActionSheetModifier: ViewModifier {
         }
     }
 
-    /// 挂载一个空 UIViewController 作为 present 锚点；`isPresented` 变 true 时弹出 action sheet。
+    /// 挂载一个空 UIViewController 作为 present 锚点；`isPresented` 变 true 时弹出 action sheet / alert。
     ///
     /// ⚠️ 绑定只能在「动作/取消执行完之后」才能复位——调用点的动作闭包普遍读取 pending 状态
     /// （如 `pendingDeleteCopy`），而绑定 set(false) 恰恰会清掉它。曾在 present 后立即异步复位，
@@ -96,6 +105,7 @@ private struct IOSActionSheetModifier: ViewModifier {
         let cancelTitle: String
         @Binding var isPresented: Bool
         let actions: [ConfirmAction]
+        let onDismiss: (() -> Void)?
         /// 参与相等性：变化即触发一次 `updateUIViewController`，配合 `retry` 实现有界重试。
         let attempt: Int
         let retry: () -> Void
@@ -109,19 +119,24 @@ private struct IOSActionSheetModifier: ViewModifier {
         func updateUIViewController(_ viewController: UIViewController, context: Context) {
             let coordinator = context.coordinator
             coordinator.dismiss = { isPresented = false }
+            coordinator.onDismiss = onDismiss
             coordinator.retry = retry
             if !isPresented {
                 if let alert = coordinator.presentedAlert {
-                    alert.dismiss(animated: true)
                     coordinator.presentedAlert = nil
+                    coordinator.isAlertPresented = false
+                    alert.dismiss(animated: true) {
+                        coordinator.invokeOnDismissIfPending()
+                    }
+                } else {
+                    coordinator.isAlertPresented = false
                 }
-                coordinator.isAlertPresented = false
                 coordinator.retryScheduled = false
                 coordinator.attemptsLeft = maxAnchoringAttempts
                 return
             }
             guard !coordinator.isAlertPresented else { return }
-            guard let anchor = topPresentedViewController(),
+            guard let anchor = Self.anchorViewController(for: viewController),
                   anchor.view.window != nil,
                   !anchor.isBeingDismissed,
                   !anchor.isBeingPresented,
@@ -134,24 +149,44 @@ private struct IOSActionSheetModifier: ViewModifier {
                 }
                 return
             }
-            let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
+            let alert = makeAlertController(anchor: anchor, coordinator: coordinator)
+            anchor.present(alert, animated: true)
+            if anchor.presentedViewController === alert {
+                coordinator.presentedAlert = alert
+                coordinator.isAlertPresented = true
+                coordinator.hasPendingDismiss = true
+            } else if coordinator.attemptsLeft > 0 {
+                coordinator.attemptsLeft -= 1
+                coordinator.scheduleRetry()
+            } else {
+                DispatchQueue.main.async { isPresented = false }
+            }
+        }
+
+        private func makeAlertController(anchor: UIViewController, coordinator: Coordinator) -> UIAlertController {
+            // 无额外动作时强制使用 `.alert`：UIKit 在 iPad/Duo 的 `.actionSheet` popover 上会剥离
+            // `.cancel` 按钮，若没有其他按钮会出现完全无法点击关闭的空白浮窗。
+            let preferredStyle: UIAlertController.Style = actions.isEmpty ? .alert : .actionSheet
+            let alert = UIAlertController(title: title, message: message, preferredStyle: preferredStyle)
             for action in actions {
                 alert.addAction(
                     UIAlertAction(
                         title: action.title,
                         style: action.isDestructive ? .destructive : .default
-                    ) { _ in
+                    ) { [weak anchor, weak alert] _ in
                         coordinator.presentedAlert = nil
                         coordinator.isAlertPresented = false
                         action.action()
                         isPresented = false
+                        coordinator.notifyDismissWhenClear(from: anchor, alert: alert)
                     }
                 )
             }
-            alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
+            alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { [weak anchor, weak alert] _ in
                 coordinator.presentedAlert = nil
                 coordinator.isAlertPresented = false
                 isPresented = false
+                coordinator.notifyDismissWhenClear(from: anchor, alert: alert)
             })
             // 只要存在 popoverPresentationController 就统一配置锚点与 delegate：
             // 除 iPad（.pad）外，iPhone Duo 展开态虽上报 `.phone` 但处于 regular 宽屏，
@@ -168,26 +203,34 @@ private struct IOSActionSheetModifier: ViewModifier {
                 popover.permittedArrowDirections = []
                 popover.delegate = coordinator
             }
-            anchor.present(alert, animated: true)
-            if anchor.presentedViewController === alert {
-                coordinator.presentedAlert = alert
-                coordinator.isAlertPresented = true
-            } else if coordinator.attemptsLeft > 0 {
-                coordinator.attemptsLeft -= 1
-                coordinator.scheduleRetry()
-            } else {
-                DispatchQueue.main.async { isPresented = false }
+            return alert
+        }
+
+        /// 优先取当前 SwiftUI 视图所在窗口的最顶层 presented controller（兼容 Stage Manager 多窗口），
+        /// 尚未挂入窗口时回退全局 `topPresentedViewController()`。
+        @MainActor
+        private static func anchorViewController(for host: UIViewController) -> UIViewController? {
+            if let root = host.view.window?.rootViewController {
+                var top = root
+                while let presented = top.presentedViewController {
+                    top = presented
+                }
+                return top
             }
+            return topPresentedViewController()
         }
 
         /// 无窗口锚点的容忍次数（× 0.1s ≈ 1s）。首帧转场期足够完成，超时视为真的没有可呈现的场景。
         private let maxAnchoringAttempts = 10
 
+        @MainActor
         final class Coordinator: NSObject, UIPopoverPresentationControllerDelegate {
             var isAlertPresented = false
+            var hasPendingDismiss = false
             weak var presentedAlert: UIAlertController?
             var retryScheduled = false
             var dismiss: (() -> Void)?
+            var onDismiss: (() -> Void)?
             var retry: (() -> Void)?
             var attemptsLeft = 10
 
@@ -195,6 +238,51 @@ private struct IOSActionSheetModifier: ViewModifier {
                 presentedAlert = nil
                 isAlertPresented = false
                 dismiss?()
+                invokeOnDismissIfPending()
+            }
+
+            func invokeOnDismissIfPending() {
+                guard hasPendingDismiss else { return }
+                hasPendingDismiss = false
+                onDismiss?()
+            }
+
+            /// 等 `UIAlertController` 退场转场完全结束且 `anchor.presentedViewController == nil` 后再触发 `onDismiss`，
+            /// 让调用方（如 `ImageSourcePicker`）可安全连续弹出下一个系统选择器，无需硬编码 sleep。
+            func notifyDismissWhenClear(from anchor: UIViewController?, alert: UIAlertController?) {
+                guard hasPendingDismiss else { return }
+                guard onDismiss != nil else {
+                    hasPendingDismiss = false
+                    return
+                }
+                if let tc = alert?.transitionCoordinator {
+                    tc.animate(alongsideTransition: nil) { [weak self, weak anchor] _ in
+                        DispatchQueue.main.async {
+                            self?.waitUntilClearAndInvoke(anchor: anchor, remainingChecks: 10)
+                        }
+                    }
+                } else {
+                    DispatchQueue.main.async { [weak self, weak anchor] in
+                        self?.waitUntilClearAndInvoke(anchor: anchor, remainingChecks: 10)
+                    }
+                }
+            }
+
+            private func waitUntilClearAndInvoke(anchor: UIViewController?, remainingChecks: Int) {
+                guard hasPendingDismiss else { return }
+                let stillTransitioning: Bool
+                if let anchor {
+                    stillTransitioning = anchor.presentedViewController != nil || anchor.isBeingDismissed
+                } else {
+                    stillTransitioning = false
+                }
+                if !stillTransitioning || remainingChecks <= 0 {
+                    invokeOnDismissIfPending()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak anchor] in
+                        self?.waitUntilClearAndInvoke(anchor: anchor, remainingChecks: remainingChecks - 1)
+                    }
+                }
             }
 
             /// 0.1s 后再走一遍 `updateUIViewController`（`attempt` 变了 → SwiftUI 重算 → 重新调用）。

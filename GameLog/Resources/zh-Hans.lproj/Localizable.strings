@@ -2,7 +2,7 @@
 "library.stats" = "统计";
 "library.platforms" = "平台";
 "library.search" = "搜索游戏…";
-"library.filterPlatform" = "平台筛选";
+"library.filterPlatform" = "按平台筛选";
 "library.allPlatforms" = "全部平台";
 "library.sortByName" = "按名字";
 "library.sortByRelease" = "按发售日期";
@@ -11,12 +11,12 @@
 "library.sortByScoreDesc" = "平均分（从高到低）";
 "library.sortByRecentEdit" = "最近编辑";
 "library.sortByValueDesc" = "价值最高";
-"library.showDemos" = "展示Demo/其他项目";
+"library.showDemos" = "显示 Demo 与其他项目";
 "library.sort" = "排序";
 "library.gridView" = "网格视图";
 "library.squareGridView" = "方形网格";
 "library.listView" = "列表视图";
-"library.wideCardView" = "单列卡片";
+"library.wideCardView" = "卡片视图";
 "library.viewMode" = "视图";
 "library.addGame" = "新建游戏";
 "library.share" = "分享";
@@ -69,7 +69,7 @@
 "completion.noPlaytime" = "无时长";
 "completion.notes" = "通关内容";
 "completion.notesPlaceholder" = "记录本次通关的感想与体验…";
-"completion.add" = "追加通关记录";
+"completion.add" = "添加通关记录";
 "completion.edit" = "编辑";
 "completion.delete" = "删除";
 "completion.deleteConfirm" = "确定删除此通关记录吗？此操作无法撤销。";
@@ -122,13 +122,13 @@
 "share.preview" = "预览";
 "share.saveImage" = "保存图片…";
 "share.openShareSheet" = "分享…";
-"share.saveToAlbum" = "保存到相册";
-"share.savedToAlbum" = "已保存到相册";
+"share.saveToAlbum" = "保存到照片";
+"share.savedToAlbum" = "已保存到照片";
 "share.saveFailed" = "保存失败";
 "share.photoPermissionDenied" = "未获得照片权限，请在系统设置中允许";
 "share.noneSelected" = "请至少选择一个游戏";
-"share.byGames" = "按游戏分享";
-"share.byGroups" = "按分组分享";
+"share.byGames" = "游戏";
+"share.byGroups" = "分组";
 "share.groupTitle" = "分组标题";
 "share.noneSelectedGroup" = "请至少选择一个分组";
 "stats.totalGames" = "通关总数";
@@ -141,9 +141,9 @@
 "stats.nextPage" = "下一页";
 "stats.scoreBoards" = "分数榜";
 "stats.valueBoards" = "价值榜";
-"stats.byGameValue" = "按游戏价值";
-"stats.byPlatformValue" = "按平台价值";
-"stats.byGroupValue" = "按分组价值";
+"stats.byGameValue" = "游戏";
+"stats.byPlatformValue" = "平台";
+"stats.byGroupValue" = "分组";
 "settings.language" = "界面语言";
 // 关联设置（外部服务：SteamGridDB / 游戏账号 / 数据备份）
 "links.title" = "关联设置";
@@ -151,11 +151,6 @@
 "links.steamgriddb" = "SteamGridDB";
 "links.steamGridDBKey" = "API Key";
 "links.steamGridDBHint" = "在 steamgriddb.com 个人偏好设置中获取 API Key";
-"links.showKey" = "显示";
-"links.hideKey" = "隐藏";
-"links.copyKey" = "复制";
-"links.keyValid" = "API Key 有效";
-"links.keyInvalid" = "API Key 无效，请检查";
 "links.backup" = "数据备份";
 "settings.customization" = "个性化";
 "settings.username" = "用户名";
@@ -165,7 +160,7 @@
 "settings.removeAvatar" = "移除头像";
 "settings.restoreIcon" = "恢复默认图标";
 "settings.autoMatchCover" = "自动匹配封面";
-"settings.autoMatchCoverHint" = "需在「关联设置」配置 SteamGridDB API Key";
+"settings.autoMatchCoverHint" = "需在「关联」中配置 SteamGridDB API Key";
 "settings.spotlightBackdrop" = "随机游戏底图";
 "settings.spotlightBackdropAuto" = "自动（横图优先）";
 "settings.spotlightBackdropPadLandscape" = "宽屏随机游戏底图";
@@ -223,7 +218,7 @@
 "validation.playtimeInvalid" = "游戏时长请输入非负数字（小时）";
 "title.newGame" = "新建游戏";
 "title.editGame" = "编辑游戏";
-"title.addCompletion" = "追加通关记录";
+"title.addCompletion" = "添加通关记录";
 "title.editCompletion" = "编辑通关记录";
 "share.singleNote" = "单款游戏：生成专属分享卡片";
 "share.multiNote" = "多款游戏：生成综合总览图";
@@ -252,7 +247,7 @@
 "share.tab.preview" = "效果预览";
 "share.tab.select" = "挑选游戏";
 "share.tab.selectWithCount" = "挑选游戏 (%d)";
-"share.selectedCountLink" = "已选 %d 款（点击修改）";
+"share.selectedCountLink" = "已选 %d 款";
 "share.viewPreview" = "查看效果";
 "share.shareAction" = "分享图片";
 "share.selectedCount" = "已选 %d 款";
@@ -263,7 +258,6 @@
 "share.theme.short.dark" = "暗金";
 "share.theme.short.light" = "纯白";
 "app.menu" = "我的游戏簿";
-"common.confirm" = "确定";
 "group.rename" = "重命名分组";
 "group.deleteTitle" = "删除分组";
 "group.deleteConfirm" = "确定删除分组「%@」？分组中的游戏不会被删除。";
@@ -285,7 +279,6 @@
 "cover.noGrids" = "未找到该游戏的封面";
 "cover.loadMore" = "加载更多";
 "cover.title" = "搜索封面";
-"cover.close" = "关闭";
 "game.square" = "方形封面";
 "game.landscape" = "横向封面";
 "game.hero" = "背景图";
@@ -351,10 +344,10 @@
 "copy.acquisition.digitalStore" = "数字商店";
 "copy.acquisition.redemption" = "兑换";
 "copy.acquisition.other" = "其他";
-"copy.editArchive" = "编辑藏品档案";
-"copy.addArchive" = "新增持有档案";
-"copy.addShort" = "新增";
-"copy.media" = "版本";
+"copy.editArchive" = "编辑持有档案";
+"copy.addArchive" = "添加持有档案";
+"copy.addShort" = "添加";
+"copy.media" = "介质";
 "copy.regional" = "地区";
 "copy.condition" = "状态";
 "copy.acquisition" = "来源";
@@ -371,7 +364,7 @@
 "copy.overviewQuantity" = "总数量";
 "copy.overviewSpent" = "总花费";
 "copy.overviewEstimate" = "总估值";
-"copy.noArchive" = "还没有藏品档案";
+"copy.noArchive" = "还没有持有档案";
 "stats.collectorValue" = "收藏价值";
 "game.holdingArchive" = "持有档案";
 "game.createHolding" = "我拥有这份（建持有档案）";
@@ -390,7 +383,7 @@
 "group.manage" = "管理分组";
 
 "image.pickSource" = "添加图片";
-"image.fromPhotos" = "从相册选择";
+"image.fromPhotos" = "从照片图库选择";
 "image.photoLibrary" = "从照片图库选择…";
 "image.fromFiles" = "从文件选择";
 "image.takePhoto" = "拍照";
@@ -503,21 +496,21 @@
 "account.add.titleLocaleHint" = "决定抓取的标题与封面用什么语言。绑定之后在账号详情页还能改；改完要重新同步一次才会生效。";
 "account.add.nintendoSignIn" = "打开 Nintendo 登录页";
 "account.add.nintendoSignInHint" = "跳转任天堂官方登录，本应用不获取密码。";
-"account.add.nintendoPasteLabel" = "手工粘贴兜底";
+"account.add.nintendoPasteLabel" = "手动粘贴链接";
 "account.add.nintendoPastePlaceholder" = "粘贴登录后跳转到的完整链接";
-"account.add.nintendoPasteConfirm" = "用这段链接完成绑定";
+"account.add.nintendoPasteConfirm" = "使用链接绑定";
 "account.add.nintendoPasteHint" = "未自动返回时，粘贴浏览器地址栏的完整链接。";
 "account.add.npssoPlaceholder" = "64 位字符";
-"account.add.npssoConfirm" = "绑定这个账号";
+"account.add.npssoConfirm" = "绑定账号";
 "account.add.npssoHint" = "粘贴 64 位 NPSSO 令牌；本应用不获取密码。";
 "account.add.psnSignIn" = "打开 PlayStation 登录页";
 "account.add.psnNpssoPage" = "打开 NPSSO 获取页";
 "account.add.psnBrowserHint" = "请在同一浏览器中完成两步以保持登录状态。";
-"account.add.xboxDashboard" = "打开 OpenXBL 面板";
+"account.add.xboxDashboard" = "打开 OpenXBL 控制台";
 "account.add.xboxBrowserHint" = "在 OpenXBL 控制台创建 Personal API Key 并填入下方。注意：Xbox 数据通过第三方网关（OpenXBL）中转获取。";
 "account.add.xboxKeyHeader" = "OpenXBL API Key";
 "account.add.xboxKeyPlaceholder" = "OpenXBL Personal API Key";
-"account.add.xboxKeyConfirm" = "绑定这个账号";
+"account.add.xboxKeyConfirm" = "绑定账号";
 "account.add.xboxKeyHint" = "Key 仅保存在本机钥匙串中，不上传、不进备份，可随时在 OpenXBL 吊销。";
 "account.detail.trophyUnavailable" = "奖杯数据暂不可用，请稍后重试。";
 "account.detail.playtimeUnavailable" = "游玩时长暂不可用，请稍后重试。";
@@ -533,7 +526,7 @@
 "account.detail.relinkHint" = "仅刷新本机凭证，不影响已同步记录。";
 "account.detail.filter" = "筛选";
 "account.detail.filter.unmatched" = "待关联 %1$d";
-"account.detail.filter.demo" = "Demo %1$d";
+"account.detail.filter.demo" = "体验版 %1$d";
 "account.detail.filter.ignored" = "已忽略 %1$d";
 "account.detail.filter.all" = "全部 %1$d";
 "account.detail.noRecords" = "暂无记录";
@@ -598,8 +591,8 @@
 "account.link.noMatch" = "没有匹配的游戏。";
 "account.link.allGames" = "全部游戏";
 "account.link.autoImport" = "自动导入";
-"account.link.ignore" = "忽略此条（不再导入）";
-"account.link.unignore" = "恢复导入此条";
+"account.link.ignore" = "忽略此记录";
+"account.link.unignore" = "恢复导入此记录";
 "account.link.ignoreHint" = "后续同步将跳过此记录。";
 "account.link.ruleSkippedHint" = "已按规则跳过，手动关联至已有游戏即可入库。";
 
@@ -659,7 +652,7 @@
 "stats.completionDepth" = "通关数据统计";
 "stats.topDevelopers" = "常玩厂商";
 "stats.playtimeRankings" = "时长榜";
-"stats.rankingsScore" = "评分榜";
+"stats.rankingsScore" = "分数榜";
 "stats.rankingsPlaytime" = "时长榜";
 "stats.gamesCountFmt" = "%d 款游戏";
 "stats.collectorTopValued" = "最具价值藏品";
@@ -672,7 +665,7 @@
 "stats.showLessPlatforms" = "收起";
 
 /* 分享升级（梯1~3）：统计摘要卡 / 封面取色主题 / 水印显示 / 九宫格 / 出图语言 / 大图护栏 */
-"share.mode.stats" = "统计摘要";
+"share.mode.stats" = "统计";
 "share.mode.stats.hint" = "全库统计汇总";
 "share.theme.coverTint" = "封面取色";
 "share.theme.short.cover" = "取色";
@@ -685,7 +678,7 @@
 "share.watermark.text.hint" = "留空则使用默认（用户名＋游戏簿）。";
 "share.downscaleWarning" = "已选 %d 款，出图分辨率将降低";
 "share.grid9.action" = "九宫格多图";
-"share.grid9.save" = "九宫格存入相册";
+"share.grid9.save" = "保存九宫格到照片";
 "share.grid9.done" = "已生成 %d 张方图";
 "share.language" = "出图语言";
 "share.language.follow" = "跟随 App";
@@ -730,9 +723,9 @@
 "completion.latest" = "最近";
 
 "library.density.cover" = "仅封面";
-"library.density.compact" = "简洁信息";
-"library.density.detailed" = "详细资料";
-"library.density.title" = "网格信息密度";
+"library.density.compact" = "简洁";
+"library.density.detailed" = "详细";
+"library.density.title" = "卡片信息";
 
 "home.page.banner" = "主页";
 "home.page.spotlight" = "发现";
@@ -748,7 +741,7 @@
 "share.prepareFileFailed" = "无法准备临时分享文件。";
 "common.retry" = "重试";
 
-"home.carousel" = "轮播页面";
+"home.carousel" = "首页卡片";
 "group.noGames" = "此分组暂无游戏。";
 "stats.noPlatforms" = "暂无平台数据";
 "stats.noDevelopers" = "暂无厂商数据";
@@ -758,7 +751,7 @@
 
 "startup.maintenanceFailed" = "资料库维护未能完成。你仍可使用资料库，重启应用后将再次尝试。";
 
-"settings.dataBackups" = "资料与备份";
+"settings.dataBackups" = "数据与备份";
 
 "library.appliedSearch" = "搜索：%@";
 "library.clearSearch" = "清除搜索";
@@ -781,9 +774,54 @@
 "settings.cacheClearShort" = "清除";
 "settings.action.choose" = "选择";
 "settings.action.change" = "更改";
-"settings.action.chooseMenu" = "选择…";
-"settings.action.changeMenu" = "更改…";
 "settings.chooseFromFiles" = "从文件选择…";
 "settings.searchBannerBackground" = "搜索游戏背景图…";
-"settings.cardDensity" = "卡片信息密度";
+"settings.cardDensity" = "卡片信息";
 "settings.openLinkSettings" = "前往关联设置…";
+
+/* 原生体验打磨与无障碍文案 */
+"common.moreActions" = "更多操作";
+"common.create" = "创建";
+"common.expanded" = "已展开";
+"common.collapsed" = "已收起";
+"sidebar.groups" = "分组";
+"game.addFavorite" = "加入最爱";
+"game.removeFavorite" = "取消最爱";
+"game.editGame" = "编辑游戏";
+"game.deleteGame" = "删除游戏";
+"game.groupsEllipsis" = "所属分组…";
+"game.mergeEllipsis" = "合并游戏…";
+"copy.deletePhoto" = "删除照片";
+"completion.addShort" = "添加";
+"validation.cannotSave" = "无法保存";
+"review.paragraphStyle" = "段落样式";
+"review.discardTitle" = "放弃更改？";
+"review.discardMessage" = "评价内容尚未保存，确定放弃吗？";
+"review.discardAction" = "放弃";
+"review.hideKeyboard" = "收起键盘";
+"share.styleSettingsTitle" = "样式设置";
+"share.selectGroup" = "选择分组";
+"share.options" = "选项";
+"share.moveUp" = "上移";
+"share.moveDown" = "下移";
+"backup.importTitle" = "导入备份";
+"backup.importAction" = "导入";
+"backup.restoreTitle" = "从自动备份恢复";
+"backup.restoreAction" = "恢复";
+"backup.sizeSuffix" = "（%@）";
+"account.purge.confirmAction" = "清空导入数据";
+"account.detail.syncAccount" = "立即同步 %@";
+"about.weibo" = "微博";
+"settings.apiKeyShow" = "显示 API Key";
+"settings.apiKeyHide" = "隐藏 API Key";
+"settings.apiKeyCopy" = "复制 API Key";
+"settings.apiKeyCopied" = "已复制";
+"settings.apiKeyValid" = "API Key 有效";
+"settings.apiKeyInvalid" = "API Key 无效";
+"settings.apiKeyChecking" = "正在验证 API Key";
+"settings.searchBannerShort" = "搜索游戏背景图";
+"cover.titleEllipsis" = "搜索封面…";
+"cover.titleSquareEllipsis" = "搜索方形封面…";
+"cover.titleLandscapeEllipsis" = "搜索横向封面…";
+"cover.titleHeroEllipsis" = "搜索背景图…";
+"cover.titleLogoEllipsis" = "搜索 Logo…";

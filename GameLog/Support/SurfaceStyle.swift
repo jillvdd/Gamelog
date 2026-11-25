@@ -23,6 +23,15 @@ enum SurfaceStyle {
 
     // MARK: - 分段滑块
 
+    /// 滑块外轨圆角（与内滑块构成同心圆角：`12 - 3 = 9`）。
+    static let segmentTrackRadius: CGFloat = 12
+
+    /// 滑块外轨到内滑块的内边距。
+    static let segmentInset: CGFloat = 3
+
+    /// 滑块内选中块圆角（同心圆角 = `segmentTrackRadius - segmentInset`）。
+    static let segmentThumbRadius: CGFloat = 9
+
     /// 滑块胶囊的选中块底色。
     static let segmentHighlight = Color.accentColor.opacity(0.18)
 
@@ -36,15 +45,15 @@ enum SurfaceStyle {
 
 extension View {
 
-    /// 卡片底色（radius 10 + `controlBackground`）。
+    /// 卡片底色（radius 10 `.continuous` + `controlBackground`）。
     func appCardSurface() -> some View {
-        background(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius)
+        background(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius, style: .continuous)
             .fill(Color.semantic(.controlBackground)))
     }
 
-    /// 面板底色（radius 12 + `controlBackground`）。
+    /// 面板底色（radius 12 `.continuous` + `controlBackground`）。
     func appPanelSurface() -> some View {
-        background(RoundedRectangle(cornerRadius: SurfaceStyle.panelRadius)
+        background(RoundedRectangle(cornerRadius: SurfaceStyle.panelRadius, style: .continuous)
             .fill(Color.semantic(.controlBackground)))
     }
 }

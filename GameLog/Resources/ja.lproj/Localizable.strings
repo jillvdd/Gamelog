@@ -16,7 +16,7 @@
 "library.gridView" = "グリッド表示";
 "library.squareGridView" = "正方形グリッド";
 "library.listView" = "リスト表示";
-"library.wideCardView" = "1列カード";
+"library.wideCardView" = "カード";
 "library.viewMode" = "表示";
 "library.addGame" = "ゲームを追加";
 "library.share" = "共有";
@@ -127,8 +127,8 @@
 "share.saveFailed" = "保存に失敗しました";
 "share.photoPermissionDenied" = "写真へのアクセスが許可されていません。設定で許可してください";
 "share.noneSelected" = "ゲームを1つ以上選択してください";
-"share.byGames" = "ゲーム別";
-"share.byGroups" = "グループ別";
+"share.byGames" = "ゲーム";
+"share.byGroups" = "グループ";
 "share.groupTitle" = "グループタイトル";
 "share.noneSelectedGroup" = "グループを1つ以上選択してください";
 "stats.totalGames" = "クリア総数";
@@ -141,9 +141,9 @@
 "stats.nextPage" = "次へ";
 "stats.scoreBoards" = "スコア順";
 "stats.valueBoards" = "価値順";
-"stats.byGameValue" = "ゲーム価値順";
-"stats.byPlatformValue" = "プラットフォーム価値順";
-"stats.byGroupValue" = "グループ価値順";
+"stats.byGameValue" = "ゲーム";
+"stats.byPlatformValue" = "プラットフォーム";
+"stats.byGroupValue" = "グループ";
 "settings.language" = "表示言語";
 // 連携設定（外部サービス：SteamGridDB / ゲームアカウント / データバックアップ）
 "links.title" = "連携設定";
@@ -151,11 +151,6 @@
 "links.steamgriddb" = "SteamGridDB";
 "links.steamGridDBKey" = "API Key";
 "links.steamGridDBHint" = "steamgriddb.com のプロフィールから API Key を取得できます。";
-"links.showKey" = "表示";
-"links.hideKey" = "隠す";
-"links.copyKey" = "コピー";
-"links.keyValid" = "API Key は有効です";
-"links.keyInvalid" = "API Key が無効です。確認してください";
 "links.backup" = "データバックアップ";
 "settings.customization" = "カスタマイズ";
 "settings.username" = "ユーザー名";
@@ -252,7 +247,7 @@
 "share.tab.preview" = "プレビュー";
 "share.tab.select" = "ゲーム選択";
 "share.tab.selectWithCount" = "ゲーム選択 (%d)";
-"share.selectedCountLink" = "%d タイトル選択中（タップして変更）";
+"share.selectedCountLink" = "%d 件選択中";
 "share.viewPreview" = "プレビューを表示";
 "share.shareAction" = "画像を共有";
 "share.selectedCount" = "%d タイトル選択中";
@@ -263,7 +258,6 @@
 "share.theme.short.dark" = "ダーク";
 "share.theme.short.light" = "ライト";
 "app.menu" = "My Gamelog";
-"common.confirm" = "OK";
 "group.rename" = "グループ名を変更";
 "group.deleteTitle" = "グループを削除";
 "group.deleteConfirm" = "グループ「%@」を削除しますか？グループ内のゲームは削除されません。";
@@ -285,7 +279,6 @@
 "cover.noGrids" = "このゲームのカバーが見つかりません";
 "cover.loadMore" = "さらに読み込む";
 "cover.title" = "カバーを検索";
-"cover.close" = "閉じる";
 "game.square" = "スクエアカバー";
 "game.landscape" = "横カバー";
 "game.hero" = "背景画像";
@@ -351,10 +344,10 @@
 "copy.acquisition.digitalStore" = "デジタルストア";
 "copy.acquisition.redemption" = "コード交換";
 "copy.acquisition.other" = "その他";
-"copy.editArchive" = "アーカイブを編集";
+"copy.editArchive" = "所持を編集";
 "copy.addArchive" = "所持を追加";
 "copy.addShort" = "追加";
-"copy.media" = "エディション";
+"copy.media" = "メディア";
 "copy.regional" = "地域";
 "copy.condition" = "状態";
 "copy.acquisition" = "入手元";
@@ -389,7 +382,7 @@
 "library.allGroups" = "すべてのグループ";
 "group.manage" = "グループを管理";
 
-"image.pickSource" = "画像を追加";
+"image.pickSource" = "写真を追加";
 "image.fromPhotos" = "写真ライブラリから選択";
 "image.photoLibrary" = "写真ライブラリから選択…";
 "image.fromFiles" = "ファイルから選択";
@@ -435,10 +428,10 @@
 "backup.noBackupYet" = "まだバックアップはありません";
 "settings.storage" = "ストレージとキャッシュ";
 "settings.cacheSize" = "キャッシュ容量：%@";
-"settings.cacheClear" = "キャッシュを削除";
-"settings.cacheClearConfirm" = "キャッシュを消去しますか？一時データのみが削除され、ゲームデータやバックアップには影響しません。";
-"settings.cacheCleared" = "キャッシュを削除しました（%@ を解放）";
-"settings.cacheClearFailed" = "削除に失敗しました";
+"settings.cacheClear" = "キャッシュをクリア";
+"settings.cacheClearConfirm" = "キャッシュをクリアしますか？一時データのみが削除され、ゲームデータやバックアップには影響しません。";
+"settings.cacheCleared" = "キャッシュをクリアしました（%@ を解放）";
+"settings.cacheClearFailed" = "クリアに失敗しました";
 
 "game.favorites" = "お気に入り";
 "home.bannerSubtitleDefault" = "全 %d 件のゲーム";
@@ -502,12 +495,12 @@
 "account.add.titleLocaleHint" = "取得するタイトル名とアートワークの言語です。あとからアカウント詳細ページで変更できます（変更後は再同期が必要です）。";
 "account.add.nintendoSignIn" = "Nintendo ログインページを開く";
 "account.add.nintendoSignInHint" = "任天堂の公式ページでログインします。パスワードは取得しません。";
-"account.add.nintendoPasteLabel" = "手動貼り付け（予備手段）";
+"account.add.nintendoPasteLabel" = "URLを手動入力";
 "account.add.nintendoPastePlaceholder" = "ログイン後に遷移した URL を貼り付け";
-"account.add.nintendoPasteConfirm" = "この URL で連携する";
+"account.add.nintendoPasteConfirm" = "URLで連携";
 "account.add.nintendoPasteHint" = "自動で戻らない場合は、ブラウザのアドレス欄の URL を貼り付けてください。";
 "account.add.npssoPlaceholder" = "64 文字";
-"account.add.npssoConfirm" = "このアカウントを連携";
+"account.add.npssoConfirm" = "アカウントを連携";
 "account.add.npssoHint" = "64 文字の NPSSO トークンを貼り付けてください。パスワードは取得しません。";
 "account.add.psnSignIn" = "PlayStation のログインページを開く";
 "account.add.psnNpssoPage" = "NPSSO 取得ページを開く";
@@ -516,7 +509,7 @@
 "account.add.xboxBrowserHint" = "OpenXBL ダッシュボードで Personal API Key を作成して入力してください。※Xbox データはサードパーティ経由で取得されます。";
 "account.add.xboxKeyHeader" = "OpenXBL API キー";
 "account.add.xboxKeyPlaceholder" = "OpenXBL Personal API Key";
-"account.add.xboxKeyConfirm" = "このアカウントを連携";
+"account.add.xboxKeyConfirm" = "アカウントを連携";
 "account.add.xboxKeyHint" = "キーは端末のキーチェーンにのみ安全に保存され、バックアップにも含まれません。OpenXBL でいつでも無効化できます。";
 "account.detail.trophyUnavailable" = "トロフィーデータを取得できませんでした。後で再試行してください。";
 "account.detail.playtimeUnavailable" = "プレイ時間を取得できませんでした。後で再試行してください。";
@@ -533,7 +526,7 @@
 "account.detail.filter" = "絞り込み";
 "account.detail.filter.unmatched" = "未関連 %1$d";
 "account.detail.filter.demo" = "体験版 %1$d";
-"account.detail.filter.ignored" = "取り込み対象外 %1$d";
+"account.detail.filter.ignored" = "無視済み %1$d";
 "account.detail.filter.all" = "すべて %1$d";
 "account.detail.noRecords" = "記録なし";
 "account.detail.records" = "プレイ記録";
@@ -545,7 +538,7 @@
 "account.detail.syncSummary" = "新規 %1$d、更新 %2$d、自動一致 %3$d、自動作成 %4$d";
 "account.detail.artworkRefreshed" = "アートワークを更新：%1$d";
 "account.detail.absent" = "提供元に存在しません";
-"account.detail.ignored" = "取り込み対象外";
+"account.detail.ignored" = "無視済み";
 "account.detail.hours" = "%1$d 時間";
 "account.detail.firstPlayed" = "初回 %1$@";
 "account.detail.lastPlayed" = "最近 %1$@";
@@ -597,7 +590,7 @@
 "account.link.noMatch" = "一致するゲームがありません。";
 "account.link.allGames" = "すべてのゲーム";
 "account.link.autoImport" = "自動での取り込み";
-"account.link.ignore" = "この記録を取り込まない";
+"account.link.ignore" = "この記録を無視";
 "account.link.unignore" = "この記録を取り込む";
 "account.link.ignoreHint" = "今後の同期でこの記録をスキップします。";
 "account.link.ruleSkippedHint" = "ルールによりスキップ済み。既存のゲームに関連付けると追加されます。";
@@ -671,7 +664,7 @@
 "stats.showLessPlatforms" = "折りたたむ";
 
 /* シェア強化（ティア1〜3）：統計サマリーカード / カバー採色テーマ / 透かし / 9枚分割 / 出力言語 / 大容量ガード */
-"share.mode.stats" = "統計サマリー";
+"share.mode.stats" = "統計";
 "share.mode.stats.hint" = "ライブラリ全体の統計サマリー";
 "share.theme.coverTint" = "カバー採色";
 "share.theme.short.cover" = "採色";
@@ -684,7 +677,7 @@
 "share.watermark.text.hint" = "空欄の場合は既定（ユーザー名＋ゲーム簿）を使用します。";
 "share.downscaleWarning" = "%d 本選択中 — 出力解像度が下がります";
 "share.grid9.action" = "9枚分割画像";
-"share.grid9.save" = "9枚をアルバムに保存";
+"share.grid9.save" = "9枚を写真に保存";
 "share.grid9.done" = "%d 枚生成しました";
 "share.language" = "出力言語";
 "share.language.follow" = "アプリに追従";
@@ -729,9 +722,9 @@
 "completion.latest" = "最新";
 
 "library.density.cover" = "カバーのみ";
-"library.density.compact" = "簡潔な情報";
-"library.density.detailed" = "詳細情報";
-"library.density.title" = "グリッドの情報量";
+"library.density.compact" = "簡潔";
+"library.density.detailed" = "詳細";
+"library.density.title" = "カード情報";
 
 "home.page.banner" = "ホーム";
 "home.page.spotlight" = "発見";
@@ -747,7 +740,7 @@
 "share.prepareFileFailed" = "一時共有ファイルを準備できませんでした。";
 "common.retry" = "再試行";
 
-"home.carousel" = "カルーセルのページ";
+"home.carousel" = "ホームカード";
 "group.noGames" = "このグループにはまだゲームがありません。";
 "stats.noPlatforms" = "プラットフォームデータなし";
 "stats.noDevelopers" = "開発元データなし";
@@ -777,12 +770,57 @@
 "settings.currencyFooter" = "通貨ごとに保存され、換算されません。";
 "settings.storageData" = "ストレージとデータ";
 "settings.tempCache" = "一時キャッシュ";
-"settings.cacheClearShort" = "削除";
+"settings.cacheClearShort" = "クリア";
 "settings.action.choose" = "選択";
 "settings.action.change" = "変更";
-"settings.action.chooseMenu" = "選択…";
-"settings.action.changeMenu" = "変更…";
 "settings.chooseFromFiles" = "ファイルから選択…";
 "settings.searchBannerBackground" = "ゲーム背景を検索…";
-"settings.cardDensity" = "カードの情報量";
+"settings.cardDensity" = "カード情報";
 "settings.openLinkSettings" = "連携設定を開く…";
+
+/* ネイティブUX改善・アクセシビリティ */
+"common.moreActions" = "その他の操作";
+"common.create" = "作成";
+"common.expanded" = "展開済み";
+"common.collapsed" = "折りたたみ";
+"sidebar.groups" = "グループ";
+"game.addFavorite" = "お気に入りに追加";
+"game.removeFavorite" = "お気に入りから削除";
+"game.editGame" = "ゲームを編集";
+"game.deleteGame" = "ゲームを削除";
+"game.groupsEllipsis" = "グループ…";
+"game.mergeEllipsis" = "ゲームを統合…";
+"copy.deletePhoto" = "写真を削除";
+"completion.addShort" = "追加";
+"validation.cannotSave" = "保存できません";
+"review.paragraphStyle" = "段落スタイル";
+"review.discardTitle" = "変更を破棄しますか？";
+"review.discardMessage" = "レビューの変更は保存されていません。破棄しますか？";
+"review.discardAction" = "破棄";
+"review.hideKeyboard" = "キーボードを閉じる";
+"share.styleSettingsTitle" = "スタイル設定";
+"share.selectGroup" = "グループ選択";
+"share.options" = "オプション";
+"share.moveUp" = "上へ移動";
+"share.moveDown" = "下へ移動";
+"backup.importTitle" = "バックアップを読み込む";
+"backup.importAction" = "読み込む";
+"backup.restoreTitle" = "自動バックアップから復元";
+"backup.restoreAction" = "復元";
+"backup.sizeSuffix" = "（%@）";
+"account.purge.confirmAction" = "取り込みデータを削除";
+"account.detail.syncAccount" = "%@ を今すぐ同期";
+"about.weibo" = "Weibo";
+"settings.apiKeyShow" = "API Key を表示";
+"settings.apiKeyHide" = "API Key を非表示";
+"settings.apiKeyCopy" = "API Key をコピー";
+"settings.apiKeyCopied" = "コピー済み";
+"settings.apiKeyValid" = "API Key は有効です";
+"settings.apiKeyInvalid" = "API Key は無効です";
+"settings.apiKeyChecking" = "API Key を確認中";
+"settings.searchBannerShort" = "ゲーム背景を検索";
+"cover.titleEllipsis" = "カバーを検索…";
+"cover.titleSquareEllipsis" = "スクエアカバーを検索…";
+"cover.titleLandscapeEllipsis" = "横カバーを検索…";
+"cover.titleHeroEllipsis" = "背景画像を検索…";
+"cover.titleLogoEllipsis" = "ロゴを検索…";

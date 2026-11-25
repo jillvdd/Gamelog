@@ -50,6 +50,7 @@ struct PlatformIcon: View {
                 Image(systemName: Presets.platformIconSymbol(for: platform) ?? "gamecontroller")
                     .font(.system(size: slot.height * 0.7))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
         }
         .frame(width: slot.width, height: slot.height)
@@ -75,6 +76,7 @@ struct PlatformIcon: View {
                 Image(systemName: Presets.platformIconSymbol(for: platform) ?? "gamecontroller")
                     .font(.system(size: iconSize * 0.75))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
         }
         .frame(height: iconSize)
@@ -131,6 +133,7 @@ private struct PlatformIconImage: View {
             .renderingMode(.original)
             .frame(width: width, height: size, alignment: .center)
             .clipped()
+            .accessibilityHidden(true)
     }
 
     private func preparedImage(width: CGFloat, height: CGFloat) -> AppImage {

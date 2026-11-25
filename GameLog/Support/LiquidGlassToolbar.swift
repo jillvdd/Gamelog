@@ -30,9 +30,7 @@ extension View {
     func glassCapsuleBadge(tint: Color?, fallback: Color, useGlass: Bool = true) -> some View {
         if !useGlass {
             background(fallback, in: .capsule)
-        } else {
-        #if os(macOS)
-        if #available(macOS 26.0, *) {
+        } else if #available(macOS 26.0, iOS 26.0, *) {
             if let tint {
                 glassEffect(.regular.tint(tint), in: .capsule)
             } else {
@@ -40,48 +38,58 @@ extension View {
             }
         } else {
             background(fallback, in: .capsule)
-        }
-        #else
-        if #available(iOS 26.0, *) {
-            if let tint {
-                glassEffect(.regular.tint(tint), in: .capsule)
-            } else {
-                glassEffect(.regular, in: .capsule)
-            }
-        } else {
-            background(fallback, in: .capsule)
-        }
-        #endif
         }
     }
 }
 
-/// 系统分组玻璃长胶囊内单个按钮的液态玻璃行为：
-/// 悬停时该分段浮现圆形毛玻璃亮斑（官方分组玻璃的 hover 形态），按下压缩变淡、spring 回弹。
-/// 固定内容高 30pt = 标准液态玻璃按钮高度。
+/// 系统分组玻璃长胶囊内单个按钮的交互行为（macOS 14–15 分段回退亦复用此样式）：
+/// 统一 32×28pt 命中区，悬停时在边界内浮现 28×28pt 轻量圆斑（不叠加第二层毛玻璃、不溢出），
+/// 按下克制微缩回弹；状态与环境变量收敛在内部 `View` 中避免 `DynamicProperty` 违规。
 struct LiquidGlassSegmentPressStyle: ButtonStyle {
-    @State private var hovering = false
-    /// 「减弱动态效果」：开启后 hover 亮斑直接切换（不走 spring 缩放浮现），按压不缩放。
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func makeBody(configuration: Configuration) -> some View {
+        LiquidGlassSegmentBody(configuration: configuration)
+    }
+}
+
+private struct LiquidGlassSegmentBody: View {
+    let configuration: ButtonStyle.Configuration
+
+    #if os(macOS)
+    @State private var hovering = false
+    #endif
+    /// 「减弱动态效果」：开启后按压不缩放，过渡走短时长 easeOut。
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var isActivePress: Bool {
+        configuration.isPressed && isEnabled
+    }
+
+    private var isHoverHighlighted: Bool {
+        #if os(macOS)
+        hovering && isEnabled
+        #else
+        false
+        #endif
+    }
+
+    var body: some View {
         configuration.label
-            .frame(height: 30)
-            .padding(.horizontal, 10)
+            .frame(minWidth: 32, minHeight: 28)
             .background {
-                // 圆形毛玻璃 hover 亮斑：材质圆 + 轻微提白，spring 浮现/收起。
                 Circle()
-                    .fill(.regularMaterial)
-                    .overlay(Circle().fill(Color.white.opacity(0.12)))
-                    .frame(width: 36, height: 36)
-                    .opacity(hovering ? 1 : 0)
-                    .scaleEffect(hovering || reduceMotion ? 1.0 : 0.5)
-                    .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hovering)
+                    .fill(Color.primary.opacity(isHoverHighlighted ? 0.08 : 0))
+                    .frame(width: 28, height: 28)
+                    .allowsHitTesting(false)
             }
-            .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.85 : 1.0)
-            .opacity(configuration.isPressed ? 0.6 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.65), value: configuration.isPressed)
+            .scaleEffect(isActivePress && !reduceMotion ? 0.94 : 1)
+            .opacity(isActivePress ? 0.68 : 1)
+            .animation(
+                reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.2, dampingFraction: 0.85),
+                value: isActivePress
+            )
+            .animation(.easeOut(duration: 0.14), value: isHoverHighlighted)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             #if os(macOS)
             .onHover { hovering = $0 }
             #endif

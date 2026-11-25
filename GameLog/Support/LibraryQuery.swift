@@ -181,7 +181,7 @@ enum LibraryViewMode: String, CaseIterable, Identifiable {
         switch self {
         case .grid: "square.grid.2x2"
         case .squareGrid: "square.grid.3x3"
-        case .wideCard: "rectangle.ratio.16.to.9"
+        case .wideCard: "rectangle.grid.1x2"
         case .list: "list.bullet"
         }
     }

@@ -60,31 +60,11 @@ private struct ImageSourcePickerModifier: ViewModifier {
                 L10n.tr("image.pickSource", lang: language),
                 isPresented: $isPresented,
                 cancelTitle: L10n.tr("common.cancel", lang: language),
-                actions: sourceActions
-            )
-            .onChange(of: pendingSource) { _, source in
-                guard let source else { return }
-                // 等底部菜单完全收起再弹出下一个选择器，避免同时 present 冲突。
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    switch source {
-                    case .photos: showPhotosPicker = true
-                    case .file:
-                        // 裸 UIDocumentPickerViewController（DocumentPicker），不走 SwiftUI fileImporter。
-                        DocumentPicker.present(types: [.image]) { url in
-                            if let data = try? Data(contentsOf: url) {
-                                self.onImages([data])
-                            }
-                        }
-                    case .camera:
-                        if cameraAvailable {
-                            showCamera = true
-                        } else {
-                            showingNoCamera = true
-                        }
-                    }
-                    pendingSource = nil
+                actions: sourceActions,
+                onDismiss: {
+                    presentPendingSourceIfNeeded()
                 }
-            }
+            )
             .photosPicker(
                 isPresented: $showPhotosPicker,
                 selection: $pickerItems,
@@ -118,21 +98,45 @@ private struct ImageSourcePickerModifier: ViewModifier {
                     onCancel: { showCamera = false }
                 )
             }
-            .platformConfirmDialog(
-                L10n.tr("image.cameraUnavailable", lang: language),
-                isPresented: $showingNoCamera,
-                cancelTitle: L10n.tr("common.confirm", lang: language),
-                actions: []
-            )
+            .alert(L10n.tr("image.cameraUnavailable", lang: language), isPresented: $showingNoCamera) {
+                Button(L10n.tr("common.ok", lang: language), role: .cancel) {}
+            }
     }
 
-    /// 底部菜单项：相册 / 文件 / 拍照（相机不可用时点击给提示，但选项始终显示，保证菜单完整）。
+    private func presentPendingSourceIfNeeded() {
+        guard let source = pendingSource else { return }
+        pendingSource = nil
+        switch source {
+        case .photos:
+            showPhotosPicker = true
+        case .file:
+            // 裸 UIDocumentPickerViewController（DocumentPicker），不走 SwiftUI fileImporter。
+            DocumentPicker.present(types: [.image]) { url in
+                if let data = try? Data(contentsOf: url) {
+                    self.onImages([data])
+                }
+            }
+        case .camera:
+            if cameraAvailable {
+                showCamera = true
+            } else {
+                showingNoCamera = true
+            }
+        }
+    }
+
+    /// 底部菜单项：相册 / 文件；仅在设备具备相机时显示「拍照」。
     private var sourceActions: [ConfirmAction] {
-        [
+        var list = [
             ConfirmAction(title: L10n.tr("image.fromPhotos", lang: language)) { pendingSource = .photos },
             ConfirmAction(title: L10n.tr("image.fromFiles", lang: language)) { pendingSource = .file },
-            ConfirmAction(title: L10n.tr("image.takePhoto", lang: language)) { pendingSource = .camera }
         ]
+        if cameraAvailable {
+            list.append(
+                ConfirmAction(title: L10n.tr("image.takePhoto", lang: language)) { pendingSource = .camera }
+            )
+        }
+        return list
     }
 }
 
@@ -166,6 +170,8 @@ private struct CameraCaptureView: UIViewControllerRepresentable {
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             if let image = info[.originalImage] as? UIImage {
                 onCapture(image)
+            } else {
+                onCancel()
             }
         }
 
