@@ -286,11 +286,17 @@ struct HomeCarousel: View {
                 LText("home.page.spotlight").font(.title.bold())
                 if let game = spotlight, game.isLive {
                     accessibilityGame(game)
-                    Button(L10n.tr("home.shuffle", lang: language)) {
+                    Button {
                         guard game.isLive else { return }
                         spotlightID = Self.randomSpotlightID(games: liveGames, avoiding: game.persistentModelID)
+                    } label: {
+                        Label(L10n.tr("home.shuffle", lang: language), systemImage: "shuffle")
+                            #if os(iOS)
+                            .frame(minHeight: 44)
+                            #endif
                     }
-                    .frame(minHeight: 44)
+                    .appStandardButton()
+                    .disabled(liveGames.count <= 1)
                 } else { LText("stats.noData") }
             case 2:
                 LText("game.favorites").font(.title.bold())
@@ -343,8 +349,10 @@ struct HomeCarousel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Self.cardShape.fill(Color.semantic(.quaternarySystemFill)))
+                .clipShape(Self.cardShape)
+                .contentShape(Self.cardShape)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressFeedbackButtonStyle())
         }
     }
 
@@ -382,15 +390,23 @@ struct HomeCarousel: View {
                         .fill(i == page ? Color.accentColor : Color.secondary.opacity(0.3))
                         .frame(width: i == page ? 18 : 6, height: 6)
                         #if os(macOS)
-                        .frame(width: i == page ? 24 : 16, height: 16)
+                        .frame(minWidth: 22, minHeight: 24)
                         #else
-                        .frame(width: i == page ? 28 : 20, height: 18)
+                        .frame(minWidth: 28, minHeight: 40)
                         #endif
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.92))
+                #if os(macOS)
+                .help(L10n.tr(Self.pageKeys[i], lang: language))
+                #endif
             }
         }
+        #if os(macOS)
+        .padding(.vertical, -4)
+        #else
+        .padding(.vertical, -8)
+        #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.tr("home.carousel", lang: language))
         .accessibilityValue(L10n.tr(Self.pageKeys[page], lang: language))
@@ -499,7 +515,8 @@ struct HomeCarousel: View {
 
     /// 置顶的最爱卡：1:1 方形封面（占满行高）+ 信息 + 爱心角标。整卡点进详情。
     private func featuredFavoriteCard(_ game: Game) -> some View {
-        Button(action: { onSelect(game) }) {
+        let innerShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button(action: { onSelect(game) }) {
             HStack(spacing: 14 * contentUnit) {
                 squareCover(game)
                     .frame(maxHeight: .infinity)
@@ -515,6 +532,7 @@ struct HomeCarousel: View {
                         Image(systemName: "heart.fill")
                             .font(.system(size: 12 * contentUnit))
                             .foregroundStyle(Color.pink)
+                            .accessibilityHidden(true)
                     }
                     if !game.platformList.isEmpty || game.libraryScore != nil {
                         HStack(alignment: .center, spacing: 8 * contentUnit) {
@@ -542,8 +560,9 @@ struct HomeCarousel: View {
                 Spacer(minLength: 0)
             }
             .padding(9 * contentUnit)
-            .background(Self.cardShape.fill(Color.semantic(.quaternarySystemFill)))
-            .clipShape(Self.cardShape)
+            .background(innerShape.fill(Color.semantic(.quaternarySystemFill)))
+            .clipShape(innerShape)
+            .contentShape(innerShape)
         }
         .buttonStyle(PressFeedbackButtonStyle())
     }
@@ -591,12 +610,13 @@ struct HomeCarousel: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: max(pageHeight, 80), alignment: .bottomLeading)
+            .overlay(alignment: .topTrailing) { favoriteHeartBadge.padding(12 * contentUnit) }
+            .clipShape(Self.cardShape)
+            .overlay(Self.cardShape.strokeBorder(.white.opacity(0.1), lineWidth: 1))
+            .contentShape(Self.cardShape)
+            .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
         }
         .buttonStyle(PressFeedbackButtonStyle())
-        .clipShape(Self.cardShape)
-        .overlay(Self.cardShape.strokeBorder(.white.opacity(0.1), lineWidth: 1))
-        .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
-        .overlay(alignment: .topTrailing) { favoriteHeartBadge.padding(12 * contentUnit) }
     }
 
     /// 竖版回退版（该最爱没有横图/背景图）：左 2:3 封面 + 右文字列，版式对齐②的 iOS 回退分支。
@@ -613,16 +633,16 @@ struct HomeCarousel: View {
                 Spacer(minLength: 0)
             }
             .padding(16 * contentUnit)
-            .contentShape(Rectangle())
             .frame(maxWidth: .infinity)
             .frame(height: max(pageHeight, 80), alignment: .leading)
+            .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
+            .overlay(alignment: .topTrailing) { favoriteHeartBadge.padding(12 * contentUnit) }
+            .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
+            .clipShape(Self.cardShape)
+            .contentShape(Self.cardShape)
+            .shadow(color: .black.opacity(0.09), radius: 9, y: 2)
         }
         .buttonStyle(PressFeedbackButtonStyle())
-        .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
-        .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
-        .clipShape(Self.cardShape)
-        .shadow(color: .black.opacity(0.09), radius: 9, y: 2)
-        .overlay(alignment: .topTrailing) { favoriteHeartBadge.padding(12 * contentUnit) }
     }
 
     /// 文字块。`onPhoto` = 压在照片上：白字版、评价标题紧随（靠 ZStack 压底）；
@@ -656,14 +676,14 @@ struct HomeCarousel: View {
         }
     }
 
-    /// 右上角爱心标：与②的 shuffle 同款胶囊（不可点）——标的是「这张卡展示的是最爱」。
+    /// 右上角爱心标：纯非交互标识（与卡片 `FavoriteHeartBadge` 一致），避免带描边胶囊误导为按钮。
     private var favoriteHeartBadge: some View {
         Image(systemName: "heart.fill")
-            .font(.system(size: 13 * contentUnit, weight: .semibold))
+            .font(.system(size: 15 * contentUnit, weight: .semibold))
             .foregroundStyle(Color.pink)
-            .padding(8 * contentUnit)
-            .background(Capsule().fill(.black.opacity(0.45)))
-            .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
     #endif
 
@@ -884,17 +904,20 @@ struct HomeCarousel: View {
             #if os(iOS)
             .frame(maxWidth: .infinity)
             .frame(height: max(pageHeight, 80), alignment: .bottomLeading)
+            #else
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             #endif
+            .clipShape(Self.cardShape)
+            .overlay(Self.cardShape.strokeBorder(.white.opacity(0.1), lineWidth: 1))
+            .contentShape(Self.cardShape)
+            .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
         }
         .buttonStyle(PressFeedbackButtonStyle())
-        .clipShape(Self.cardShape)
-        .overlay(Self.cardShape.strokeBorder(.white.opacity(0.1), lineWidth: 1))
-        .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
         #if os(macOS)
         .overlay(alignment: .topTrailing) { spotlightScoreOverlay(game).padding(12 * contentUnit) }
         #else
         // iOS：评分已并入文字块（标题上方小胶囊），右上角只留 shuffle。
-        .overlay(alignment: .topTrailing) { spotlightShuffleButton(game).padding(12 * contentUnit) }
+        .overlay(alignment: .topTrailing) { spotlightShuffleButton(game).padding(spotlightShuffleOuterPadding) }
         #endif
     }
 
@@ -925,25 +948,46 @@ struct HomeCarousel: View {
         }
     }
 
+    private var spotlightShuffleCircleSize: CGFloat {
+        max(32, 32 * contentUnit)
+    }
+
+    #if os(iOS)
+    /// Compensates for the 44pt touch envelope around the circular visual so the circle
+    /// keeps the same `12 * contentUnit` visual inset from the card corner.
+    private var spotlightShuffleOuterPadding: CGFloat {
+        let hitEnvelopeInset = max(0, (44 - spotlightShuffleCircleSize) / 2)
+        return max(0, 12 * contentUnit - hitEnvelopeInset)
+    }
+    #endif
+
     /// shuffle 再随机按钮（iOS 右上角单独用；macOS 与评分胶囊并排）。
+    @ViewBuilder
     private func spotlightShuffleButton(_ game: Game) -> some View {
-        Button {
-            spotlightID = Self.randomSpotlightID(games: liveGames, avoiding: game.persistentModelID)
-        } label: {
-            Image(systemName: "shuffle")
-                .font(.system(size: 13 * contentUnit, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(8 * contentUnit)
-                .background(Capsule().fill(.black.opacity(0.45)))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 1))
-                // 命中区补足 44pt（HIG）：同上，正 padding 撑命中形状 + 负 padding 收回布局，
-                // 圆钮直径与右上角间距都不变。
-                .contentShape(Rectangle())
-                .padding(7)
-                .contentShape(Rectangle())
-                .padding(-7)
+        if liveGames.count > 1 {
+            Button {
+                guard game.isLive else { return }
+                spotlightID = Self.randomSpotlightID(games: liveGames, avoiding: game.persistentModelID)
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 13 * contentUnit, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: spotlightShuffleCircleSize, height: spotlightShuffleCircleSize)
+                    .background(Circle().fill(.black.opacity(0.45)))
+                    .overlay(Circle().strokeBorder(.white.opacity(0.3), lineWidth: 1))
+                    #if os(iOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    #else
+                    .contentShape(Circle())
+                    #endif
+            }
+            .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.90, pressedOpacity: 0.65))
+            .accessibilityLabel(L10n.tr("home.shuffle", lang: language))
+            #if os(macOS)
+            .help(L10n.tr("home.shuffle", lang: language))
+            #endif
         }
-        .buttonStyle(.plain)
     }
 
     /// 竖版回退版（仅 2:3 封面或无图）：左=网格同款 2:3 封面（完整不裁剪），右=文字信息。
@@ -1003,20 +1047,20 @@ struct HomeCarousel: View {
                 if !boost { Spacer(minLength: 0) }
             }
             .padding(16 * contentUnit)
-            .contentShape(Rectangle())
+            .frame(height: usesTightHoldingsSpacing ? max(pageHeight, 80) : nil)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: boost ? .center : .leading)
+            .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
+            .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
+            .clipShape(Self.cardShape)
+            .contentShape(Self.cardShape)
+            .shadow(color: .black.opacity(0.09), radius: 9, y: 2)
         }
         .buttonStyle(PressFeedbackButtonStyle())
-        .frame(height: usesTightHoldingsSpacing ? pageHeight : nil)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: boost ? .center : .leading)
-        .background(Self.cardShape.fill(Color.semantic(.controlBackground)))
-        .overlay(Self.cardShape.strokeBorder(.quaternary, lineWidth: 0.5))
-        .clipShape(Self.cardShape)
-        .shadow(color: .black.opacity(0.09), radius: 9, y: 2)
         #if os(macOS)
         .overlay(alignment: .topTrailing) { spotlightScoreOverlay(game).padding(12 * contentUnit) }
         #else
         // iOS：评分已并入文字块，右上角只留 shuffle。
-        .overlay(alignment: .topTrailing) { spotlightShuffleButton(game).padding(12 * contentUnit) }
+        .overlay(alignment: .topTrailing) { spotlightShuffleButton(game).padding(spotlightShuffleOuterPadding) }
         #endif
     }
 
@@ -1107,6 +1151,7 @@ struct HomeCarousel: View {
                     Image(systemName: "gamecontroller")
                         .font(.system(size: 22 * contentUnit))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -1157,6 +1202,7 @@ struct HomeCarousel: View {
                     Image(systemName: "gamecontroller")
                         .font(.system(size: 26 * dynScale))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -1340,7 +1386,7 @@ struct HomeCarousel: View {
             .padding(.vertical, 4 * contentUnit)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
     }
 }
 

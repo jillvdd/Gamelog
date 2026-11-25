@@ -88,7 +88,7 @@ struct CompletionCardView: View {
                                 }
                                 Spacer(minLength: 4)
                                 scoreView
-                                HStack(spacing: 0) {
+                                HStack(spacing: 8) {
                                     editButton
                                     deleteButton
                                 }
@@ -111,7 +111,7 @@ struct CompletionCardView: View {
                                 }
                                 Spacer(minLength: 4)
                                 scoreView
-                                HStack(spacing: 0) {
+                                HStack(spacing: 8) {
                                     editButton
                                     deleteButton
                                 }
@@ -135,7 +135,7 @@ struct CompletionCardView: View {
                                 HStack(spacing: 8) {
                                     scoreView
                                     Spacer(minLength: 4)
-                                    HStack(spacing: 0) {
+                                    HStack(spacing: 8) {
                                         editButton
                                         deleteButton
                                     }
@@ -174,7 +174,7 @@ struct CompletionCardView: View {
         .appCardSurface()
         // 描边半径必须跟着 `cardRadius` 走，否则改圆角时边框会错位。
         .overlay(
-            RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius)
+            RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius, style: .continuous)
                 .stroke(Color.semantic(.separator))
         )
     }
@@ -296,25 +296,40 @@ struct CompletionCardView: View {
     private var editButton: some View {
         Button(action: onEdit) {
             Image(systemName: "pencil")
-                // iOS 触控目标补足 44×44（HIG）；macOS 保持紧凑。
-                #if os(iOS)
+                #if os(macOS)
+                .frame(width: 28, height: 28)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                #else
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
                 #endif
         }
+        #if os(macOS)
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.92))
+        .help(L10n.tr("common.edit", lang: language))
+        #else
         .buttonStyle(.borderless)
+        #endif
         .accessibilityLabel(L10n.tr("common.edit", lang: language))
     }
 
     private var deleteButton: some View {
-        Button(action: onDelete) {
+        Button(role: .destructive, action: onDelete) {
             Image(systemName: "trash")
-                #if os(iOS)
+                #if os(macOS)
+                .frame(width: 28, height: 28)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                #else
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
                 #endif
         }
+        #if os(macOS)
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.92))
+        .help(L10n.tr("common.delete", lang: language))
+        #else
         .buttonStyle(.borderless)
+        #endif
         .foregroundStyle(.red)
         .accessibilityLabel(L10n.tr("common.delete", lang: language))
     }
@@ -322,10 +337,14 @@ struct CompletionCardView: View {
     private func chip(_ text: String) -> some View {
         Text(text)
             .font(.caption)
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.semantic(.quaternarySystemFill))
+            )
     }
 }
 
@@ -460,18 +479,12 @@ private struct LocalizedNamesSubtitle: View {
     }
 }
 
-/// 详情页状态选择器：macOS 用紧凑原生下拉菜单，iOS 窄屏回落下拉菜单、宽屏走分段滑块。
+/// 详情页状态选择器：macOS 用紧凑原生下拉菜单（iOS 详情页由 `editorialStatus` 承载）。
 private struct DetailStatusPicker: View {
     @Environment(\.appLanguageCode) private var language
-    #if !os(macOS)
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    #endif
     @Binding var status: GameStatus
-    /// 紧凑模式（只图标，窄屏用）。
-    var compact: Bool = false
 
     var body: some View {
-        #if os(macOS)
         HStack(spacing: 8) {
             Text(verbatim: L10n.tr("game.status", lang: language))
                 .font(.subheadline)
@@ -480,29 +493,6 @@ private struct DetailStatusPicker: View {
                 .labelsHidden()
                 .fixedSize()
         }
-        #else
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                nativeMenuPicker
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            } else {
-                GeometryReader { geo in
-                    if geo.size.width < CGFloat(GameStatus.allCases.count) * 44 {
-                        nativeMenuPicker
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    } else {
-                        statusTrack(width: geo.size.width, height: geo.size.height)
-                    }
-                }
-                .frame(height: compact ? 44 : 56)
-            }
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
-        }
-        #endif
     }
 
     private var nativeMenuPicker: some View {
@@ -514,64 +504,6 @@ private struct DetailStatusPicker: View {
         }
         .pickerStyle(.menu)
     }
-
-    #if !os(macOS)
-    /// 滑块当前列：由 `status` 派生（点击与 onAppear 同步都经 status 驱动），
-    /// 不另存独立状态，避免初始化时因默认值错位而卡在「已通关」。
-    private var sliderIndex: Int {
-        GameStatus.allCases.firstIndex(of: status) ?? 0
-    }
-
-    /// 单个状态格（图标 + 非紧凑时的文字标签）。抽出为方法降低 body 表达式复杂度。
-    private func statusCell(_ s: GameStatus, cellWidth: CGFloat, height: CGFloat, compact: Bool) -> some View {
-        VStack(spacing: 3) {
-            let iconFont = Font.system(size: compact ? 13 : 14, weight: .semibold)
-            Image(systemName: s.statusIcon)
-                .font(iconFont)
-            if !compact {
-                Text(verbatim: L10n.tr(s.labelKey, lang: language))
-                    .font(.caption2.weight(status == s ? .bold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-        }
-        .foregroundStyle(status == s ? Color.accentColor : Color.secondary)
-        .frame(width: cellWidth, height: height)
-        .contentShape(Rectangle())
-    }
-
-    private func statusTrack(width: CGFloat, height: CGFloat) -> some View {
-        let all = GameStatus.allCases
-        let cellWidth = width / CGFloat(all.count)
-        return ZStack(alignment: .topLeading) {
-            // 选中滑块：内部 sliderIndex 驱动，offset + spring 动画，独立于父视图重算。
-            RoundedRectangle(cornerRadius: 9)
-                .fill(SurfaceStyle.segmentHighlight)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
-                )
-                .frame(width: cellWidth, height: height)
-                .offset(x: CGFloat(sliderIndex) * cellWidth)
-                .animation(SurfaceStyle.segmentSpring, value: status)
-            // 按钮层：每个状态一列，整格可点；分段本体带按压形变（选中滑块另有 spring 动画）。
-            HStack(spacing: 0) {
-                ForEach(all) { s in
-                    Button {
-                        guard status != s else { return }
-                        status = s
-                    } label: {
-                        statusCell(s, cellWidth: cellWidth, height: height, compact: compact)
-                    }
-                    .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
-                    .help(L10n.tr(s.labelKey, lang: language))
-                    .accessibilityLabel(L10n.tr(s.labelKey, lang: language))
-                    .accessibilityAddTraits(status == s ? .isSelected : [])
-                }
-            }
-        }
-    }
-    #endif
 }
 
 /// 详情页内部页签（收藏家模式开启时显示分段切换）：详情 = 现有内容，持有 = 收藏记录。
@@ -602,6 +534,7 @@ struct GameDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(UserCustomization.collectorModeKey) private var collectorMode = false
     /// 隐藏上方毛玻璃（全局开关）：开启 = 无标题 + 无毛玻璃，与 Library / 统计一致。
     @AppStorage(UserCustomization.hideToolbarGlassKey) private var hideToolbarGlass = false
@@ -613,10 +546,9 @@ struct GameDetailView: View {
 
     @State private var detailTab: DetailTab = .details
     @State private var showsGameInformation = false
-    /// 详情/持有滑块当前列（内部状态驱动，点击即时动画，不依赖父视图重算）。
-    @State private var tabSliderIndex: Int = 0
     @State private var showingEditGame = false
     @State private var showingAddCompletion = false
+    @State private var showingAddHolding = false
     @State private var editingCompletion: Completion?
     @State private var pendingDeleteCompletion: Completion?
     @State private var showingDeleteGame = false
@@ -887,7 +819,11 @@ struct GameDetailView: View {
     /// 会被读屏念出「已展开/已折叠」，不给一句说明，读屏用户就不知道这一行点下去会藏起内容。
     private func recordsHeader(count: Int) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) { recordsExpanded.toggle() }
+            if reduceMotion {
+                recordsExpanded.toggle()
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) { recordsExpanded.toggle() }
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
@@ -904,11 +840,15 @@ struct GameDetailView: View {
                 Spacer(minLength: 0)
             }
             // 整行可点：`Spacer` 只把内容推到左边，可点区得自己铺满（iPad / iPhone 上尤其要紧）。
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
+            #if !os(macOS)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            #else
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            #endif
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+        .accessibilityValue(L10n.tr(recordsExpanded ? "common.expanded" : "common.collapsed", lang: language))
         .accessibilityHint(L10n.tr("game.records.a11y", lang: language))
     }
 
@@ -1249,22 +1189,31 @@ struct GameDetailView: View {
                                 .adaptivePreviewAnchor("external-records")
                             completionsSection(twoColumn: usesExpandedLayout(width: detailWidth))
                                 .id("reading-completions")
+                            if hasGameInformation {
+                                DisclosureGroup(isExpanded: $showsGameInformation) {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
+                                        metadataFlowRow
+                                    }
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 8)
+                                } label: {
+                                    LText("detail.gameInformation")
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .tint(.secondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .appPanelSurface()
+                                .adaptivePreviewAnchor("details")
+                            }
                         }
                         if collectorMode && detailTab == .holdings {
                             HoldingsView(game: game)
                         }
-                        DisclosureGroup(isExpanded: $showsGameInformation) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
-                                metadataFlowRow
-                            }
-                            .padding(.top, 12)
-                        } label: {
-                            LText("detail.gameInformation").font(.headline)
-                        }
-                        .padding(18)
-                        .appPanelSurface()
-                        .adaptivePreviewAnchor("details")
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, 20)
@@ -1305,36 +1254,56 @@ struct GameDetailView: View {
         .appToolbar()
         .toolbar {
             #if os(macOS)
-            ToolbarItem {
-                // .help tooltip 是 §34.5 补的 macOS 悬停提示，iOS 无此诉求。
-                HStack(spacing: 0) {
+            if #available(macOS 26.0, *) {
+                ToolbarItemGroup(placement: .primaryAction) {
                     toolFavoriteButton
-                        .toolbarSegmentStyle()
-                        .help(L10n.tr("game.favorites", lang: language))
                     toolShareButton
-                        .toolbarSegmentStyle()
-                        .help(L10n.tr("library.share", lang: language))
-                    if detailStatus.isCompletedOrLongRunning {
+                    if showsToolbarAddButton {
                         toolAddCompletionButton
-                            .toolbarSegmentStyle()
-                            .help(L10n.tr("completion.add", lang: language))
                     }
                     toolEditButton
-                        .toolbarSegmentStyle()
-                        .help(L10n.tr("common.edit", lang: language))
-                    toolDeleteButton
-                        .toolbarSegmentStyle()
-                        .help(L10n.tr("common.delete", lang: language))
+                }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button(role: .destructive) {
+                            showingDeleteGame = true
+                        } label: {
+                            Label(L10n.tr("game.deleteGame", lang: language), systemImage: "trash")
+                        }
+                    } label: {
+                        Label(L10n.tr("common.moreActions", lang: language), systemImage: "ellipsis")
+                            .labelStyle(.iconOnly)
+                    }
+                    .menuIndicator(.hidden)
+                    .accessibilityLabel(L10n.tr("common.moreActions", lang: language))
+                    .help(L10n.tr("common.moreActions", lang: language))
+                }
+            } else {
+                ToolbarItem {
+                    HStack(spacing: 0) {
+                        toolFavoriteButton
+                            .toolbarSegmentStyle()
+                        toolShareButton
+                            .toolbarSegmentStyle()
+                        if showsToolbarAddButton {
+                            toolAddCompletionButton
+                                .toolbarSegmentStyle()
+                        }
+                        toolEditButton
+                            .toolbarSegmentStyle()
+                        toolDeleteButton
+                            .toolbarSegmentStyle()
+                    }
                 }
             }
             #else
-            // iOS：四钮用相邻的独立 ToolbarItem——系统会把相邻条目融进同一条玻璃胶囊，
-            // 每钮保留自己的圆形分区与内部间距（与库主页右上角新建/更多两钮同款形态，
-            // 2026-08-27 用户指定）。之前单 ToolbarItem 塞一个 HStack 才会挤成无分区的长条。
-            // 旧系统（<26）无液态玻璃合并行为，回退单条分组 + 手动间距。
+            // iOS：各钮用相邻的独立 ToolbarItem——系统在 iOS 26+ 自动融进玻璃胶囊，
+            // 在 iOS 18–25 各自保持 >= 44×44pt 原生导航栏触控目标。
             if #available(iOS 27.0, *) {
                 ToolbarItem(placement: .topBarTrailing) { toolFavoriteButton }
-                if detailStatus.isCompletedOrLongRunning {
+                    .keepsVisibleWhenPossible()
+                if showsToolbarAddButton {
                     ToolbarItem(placement: .topBarTrailing) { toolAddCompletionButton }
                         .keepsVisibleWhenPossible()
                 }
@@ -1349,29 +1318,17 @@ struct GameDetailView: View {
                     Button(role: .destructive) {
                         showingDeleteGame = true
                     } label: {
-                        Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                        Label(L10n.tr("game.deleteGame", lang: language), systemImage: "trash")
                     }
                 }
-            } else if #available(iOS 26.0, *) {
-                ToolbarItem { toolFavoriteButton }
-                ToolbarItem { toolShareButton }
-                if detailStatus.isCompletedOrLongRunning {
-                    ToolbarItem { toolAddCompletionButton }
-                }
-                ToolbarItem { toolEditButton }
-                ToolbarItem { toolDeleteButton }
             } else {
-                ToolbarItem {
-                    HStack(spacing: 12) {
-                        toolFavoriteButton
-                        toolShareButton
-                        if detailStatus.isCompletedOrLongRunning {
-                            toolAddCompletionButton
-                        }
-                        toolEditButton
-                        toolDeleteButton
-                    }
+                ToolbarItem(placement: .topBarTrailing) { toolFavoriteButton }
+                ToolbarItem(placement: .topBarTrailing) { toolShareButton }
+                if showsToolbarAddButton {
+                    ToolbarItem(placement: .topBarTrailing) { toolAddCompletionButton }
                 }
+                ToolbarItem(placement: .topBarTrailing) { toolEditButton }
+                ToolbarItem(placement: .topBarTrailing) { toolDeleteButton }
             }
             #endif
         }
@@ -1393,6 +1350,13 @@ struct GameDetailView: View {
                 #else
                 NavigationStack { CompletionEditView(game: game, completion: nil) }
                 #endif
+            } else {
+                Color.clear
+            }
+        }
+        .sheet(isPresented: $showingAddHolding) {
+            if game.isLive {
+                CopyEditSheet(game: game, copy: nil)
             } else {
                 Color.clear
             }
@@ -1484,47 +1448,86 @@ struct GameDetailView: View {
 
     // MARK: - 工具栏按钮
 
-    /// 顶部四钮（分享/加通关/编辑/删除）的 label 定义，macOS 分段长条与 iOS 独立圆钮共用。
-    /// 按钮本体不挂 .help——那是 macOS 专属修饰符，iOS 无需。
+    private var isViewingHoldings: Bool {
+        collectorMode && detailTab == .holdings
+    }
+
+    private var showsToolbarAddButton: Bool {
+        isViewingHoldings || detailStatus.isCompletedOrLongRunning
+    }
+
+    private var toolbarAddTitle: String {
+        L10n.tr(isViewingHoldings ? "copy.addArchive" : "completion.add", lang: language)
+    }
+
+    private var favoriteActionTitle: String {
+        L10n.tr(game.isFavorite ? "game.removeFavorite" : "game.addFavorite", lang: language)
+    }
+
     private var toolShareButton: some View {
         Button {
             showingShare = true
         } label: {
             Label(L10n.tr("library.share", lang: language), systemImage: "square.and.arrow.up")
                 .labelStyle(.iconOnly)
-                .font(.system(size: ToolbarMetrics.iconPt))
+                .appToolbarIconFont()
         }
+        .accessibilityLabel(L10n.tr("library.share", lang: language))
+        #if os(macOS)
+        .help(L10n.tr("library.share", lang: language))
+        #endif
     }
 
     private var toolAddCompletionButton: some View {
         Button {
-            showingAddCompletion = true
+            if isViewingHoldings {
+                showingAddHolding = true
+            } else {
+                showingAddCompletion = true
+            }
         } label: {
-            Label(L10n.tr("completion.add", lang: language), systemImage: "plus")
+            Label(toolbarAddTitle, systemImage: "plus")
                 .labelStyle(.iconOnly)
-            .font(.system(size: ToolbarMetrics.iconPt))
+                .appToolbarIconFont()
         }
+        .accessibilityLabel(toolbarAddTitle)
+        #if os(macOS)
+        .help(toolbarAddTitle)
+        #endif
     }
 
     private var toolEditButton: some View {
         Button {
             showingEditGame = true
         } label: {
-            Label(L10n.tr("common.edit", lang: language), systemImage: "pencil")
+            Label(L10n.tr("game.editGame", lang: language), systemImage: "pencil")
                 .labelStyle(.iconOnly)
-                .font(.system(size: ToolbarMetrics.iconPt))
+                .appToolbarIconFont()
         }
+        .accessibilityLabel(L10n.tr("game.editGame", lang: language))
+        #if os(macOS)
+        .help(L10n.tr("game.editGame", lang: language))
+        #endif
     }
 
     private var toolDeleteButton: some View {
         Button(role: .destructive) {
             showingDeleteGame = true
         } label: {
-            Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+            Label(L10n.tr("game.deleteGame", lang: language), systemImage: "trash")
                 .labelStyle(.iconOnly)
-                .font(.system(size: ToolbarMetrics.iconPt))
+                .appToolbarIconFont()
+                #if !os(macOS)
                 .foregroundStyle(.red)
+                #endif
         }
+        .accessibilityLabel(L10n.tr("game.deleteGame", lang: language))
+        #if !os(macOS)
+        .tint(.red)
+        #endif
+        #if os(macOS)
+        .help(L10n.tr("game.deleteGame", lang: language))
+        #endif
     }
 
     /// 「我的最爱」爱心开关：标记/取消收藏（库卡片角标、轮播第 2 页、虚拟分组同步）。
@@ -1536,12 +1539,18 @@ struct GameDetailView: View {
                 _ = Persistence.commit(context)
             }
         } label: {
-            Label(L10n.tr("game.favorites", lang: language),
+            Label(favoriteActionTitle,
                   systemImage: game.isFavorite ? "heart.fill" : "heart")
                 .labelStyle(.iconOnly)
-                .font(.system(size: ToolbarMetrics.iconPt))
+                .appToolbarIconFont()
                 .foregroundStyle(game.isFavorite ? Color.pink : Color.primary)
         }
+        .tint(game.isFavorite ? Color.pink : nil)
+        .accessibilityLabel(favoriteActionTitle)
+        .accessibilityAddTraits(game.isFavorite ? .isSelected : [])
+        #if os(macOS)
+        .help(favoriteActionTitle)
+        #endif
     }
 
     #if os(iOS)
@@ -1728,27 +1737,52 @@ struct GameDetailView: View {
         }
     }
 
+    private var hasGameInformation: Bool {
+        let others: [String] = switch language {
+        case "zh-Hans": [game.name, game.nameJa].compactMap { $0 }
+        case "ja": [game.nameZh, game.name].compactMap { $0 }
+        default: [game.nameZh, game.nameJa].compactMap { $0 }
+        }
+        let display = game.displayName(for: language)
+        if others.contains(where: { !$0.isEmpty && $0 != display }) { return true }
+        if !platforms.isEmpty || game.releaseDate != nil { return true }
+        if let dev = game.developer, !dev.isEmpty { return true }
+        if let pub = game.publisher, !pub.isEmpty { return true }
+        if let genre = game.genre?.trimmingCharacters(in: .whitespaces), !genre.isEmpty { return true }
+        if game.groups.contains(where: \.isLive) { return true }
+        return false
+    }
+
     private var editorialStatus: some View {
         Menu {
             ForEach(GameStatus.allCases) { status in
-                Button {
-                    selectEditorialStatus(status)
-                } label: {
-                    Label(L10n.tr(status.labelKey, lang: language),
-                          systemImage: status == detailStatus ? "checkmark" : status.statusIcon)
+                Toggle(isOn: Binding(
+                    get: { status == detailStatus },
+                    set: { isSelected in
+                        if isSelected { selectEditorialStatus(status) }
+                    }
+                )) {
+                    Label(L10n.tr(status.labelKey, lang: language), systemImage: status.statusIcon)
                 }
-                .accessibilityAddTraits(status == detailStatus ? .isSelected : [])
             }
         } label: {
-            Label(L10n.tr(detailStatus.labelKey, lang: language), systemImage: detailStatus.statusIcon)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+            HStack(spacing: 6) {
+                Label(L10n.tr(detailStatus.labelKey, lang: language), systemImage: detailStatus.statusIcon)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(.thinMaterial, in: Capsule())
+            .contentShape(Capsule())
         }
         .accessibilityLabel(L10n.tr("game.status", lang: language))
         .accessibilityValue(L10n.tr(detailStatus.labelKey, lang: language))
-        .frame(minHeight: 44)
-        .padding(.horizontal, 8)
-        .background(.thinMaterial, in: Capsule())
     }
 
     #endif
@@ -2032,10 +2066,14 @@ struct GameDetailView: View {
     private func groupPill(_ name: String) -> some View {
         Text(verbatim: name)
             .font(.caption)
+            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.semantic(.quaternarySystemFill))
+            )
     }
 
     /// 开发商 / 发行商（一段式小字）；游戏类型独立成行。各自缺项跳过，全空整行不占位。
@@ -2219,14 +2257,15 @@ struct GameDetailView: View {
             #endif
         }
         #if os(macOS)
-        // macOS 分支带文字：必须是看得出来是按钮的形态（borderless 会渲染成可点文字）。
-        .buttonStyle(.bordered)
+        // macOS 分支带文字：使用系统标准 bordered 按钮，与相邻「添加」按钮同高同色。
+        .appStandardButton()
         .controlSize(.small)
+        .help(L10n.tr("review.edit", lang: language))
         #else
         .buttonStyle(.borderless)
-        .accessibilityLabel(L10n.tr("review.editor", lang: language))
+        .foregroundStyle(Color.accentColor)
         #endif
-        .foregroundStyle(.secondary)
+        .accessibilityLabel(L10n.tr("review.edit", lang: language))
     }
 
     private func openReviewEditor() {
@@ -2282,57 +2321,16 @@ struct GameDetailView: View {
         }
     }
 
-    /// 收藏家模式的「详情 / 持有」切换：iOS 使用原生分段控件，macOS 保留原滑块。
+    /// 收藏家模式的「详情 / 持有」切换：双平台统一使用原生分段控件。
     private var detailTabPicker: some View {
-        #if os(iOS)
         Picker(L10n.tr("detail.details", lang: language), selection: $detailTab) {
             LText("detail.details").tag(DetailTab.details)
             LText("detail.holdings").tag(DetailTab.holdings)
         }
         .pickerStyle(.segmented)
-        #else
-        GeometryReader { geo in
-            let all: [DetailTab] = [.details, .holdings]
-            let cellWidth = geo.size.width / CGFloat(all.count)
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(SurfaceStyle.segmentHighlight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
-                    )
-                    .frame(width: cellWidth, height: geo.size.height)
-                    .offset(x: CGFloat(tabSliderIndex) * cellWidth)
-                    .animation(SurfaceStyle.segmentSpring, value: tabSliderIndex)
-                HStack(spacing: 0) {
-                    ForEach(Array(all.enumerated()), id: \.offset) { _, tab in
-                        Button {
-                            let idx = all.firstIndex(of: tab) ?? 0
-                            guard idx != tabSliderIndex else { return }
-                            tabSliderIndex = idx
-                            detailTab = tab
-                        } label: {
-                            Text(verbatim: L10n.tr(tab == .details ? "detail.details" : "detail.holdings", lang: language))
-                                .font(.subheadline.weight(detailTab == tab ? .semibold : .regular))
-                                            .foregroundStyle(detailTab == tab ? Color.accentColor : Color.secondary)
-                                .frame(width: cellWidth, height: geo.size.height)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55))
-                    }
-                }
-            }
-        }
-        .frame(height: 44)
-        .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.thinMaterial)
-        }
+        .labelsHidden()
         #if os(macOS)
         .frame(maxWidth: 280, alignment: .leading)
-        #else
-        .frame(maxWidth: .infinity)
-        #endif
         #endif
     }
 
@@ -2429,16 +2427,25 @@ struct GameDetailView: View {
             showingAddCompletion = true
         } label: {
             ViewThatFits(in: .horizontal) {
-                Label(L10n.tr("completion.add", lang: language), systemImage: "plus.circle")
+                Label(L10n.tr("completion.addShort", lang: language), systemImage: "plus.circle")
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                    #if !os(macOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    #endif
                 Image(systemName: "plus.circle")
-                    #if os(iOS)
+                    #if !os(macOS)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                     #endif
             }
         }
+        #if os(macOS)
+        .appStandardButton()
+        .controlSize(.small)
+        .help(L10n.tr("completion.add", lang: language))
+        #endif
         .accessibilityLabel(L10n.tr("completion.add", lang: language))
     }
 }

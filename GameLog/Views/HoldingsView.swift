@@ -287,55 +287,21 @@ struct HoldingsView: View {
         }
     }
 
-    /// 网格/列表液态玻璃滑块（与详情|持有滑块同视觉：.thinMaterial 底 + accent 滑块 + spring 动画）。
-    ///
-    /// 选中列**派生自 `useGridView`**，不另存独立状态 —— 照 `DetailStatusPicker`
-    /// 那条口径（GameDetailView 里写明了「不另存独立状态」）。旧版另存了一份
-    /// `gridSliderIndex` 且只在 onAppear 同步一次：任何绕过这两个按钮的写入
-    /// （同步恢复、其他端改同一键、@AppStorage 外部变更）都会让高亮停在错误一侧。
+    /// 网格 / 列表原生分段切换：紧凑图标分段，自带系统焦点、无障碍标签、macOS Tooltip 与减弱动态效果支持。
     private var viewModeToggle: some View {
-        GeometryReader { geo in
-            let sliderIndex = useGridView ? 0 : 1
-            let cellWidth = geo.size.width / 2
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(SurfaceStyle.segmentHighlight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
-                    )
-                    .frame(width: cellWidth, height: geo.size.height)
-                    .offset(x: CGFloat(sliderIndex) * cellWidth)
-                    .animation(SurfaceStyle.segmentSpring, value: sliderIndex)
-                HStack(spacing: 0) {
-                    Button {
-                        useGridView = true
-                    } label: {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(useGridView ? Color.accentColor : Color.secondary)
-                            .frame(width: cellWidth, height: geo.size.height)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.9, pressedOpacity: 0.55))
-                    Button {
-                        useGridView = false
-                    } label: {
-                        Image(systemName: "list.bullet")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(!useGridView ? Color.accentColor : Color.secondary)
-                            .frame(width: cellWidth, height: geo.size.height)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.9, pressedOpacity: 0.55))
-                }
-            }
+        Picker(L10n.tr("library.viewMode", lang: language), selection: $useGridView) {
+            Image(systemName: "square.grid.2x2")
+                .accessibilityLabel(L10n.tr("copy.gridView", lang: language))
+                .help(L10n.tr("copy.gridView", lang: language))
+                .tag(true)
+            Image(systemName: "list.bullet")
+                .accessibilityLabel(L10n.tr("copy.listView", lang: language))
+                .help(L10n.tr("copy.listView", lang: language))
+                .tag(false)
         }
-        .frame(width: 90, height: 44)
-        .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.thinMaterial)
-        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 
     private func addCopyButton(singleLine: Bool) -> some View {
@@ -345,7 +311,17 @@ struct HoldingsView: View {
             Label(L10n.tr("copy.addShort", lang: language), systemImage: "plus.circle")
                 .lineLimit(singleLine ? 1 : nil)
                 .fixedSize(horizontal: singleLine, vertical: !singleLine)
+                #if !os(macOS)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                #endif
         }
+        #if os(macOS)
+        .appStandardButton()
+        .controlSize(.small)
+        .help(L10n.tr("copy.addArchive", lang: language))
+        #endif
+        .accessibilityLabel(L10n.tr("copy.addArchive", lang: language))
     }
 
     /// 顶部总览条：版本数 / 总数量 / 总花费 / 总估值四格。
@@ -445,6 +421,14 @@ private struct CopyGridCellView: View {
         isCompactGrid ? (4.0 / 3.0) : (3.0 / 2.0)
     }
 
+    private var headerAlignment: VerticalAlignment {
+        #if os(macOS)
+        .top
+        #else
+        .center
+        #endif
+    }
+
     private var specRows: [CopyArchiveSpecGrid.Row] {
         var rows: [CopyArchiveSpecGrid.Row] = [
             .init(label: L10n.tr("copy.media", lang: language), value: L10n.tr(copy.media.labelKey, lang: language)),
@@ -492,28 +476,29 @@ private struct CopyGridCellView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(.thinMaterial))
                         .padding(6)
+                        .allowsHitTesting(false)
                 }
             }
 
-            // 平台眉标 + 版本名 × 数量 + 更多菜单。
-            HStack(alignment: .top, spacing: isCompactGrid ? 4 : 6) {
-                VStack(alignment: .leading, spacing: 2) {
+            // 平台眉标 + 更多菜单（首行），版本名 × 数量独享第二行整宽，避免窄网格两列下把版本名压成两行。
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: isCompactGrid ? 4 : 6) {
                     if !copy.platform.isEmpty {
                         CopyPlatformEyebrow(platform: copy.platform, language: language, compact: isCompactGrid)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: isCompactGrid ? 3 : 5) {
-                        Text(verbatim: copy.version)
-                            .font(isCompactGrid ? .footnote.weight(.semibold) : .callout.weight(.semibold))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(verbatim: "×\(copy.count)")
-                            .font((isCompactGrid ? Font.caption2 : Font.caption).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
+                    Spacer(minLength: 2)
+                    CopyCardOverflowMenu(language: language) { cardMenuActions }
                 }
-                Spacer(minLength: 2)
-                CopyCardOverflowMenu(language: language) { cardMenuActions }
+                HStack(alignment: .firstTextBaseline, spacing: isCompactGrid ? 3 : 5) {
+                    Text(verbatim: copy.version)
+                        .font(isCompactGrid ? .footnote.weight(.semibold) : .callout.weight(.semibold))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: "×\(copy.count)")
+                        .font((isCompactGrid ? Font.caption2 : Font.caption).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
             }
 
             Divider()
@@ -536,7 +521,10 @@ private struct CopyGridCellView: View {
         }
         .padding(isCompactGrid ? 8 : 10)
         .appCardSurface()
-        .overlay(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius).stroke(Color.semantic(.separator)))
+        .overlay(
+            RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius, style: .continuous)
+                .stroke(Color.semantic(.separator))
+        )
         .contextMenu { cardMenuActions }
         #if !os(macOS)
         .imageSourcePicker(
@@ -556,29 +544,39 @@ private struct CopyGridCellView: View {
     /// 避免 Image 自带比例撑高单元格导致与相邻卡片重叠）。
     private var thumbnailGrid: some View {
         let aspect = thumbnailAspect
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return Color.clear
             .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 if let data = firstImage, let image = AppImage(data: data) {
-                    // 按钮化：按压反馈（原 onTapGesture 无视觉响应）。
+                    // 按钮化：按压反馈（原 onTapGesture 无视觉响应）；整格可点，不留 letterbox 死区。
                     Button {
                         onEnlarge(data)
                     } label: {
-                        Image(appImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: image.letterboxes(inBoxAspect: aspect) ? .fit : .fill)
+                        Color.clear
+                            .overlay {
+                                Image(appImage: image)
+                                    .resizable()
+                                    .aspectRatio(contentMode: image.letterboxes(inBoxAspect: aspect) ? .fit : .fill)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
+                    .accessibilityLabel(L10n.tr("copy.viewImage", lang: language))
+                    #if os(macOS)
+                    .help(L10n.tr("copy.viewImage", lang: language))
+                    #endif
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 7).fill(Color.semantic(.quaternarySystemFill))
+                        shape.fill(Color.semantic(.quaternarySystemFill))
                         Image(systemName: "photo")
                             .foregroundStyle(.tertiary)
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .clipShape(shape)
     }
 
     private func pickImages() {
@@ -651,9 +649,17 @@ private struct CopyCardView: View {
         #endif
     }
 
+    private var headerAlignment: VerticalAlignment {
+        #if os(macOS)
+        .top
+        #else
+        .center
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: headerAlignment, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     if !copy.platform.isEmpty {
                         CopyPlatformEyebrow(platform: copy.platform, language: language)
@@ -699,7 +705,10 @@ private struct CopyCardView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .appCardSurface()
-        .overlay(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius).stroke(Color.semantic(.separator)))
+        .overlay(
+            RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius, style: .continuous)
+                .stroke(Color.semantic(.separator))
+        )
         .contextMenu { cardMenuActions }
         .platformConfirmDialog(
             L10n.tr("common.confirmDelete", lang: language),
@@ -761,37 +770,58 @@ private struct CopyCardView: View {
     @ViewBuilder
     private var addImageButton: some View {
         #if os(macOS)
-        // 加图来源二选一菜单：照片图库 / 文件。borderlessButton 菜单样式让 label（虚线方格）外观不变。
+        // 加图来源二选一菜单：使用 `.menuStyle(.button)` + 自定义 `ButtonStyle`，
+        // 避免 AppKit `.borderlessButton` 剥离 1:1 虚线方格底框并导致 `+ 1/6` 悬空。
         Menu {
-            Button(L10n.tr("image.photoLibrary", lang: language)) { showPhotoLibrary = true }
-            Button(L10n.tr("image.fromFiles", lang: language)) { pickImages() }
+            Button {
+                showPhotoLibrary = true
+            } label: {
+                Label(L10n.tr("image.photoLibrary", lang: language), systemImage: "photo.on.rectangle")
+            }
+            Button {
+                pickImages()
+            } label: {
+                Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
+            }
         } label: {
             addImageLabel
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
         .menuIndicator(.hidden)
         .disabled(copy.images.count >= 6)
+        .accessibilityLabel(L10n.tr("copy.addImage", lang: language))
         .help(L10n.tr("copy.addImage", lang: language))
         #else
-        Button { showImageSource = true } label: { addImageLabel }
-            .buttonStyle(.plain)
+        Button {
+            showImageSource = true
+        } label: {
+            addImageLabel
+        }
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
+        .accessibilityLabel(L10n.tr("copy.addImage", lang: language))
         #endif
     }
 
     private var addImageLabel: some View {
-        Color.clear
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 VStack(spacing: 6) {
                     Image(systemName: "plus")
                         .font(.system(size: 22, weight: .medium))
                     Text(verbatim: "\(copy.images.count)/6")
-                        .font(.caption2)
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.semantic(.quaternarySystemFill)))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.tertiary))
+            .background(shape.fill(Color.semantic(.quaternarySystemFill)))
+            .overlay(
+                shape.strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(.tertiary)
+            )
+            .contentShape(shape)
     }
 
     private func pickImages() {
@@ -817,15 +847,19 @@ private struct CopyCardView: View {
     }
 }
 
-/// 单张缩略图：悬停显示 × 可删，点击放大。固定 1:1 方格。
+/// 单张缩略图：悬停显示 × 可删，点击放大，右键/长按提供查看与删除菜单。固定 1:1 方格。
 private struct ThumbnailView: View {
     @Environment(\.appLanguageCode) private var language
+    #if os(macOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
     let data: Data
     var onDelete: () -> Void = {}
     var onEnlarge: () -> Void = {}
     @State private var hovering = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         ZStack(alignment: .topTrailing) {
             Button {
                 onEnlarge()
@@ -841,11 +875,17 @@ private struct ThumbnailView: View {
                             Rectangle().fill(Color.semantic(.quaternarySystemFill))
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
+                    .clipShape(shape)
+                    .contentShape(shape)
             }
             .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
+            .accessibilityLabel(L10n.tr("copy.viewImage", lang: language))
+            .accessibilityAction(named: L10n.tr("copy.deletePhoto", lang: language)) {
+                onDelete()
+            }
+            #if os(macOS)
             .help(L10n.tr("copy.viewImage", lang: language))
+            #endif
 
             #if os(macOS)
             if hovering {
@@ -855,28 +895,56 @@ private struct ThumbnailView: View {
             deleteBadge
             #endif
         }
+        .contextMenu {
+            Button {
+                onEnlarge()
+            } label: {
+                Label(L10n.tr("copy.viewImage", lang: language), systemImage: "arrow.up.left.and.arrow.down.right")
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Label(L10n.tr("copy.deletePhoto", lang: language), systemImage: "trash")
+            }
+        }
         #if os(macOS)
-        .onHover { hovering = $0 }
+        .contentShape(Rectangle())
+        .onHover { isOver in
+            if reduceMotion {
+                hovering = isOver
+            } else {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    hovering = isOver
+                }
+            }
+        }
         #endif
     }
 
     private var deleteBadge: some View {
-        Button(action: onDelete) {
+        Button(role: .destructive, action: onDelete) {
             Image(systemName: "xmark.circle.fill")
                 #if os(macOS)
                 .font(.system(size: 16))
                 .foregroundStyle(.white, .red)
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 .padding(4)
+                .frame(width: 28, height: 28, alignment: .topTrailing)
+                .contentShape(Rectangle())
                 #else
                 .font(.system(size: 20))
                 .foregroundStyle(.white, .red)
+                .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
                 .padding(4)
-                .frame(minWidth: 44, minHeight: 44, alignment: .topTrailing)
+                .frame(width: 36, height: 36, alignment: .topTrailing)
                 .contentShape(Rectangle())
                 #endif
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L10n.tr("common.delete", lang: language))
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.9))
+        .accessibilityLabel(L10n.tr("copy.deletePhoto", lang: language))
+        #if os(macOS)
+        .help(L10n.tr("copy.deletePhoto", lang: language))
+        #endif
     }
 }
 
@@ -983,12 +1051,13 @@ struct CopyEditSheet: View {
             Form {
                 Section {
                     LabeledContent(L10n.tr("copy.version", lang: language)) {
+                        #if os(macOS)
                         BorderedTextField(text: $version, placeholder: L10n.tr("copy.versionPlaceholder", lang: language))
-                            #if os(macOS)
                             .frame(width: 280)
-                            #else
-                            .frame(maxWidth: .infinity)
-                            #endif
+                        #else
+                        TextField(L10n.tr("copy.versionPlaceholder", lang: language), text: $version)
+                            .multilineTextAlignment(.trailing)
+                        #endif
                     }
                     Stepper(value: $count, in: 1...999) {
                         HStack {
@@ -1033,47 +1102,59 @@ struct CopyEditSheet: View {
                 }
                 Section {
                     LabeledContent("\(L10n.tr("copy.price", lang: language)) (\(currency.rawValue))") {
+                        #if os(macOS)
                         BorderedTextField(text: $priceText, placeholder: "0")
-                            #if os(macOS)
                             .frame(width: 140)
-                            #else
-                            .frame(maxWidth: .infinity)
-                            #endif
+                        #else
+                        TextField("0", text: $priceText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                        #endif
                     }
                     LabeledContent("\(L10n.tr("copy.estValue", lang: language)) (\(currency.rawValue))") {
+                        #if os(macOS)
                         BorderedTextField(text: $estValueText, placeholder: "0")
-                            #if os(macOS)
                             .frame(width: 140)
-                            #else
-                            .frame(maxWidth: .infinity)
-                            #endif
+                        #else
+                        TextField("0", text: $estValueText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                        #endif
                     }
                 }
                 Section {
                     Toggle(L10n.tr("copy.purchaseDate", lang: language), isOn: $hasPurchaseDate)
                     if hasPurchaseDate {
+                        #if os(macOS)
+                        LabeledContent("") {
+                            DateMenuPicker(title: L10n.tr("copy.purchaseDate", lang: language), selection: $purchaseDate, showsLabel: false)
+                        }
+                        #else
                         DateMenuPicker(title: L10n.tr("copy.purchaseDate", lang: language), selection: $purchaseDate, showsLabel: false)
+                        #endif
                     }
                     LabeledContent(L10n.tr("copy.notes", lang: language)) {
+                        #if os(macOS)
                         BorderedTextField(text: $notes, placeholder: L10n.tr("copy.notesPlaceholder", lang: language))
-                            #if os(macOS)
                             .frame(width: 280)
-                            #else
-                            .frame(maxWidth: .infinity)
-                            #endif
+                        #else
+                        TextField(L10n.tr("copy.notesPlaceholder", lang: language), text: $notes)
+                            .multilineTextAlignment(.trailing)
+                        #endif
                     }
                 }
             }
             .formStyle(.grouped)
             #if os(macOS)
             HStack {
+                Spacer()
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSaving)
                 Button(L10n.tr("common.save", lang: language)) { save() }
+                    .appPrimaryButton()
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isSaving)
-                    .disabled(trimmed.isEmpty)
+                    .disabled(isSaving || trimmed.isEmpty)
             }
             #endif
         }
@@ -1348,10 +1429,18 @@ private struct CopyCardMenuActions: View {
         }
         #if os(macOS)
         Menu {
-            Button(L10n.tr("image.photoLibrary", lang: language)) { onPhotoLibrary() }
-                .disabled(!canAddImage)
-            Button(L10n.tr("image.fromFiles", lang: language)) { onPickFiles() }
-                .disabled(!canAddImage)
+            Button {
+                onPhotoLibrary()
+            } label: {
+                Label(L10n.tr("image.photoLibrary", lang: language), systemImage: "photo.on.rectangle")
+            }
+            .disabled(!canAddImage)
+            Button {
+                onPickFiles()
+            } label: {
+                Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
+            }
+            .disabled(!canAddImage)
         } label: {
             Label(L10n.tr("copy.addImage", lang: language), systemImage: "photo.badge.plus")
         }
@@ -1386,23 +1475,21 @@ private struct CopyCardOverflowMenu<Actions: View>: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.secondary)
                 #if os(macOS)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .frame(width: 28, height: 28)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 #else
-                .frame(width: 24, height: 24)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 .contentShape(Rectangle())
-                .padding(10)
-                .contentShape(Rectangle())
-                .padding(-10)
                 #endif
         }
         #if os(macOS)
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.92))
         .menuIndicator(.hidden)
         .fixedSize()
+        .help(L10n.tr("common.moreActions", lang: language))
         #endif
-        .accessibilityLabel(L10n.tr("copy.editArchive", lang: language))
-        .help(L10n.tr("copy.editArchive", lang: language))
+        .accessibilityLabel(L10n.tr("common.moreActions", lang: language))
     }
 }
 
@@ -1433,19 +1520,35 @@ struct WrappingLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var lineHeight: CGFloat = 0
+        var lines: [[(subview: LayoutSubview, size: CGSize)]] = []
+        var currentLine: [(subview: LayoutSubview, size: CGSize)] = []
+        var lineWidth: CGFloat = 0
+
         for sub in subviews {
             let size = sub.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX, x > bounds.minX {
-                y += lineHeight + lineSpacing
-                x = bounds.minX
-                lineHeight = 0
+            if !currentLine.isEmpty && lineWidth + spacing + size.width > bounds.width {
+                lines.append(currentLine)
+                currentLine = [(sub, size)]
+                lineWidth = size.width
+            } else {
+                lineWidth += currentLine.isEmpty ? size.width : spacing + size.width
+                currentLine.append((sub, size))
             }
-            sub.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
+        }
+        if !currentLine.isEmpty {
+            lines.append(currentLine)
+        }
+
+        var y = bounds.minY
+        for line in lines {
+            let lineHeight = line.reduce(CGFloat(0)) { max($0, $1.size.height) }
+            var x = bounds.minX
+            for item in line {
+                let offsetY = (lineHeight - item.size.height) / 2
+                item.subview.place(at: CGPoint(x: x, y: y + offsetY), proposal: .unspecified)
+                x += item.size.width + spacing
+            }
+            y += lineHeight + lineSpacing
         }
     }
 }

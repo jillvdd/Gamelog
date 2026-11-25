@@ -100,7 +100,7 @@ struct GameLogApp: App {
                 Button {
                     openWindow(id: "about")
                 } label: {
-                    Text(L10n.tr("about.menu", lang: languageCode))
+                    Text(verbatim: L10n.tr("about.menu", lang: languageCode))
                 }
             }
             // 「关联设置」紧跟在系统「设置…」(⌘,) 的正下方 —— `CommandGroupPlacement.appSettings`
@@ -110,7 +110,7 @@ struct GameLogApp: App {
                 Button {
                     openWindow(id: "linkSettings")
                 } label: {
-                    Text(L10n.tr("links.menu", lang: languageCode))
+                    Text(verbatim: L10n.tr("links.menu", lang: languageCode))
                 }
                 .keyboardShortcut(",", modifiers: [.command, .shift])
             }
@@ -127,7 +127,7 @@ struct GameLogApp: App {
             }
         }
 
-        Window(L10n.tr("app.menu", lang: languageCode), id: "about") {
+        Window(Text(verbatim: L10n.tr("app.menu", lang: languageCode)), id: "about") {
             AboutView()
                 .environment(\.appLanguageCode, languageCode)
                 .environment(\.locale, Locale(identifier: languageCode))
@@ -139,7 +139,7 @@ struct GameLogApp: App {
         // 数据备份。⚠️ 这一页用 `@Query` 与 `modelContext`，`modelContainer` 必须给上；
         // ⚠️ 窗口标题由这里给，页面自己也**不**设 `navigationTitle` —— 否则「隐藏上方毛玻璃」
         // 会把标题置空，独立窗口就变成无名窗口。
-        Window(L10n.tr("links.title", lang: languageCode), id: "linkSettings") {
+        Window(Text(verbatim: L10n.tr("links.title", lang: languageCode)), id: "linkSettings") {
             StartupContainerView(startup: startup) {
                 AutoBackupContainer { LinkSettingsView() }
                     .environment(\.appLanguageCode, languageCode)
@@ -150,7 +150,7 @@ struct GameLogApp: App {
 
         // 评价编辑独立窗口（macOS 专属「写字台」）：详情页点「编辑评价」打开，
         // 保存才写回 reviewTitle/reviewBody。当前编辑目标经 ReviewEditorSession 共享。
-        Window(L10n.tr("review.editor", lang: languageCode), id: "reviewEditor") {
+        Window(Text(verbatim: L10n.tr("review.editor", lang: languageCode)), id: "reviewEditor") {
             StartupContainerView(startup: startup) {
                 AutoBackupContainer { ReviewEditorView() }
                     .environment(\.appLanguageCode, languageCode)
@@ -232,6 +232,7 @@ private struct StartupContainerView<Content: View>: View {
     @AppStorage("appLanguage") private var languageCode = AppLanguage.chinese.localeCode
     @ViewBuilder var content: () -> Content
     @State private var confirmRestore = false
+    @State private var pendingChooseBackup = false
 
     private func message(_ chinese: String, _ japanese: String, _ english: String) -> String {
         switch AppLanguage(localeCode: languageCode) {
@@ -246,32 +247,108 @@ private struct StartupContainerView<Content: View>: View {
         case .success(let container):
             content().modelContainer(container)
         case .failure(let error):
-            VStack(spacing: 16) {
-                Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle)
-                Text(message("无法打开游戏资料库", "ライブラリを開けません", "Unable to open your library")).font(.title2.bold())
-                Text(message("资料库未能打开。请检查存储空间或重新启动后重试。", "ライブラリを開けませんでした。空き容量を確認するか、再起動してからもう一度お試しください。", "Your library could not be opened. Check available storage or restart, then try again."))
-                    .multilineTextAlignment(.center)
-                Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                if startup.isRecovering {
-                    ProgressView(message("正在恢复资料…", "データを復元中…", "Restoring library…"))
-                } else {
-                    HStack {
-                        Button(message("重试", "再試行", "Try Again")) { startup.retry() }
-                        Button(message("从备份恢复…", "バックアップから復元…", "Restore from Backup…")) { confirmRestore = true }
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Image(systemName: "externaldrive.badge.exclamationmark")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(verbatim: message("无法打开游戏资料库", "ライブラリを開けません", "Unable to open your library"))
+                            .font(.title2.bold())
+                            .multilineTextAlignment(.center)
+                        Text(verbatim: message("资料库未能打开。请检查存储空间或重新启动后重试。", "ライブラリを開けませんでした。空き容量を確認するか、再起動してからもう一度お試しください。", "Your library could not be opened. Check available storage or restart, then try again."))
+                            .multilineTextAlignment(.center)
+                        Text(verbatim: error.localizedDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                        if startup.isRecovering {
+                            ProgressView(message("正在恢复资料…", "データを復元中…", "Restoring library…"))
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 12) {
+                                    retryButton(fullWidth: false)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    restoreButton(fullWidth: false)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                VStack(spacing: 12) {
+                                    retryButton(fullWidth: true)
+                                    restoreButton(fullWidth: true)
+                                }
+                            }
+                        }
+                        if let failure = startup.recoveryError {
+                            Text(verbatim: failure)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .multilineTextAlignment(.center)
+                                .textSelection(.enabled)
+                        }
                     }
+                    .frame(maxWidth: 480)
+                    .padding(32)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
-                if let failure = startup.recoveryError {
-                    Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .platformConfirmDialog(
+                L10n.tr("backup.restoreNow", lang: languageCode),
+                isPresented: $confirmRestore,
+                message: message("恢复游戏资料和账号记录，保留本机外观设置及原资料库。", "ゲームデータとアカウント記録を復元します。この端末の外観設定と元のライブラリは保持されます。", "Restore games and account records. This device’s appearance settings and the original library are preserved."),
+                cancelTitle: L10n.tr("common.cancel", lang: languageCode),
+                actions: [
+                    ConfirmAction(title: message("选择备份", "バックアップを選択", "Choose Backup")) {
+                        #if os(macOS)
+                        chooseBackup()
+                        #else
+                        pendingChooseBackup = true
+                        #endif
+                    }
+                ],
+                onDismiss: {
+                    #if !os(macOS)
+                    guard pendingChooseBackup else { return }
+                    pendingChooseBackup = false
+                    chooseBackup()
+                    #endif
                 }
-            }
-            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .confirmationDialog(message("从备份恢复", "バックアップから復元", "Restore from backup"), isPresented: $confirmRestore, titleVisibility: .visible) {
-                Button(message("选择备份", "バックアップを選択", "Choose Backup")) { chooseBackup() }
-                Button(message("取消", "キャンセル", "Cancel"), role: .cancel) { }
-            } message: {
-                Text(message("恢复游戏资料和账号记录，保留本机外观设置及原资料库。", "ゲームデータとアカウント記録を復元します。この端末の外観設定と元のライブラリは保持されます。", "Restore games and account records. This device’s appearance settings and the original library are preserved."))
-            }
+            )
         }
+    }
+
+    @ViewBuilder
+    private func retryButton(fullWidth: Bool) -> some View {
+        Button {
+            startup.retry()
+        } label: {
+            Text(verbatim: message("重试", "再試行", "Try Again"))
+                #if os(iOS)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 22)
+                #endif
+        }
+        .appPrimaryButton()
+        #if os(iOS)
+        .controlSize(.large)
+        #endif
+    }
+
+    @ViewBuilder
+    private func restoreButton(fullWidth: Bool) -> some View {
+        Button {
+            confirmRestore = true
+        } label: {
+            Text(verbatim: message("从备份恢复…", "バックアップから復元…", "Restore from Backup…"))
+                #if os(iOS)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 22)
+                #endif
+        }
+        .appStandardButton()
+        #if os(iOS)
+        .controlSize(.large)
+        #endif
     }
 
     private func chooseBackup() {

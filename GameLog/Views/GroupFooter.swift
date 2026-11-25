@@ -133,6 +133,7 @@ struct GroupStatsSectionContent: View {
         VStack(alignment: .leading, spacing: 12) {
             LText("group.stats")
                 .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
 
             // 平均分方块（与全局统计页样式一致）。
             VStack(alignment: .leading, spacing: 8) {
@@ -194,9 +195,10 @@ struct GroupReviewSection: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack {
                 LText("group.review")
                     .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
                     #if os(macOS)
@@ -207,8 +209,23 @@ struct GroupReviewSection: View {
                     showingEditor = true
                     #endif
                 } label: {
-                    Label(L10n.tr("common.edit", lang: language), systemImage: "pencil")
+                    #if os(macOS)
+                    Label(L10n.tr("common.edit", lang: language), systemImage: "square.and.pencil")
+                    #else
+                    Image(systemName: "square.and.pencil")
+                        .foregroundStyle(Color.accentColor)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                    #endif
                 }
+                #if os(macOS)
+                .appStandardButton()
+                .controlSize(.small)
+                .help(L10n.tr("review.edit", lang: language))
+                #else
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L10n.tr("review.edit", lang: language))
+                #endif
             }
             if group.review.isEmpty {
                 Text(verbatim: L10n.tr("group.reviewEmpty", lang: language))
@@ -259,6 +276,7 @@ struct GroupReviewEditSheet: View {
     @State private var text = ""
     @State private var didLoad = false
     @State private var isSaving = false
+    @FocusState private var isEditorFocused: Bool
 
     init(group: GameGroup) {
         self.group = group
@@ -272,17 +290,20 @@ struct GroupReviewEditSheet: View {
                         TextEditor(text: $text)
                             .font(.body)
                             .padding(4)
+                            .focused($isEditorFocused)
                     }
                     .navigationTitle(L10n.tr("group.reviewEdit", lang: language))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
+                                .keyboardShortcut(.cancelAction)
                                 .disabled(isSaving)
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button(L10n.tr("review.save", lang: language)) { save() }
                                 .fontWeight(.semibold)
+                                .keyboardShortcut("s", modifiers: .command)
                                 .disabled(isSaving)
                         }
                     }
@@ -292,9 +313,12 @@ struct GroupReviewEditSheet: View {
             }
         }
         .onAppear {
-            guard !didLoad, group.isLive else { return }
-            didLoad = true
-            text = group.review
+            guard group.isLive else { return }
+            if !didLoad {
+                didLoad = true
+                text = group.review
+            }
+            isEditorFocused = true
         }
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving)

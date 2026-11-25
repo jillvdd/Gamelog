@@ -224,8 +224,13 @@ struct LibraryView: View {
         let playing = playingGames
         return Group {
             if !playing.isEmpty {
-                LibraryDiscoveryShelf(title: L10n.tr("home.continuePlaying", lang: language),
-                    games: playing, landscape: true, onSelect: openDetail)
+                LibraryDiscoveryShelf(
+                    title: L10n.tr("home.continuePlaying", lang: language),
+                    games: playing,
+                    landscape: true,
+                    onSelect: openDetail,
+                    cardMenu: { game in cardMenu(for: game) }
+                )
             }
         }
     }
@@ -416,9 +421,13 @@ struct LibraryView: View {
     /// 列表（分组模式下用 LazyVStack 包进同一 ScrollView，避免嵌套 List）。
     @ViewBuilder
     private func gameList(_ games: [Game]) -> some View {
+        let lastID = games.last?.persistentModelID
         LazyVStack(spacing: 0) {
             ForEach(games) { game in
                 gameRow(game)
+                if game.persistentModelID != lastID {
+                    Divider()
+                }
             }
         }
     }
@@ -430,14 +439,16 @@ struct LibraryView: View {
         let expanded = usesExpandedLayout(width: wideCardGridWidth)
         let columns = Array(repeating: GridItem(.flexible(), spacing: AdaptiveLayout.cardSpacing,
                                                alignment: .top), count: expanded ? 2 : 1)
+        let previewShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return LazyVGrid(columns: columns, spacing: 12) {
             ForEach(games) { game in
                 Button { openDetail(game) } label: {
                     GameWideCardView(game: game, viewWidth: wideCardGridWidth,
                                      expandedLayout: expanded)
-                        .contentShape(Rectangle())
+                        .contentShape(previewShape)
                 }
                 .buttonStyle(PressFeedbackButtonStyle())
+                .contentShape(.contextMenuPreview, previewShape)
                 .contextMenu { cardMenu(for: game) }
             }
         }
@@ -451,7 +462,7 @@ struct LibraryView: View {
     }
     #endif
 
-    /// 排序菜单项：LibrarySortMenuItems 共享组件（iOS 更多菜单同源）。
+    /// 排序菜单项：LibrarySortMenuItems 共享组件（macOS 工具栏菜单）。
     private var sortMenuItems: some View {
         LibrarySortMenuItems(sortRaw: $sortRaw)
     }
@@ -463,16 +474,15 @@ struct LibraryView: View {
     private func gameCard(_ game: Game, shape: CardShape = .portrait) -> some View {
         // Button + 按压反馈样式（原 onTapGesture 点按无任何视觉响应，不符 iOS 触控预期）。
         Button {
-            #if os(macOS)
-            path.append(game)
-            #else
             openDetail(game)
-            #endif
         } label: {
             GameCardView(game: game, shape: shape)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedbackButtonStyle())
+        #if os(iOS)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8, style: .continuous))
+        #endif
         .contextMenu { cardMenu(for: game) }
     }
 
@@ -486,97 +496,84 @@ struct LibraryView: View {
     @ViewBuilder
     private func gameRow(_ game: Game) -> some View {
         Button {
-            #if os(macOS)
-            path.append(game)
-            #else
             openDetail(game)
-            #endif
         } label: {
             GameRowView(game: game)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PressFeedbackButtonStyle())
+        .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
         .contextMenu { cardMenu(for: game) }
+    }
+
+    private func toggleFavorite(_ game: Game) {
+        Persistence.perform {
+            guard game.isLive else { return }
+            game.isFavorite.toggle()
+            guard Persistence.commit(context) else { return }
+        }
     }
 
     @ViewBuilder
     private func cardMenu(for game: Game) -> some View {
         if game.isLive {
-        #if os(macOS)
-        // macOS 上下文菜单顶层既不渲染 SF Symbol、系统 Toggle 勾选也不落屏（用户实测）——
-        // 用 Unicode 字形 ♥(实心)/♡(空心) 直接进菜单文字：文字一定渲染，实心/空心即状态。
-        Button {
-                Persistence.perform {
-                    guard game.isLive else { return }
-                    game.isFavorite.toggle()
-                    guard Persistence.commit(context) else { return }
-
-                }
+            Button {
+                toggleFavorite(game)
             } label: {
-            Text(verbatim: (game.isFavorite ? "♥ " : "♡ ") + L10n.tr("game.favorites", lang: language))
-        }
-        #else
-        // iOS 长按菜单渲染 SF Symbol：实心 = 已收藏、空心 = 未收藏（用户指定口径）。
-        Button {
-                Persistence.perform {
-                    guard game.isLive else { return }
-                    game.isFavorite.toggle()
-                    guard Persistence.commit(context) else { return }
-
-                }
-            } label: {
-            if game.isFavorite {
-                Label(L10n.tr("game.favorites", lang: language), systemImage: "heart.fill")
-            } else {
-                Label(L10n.tr("game.favorites", lang: language), systemImage: "heart")
+                Label(
+                    game.isFavorite
+                        ? L10n.tr("game.removeFavorite", lang: language)
+                        : L10n.tr("game.addFavorite", lang: language),
+                    systemImage: game.isFavorite ? "heart.slash" : "heart"
+                )
             }
-        }
-        #endif
-        Divider()
-        Menu {
-            ForEach(GameStatus.allCases) { s in
-                Button {
-                    Persistence.perform {
-                        guard game.isLive else { return }
-                        game.statusValue = s
-                        guard Persistence.commit(context) else { return }
-
-                    }
-            } label: {
-                    if game.statusValue == s {
-                        Label(L10n.tr(s.labelKey, lang: language), systemImage: "checkmark")
-                    } else {
-                        Text(verbatim: L10n.tr(s.labelKey, lang: language))
+            Divider()
+            Menu {
+                Picker(
+                    L10n.tr("game.status", lang: language),
+                    selection: Binding(
+                        get: { game.isLive ? game.statusValue : .backlog },
+                        set: { newStatus in
+                            Persistence.perform {
+                                guard game.isLive else { return }
+                                game.statusValue = newStatus
+                                guard Persistence.commit(context) else { return }
+                            }
+                        }
+                    )
+                ) {
+                    ForEach(GameStatus.allCases) { s in
+                        Text(verbatim: L10n.tr(s.labelKey, lang: language)).tag(s)
                     }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Label(L10n.tr("game.status", lang: language), systemImage: "tag")
             }
-        } label: {
-            Label(L10n.tr("game.status", lang: language), systemImage: "tag")
-        }
-        Button {
-            editingGame = game
-        } label: {
-            Label(L10n.tr("common.edit", lang: language), systemImage: "pencil")
-        }
-        Button {
-            groupPickerGame = game
-        } label: {
-            Label(L10n.tr("game.groups", lang: language), systemImage: "folder")
-        }
-        // 合并入口放在游戏侧：导入之前，`GameMergeSheet` 只能从「外部记录」面板进，
-        // 于是用户自己的两个条目（比如手建的「艾尔登法环」与同步建的「ELDEN RING」）
-        // 反而没有合并的路 —— 而那两个正是最需要合并的。语义与记录侧一致：把这条并进选中的那个。
-        Button {
-            mergeSourceGame = game
-        } label: {
-            Label(L10n.tr("account.merge.title", lang: language), systemImage: "arrow.triangle.merge")
-        }
-        Divider()
-        Button(role: .destructive) {
-            pendingDeleteGame = game
-        } label: {
-            Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
-        }
+            Button {
+                editingGame = game
+            } label: {
+                Label(L10n.tr("common.edit", lang: language), systemImage: "pencil")
+            }
+            Button {
+                groupPickerGame = game
+            } label: {
+                Label(L10n.tr("game.groupsEllipsis", lang: language), systemImage: "folder")
+            }
+            // 合并入口放在游戏侧：导入之前，`GameMergeSheet` 只能从「外部记录」面板进，
+            // 于是用户自己的两个条目（比如手建的「艾尔登法环」与同步建的「ELDEN RING」）
+            // 反而没有合并的路 —— 而那两个正是最需要合并的。语义与记录侧一致：把这条并进选中的那个。
+            Button {
+                mergeSourceGame = game
+            } label: {
+                Label(L10n.tr("game.mergeEllipsis", lang: language), systemImage: "arrow.triangle.merge")
+            }
+            Divider()
+            Button(role: .destructive) {
+                pendingDeleteGame = game
+            } label: {
+                Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+            }
         }
     }
 
@@ -782,7 +779,7 @@ struct LibraryView: View {
         if game.isLive {
             let selected = highlightedGameID == game.persistentModelID
             Button { openDetail(game) } label: { LibrarySidebarRow(game: game) }
-                .buttonStyle(.plain)
+                .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
                 .contextMenu { cardMenu(for: game) }
                 .listRowBackground(selected ? Color.accentColor.opacity(0.12) : Color.clear)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -869,34 +866,40 @@ struct LibraryView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chart.bar")
-                Text(verbatim: L10n.tr("group.stats", lang: language))
+                Text(verbatim: L10n.tr(favoritesOnly ? "library.stats" : "group.stats", lang: language))
                     .lineLimit(1)
                 if groupFilter?.isLive == true, let avg = sidebarCollectionAverageScore {
                     Text(verbatim: String(format: "%.1f", avg))
                         .monospacedDigit()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
             .font(.footnote.weight(.medium))
-            .foregroundStyle(.secondary)
-            .frame(minHeight: 36)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color.semantic(.quaternarySystemFill)))
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
     }
 
     private var sidebarReviewButton: some View {
         Button {
             sidebarInfoTarget = .review
         } label: {
-            Label(L10n.tr("group.review", lang: language), systemImage: "text.alignleft")
+            Label(L10n.tr("group.review", lang: language), systemImage: "doc.text")
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
-                .frame(minHeight: 36)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.semantic(.quaternarySystemFill)))
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
     }
 
     @ViewBuilder
@@ -989,7 +992,9 @@ struct LibraryView: View {
                     HStack {
                         Text(verbatim: navigationTitleText).font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: "chevron.down").font(.caption)
+                        Image(systemName: "chevron.down")
+                            .font(.caption)
+                            .accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -1050,6 +1055,10 @@ struct LibraryView: View {
                         LText("library.noGames")
                     } actions: {
                         Button(L10n.tr("library.addGame", lang: language)) { showingNewGame = true }
+                            .appPrimaryButton()
+                            #if os(iOS)
+                            .controlSize(.large)
+                            #endif
                     }
                 } else if let group = groupFilter, !group.isLive {
                     Color.clear
@@ -1081,6 +1090,10 @@ struct LibraryView: View {
                     LText("library.noGames")
                 } actions: {
                     Button(L10n.tr("library.addGame", lang: language)) { showingNewGame = true }
+                        .appPrimaryButton()
+                        #if os(iOS)
+                        .controlSize(.large)
+                        #endif
                 }
             } else if visibleGames.isEmpty {
                 ContentUnavailableView {
@@ -1148,6 +1161,30 @@ struct LibraryView: View {
                         }
                         ForEach(visibleGames) { game in
                             gameRow(game)
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                    if game.isLive {
+                                        Button {
+                                            toggleFavorite(game)
+                                        } label: {
+                                            Label(
+                                                game.isFavorite
+                                                    ? L10n.tr("game.removeFavorite", lang: language)
+                                                    : L10n.tr("game.addFavorite", lang: language),
+                                                systemImage: game.isFavorite ? "heart.slash" : "heart"
+                                            )
+                                        }
+                                        .tint(.pink)
+                                    }
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    if game.isLive {
+                                        Button(role: .destructive) {
+                                            pendingDeleteGame = game
+                                        } label: {
+                                            Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                                        }
+                                    }
+                                }
                         }
                     }
                 }
@@ -1216,6 +1253,7 @@ struct LibraryView: View {
                             Menu { filterContents } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "line.3.horizontal.decrease")
+                                        .accessibilityHidden(true)
                                     Text(verbatim: navigationTitleText)
                                         .lineLimit(1)
                                     Text(verbatim: "\(visibleGames.count)")
@@ -1231,6 +1269,8 @@ struct LibraryView: View {
                                 .lineLimit(1)
                                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                     }
                     .font(.subheadline)
                     .padding(.horizontal, 16)
@@ -1250,6 +1290,7 @@ struct LibraryView: View {
                         Spacer(minLength: 8)
                         Button { searchText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -1295,33 +1336,34 @@ struct LibraryView: View {
             if groupFilter != nil {
                 ToolbarItem {
                     Menu {
-                        Button {
-                            groupPlatformFilter = ""
-                        } label: {
-                            if groupPlatformFilter.isEmpty {
-                                Label(L10n.tr("library.allPlatforms", lang: language), systemImage: "checkmark")
-                            } else {
-                                Text(verbatim: L10n.tr("library.allPlatforms", lang: language))
-                            }
+                        Toggle(isOn: Binding(
+                            get: { groupPlatformFilter.isEmpty },
+                            set: { if $0 { groupPlatformFilter = "" } }
+                        )) {
+                            Text(verbatim: L10n.tr("library.allPlatforms", lang: language))
                         }
                         ForEach(groupPlatforms, id: \.self) { p in
-                            Button {
-                                groupPlatformFilter = p
-                            } label: {
-                                HStack(spacing: 8) {
-                                    PlatformIcon(platform: p, size: 16)
+                            Toggle(isOn: Binding(
+                                get: { groupPlatformFilter == p },
+                                set: { groupPlatformFilter = $0 ? p : "" }
+                            )) {
+                                Label {
                                     Text(verbatim: Presets.display(p, category: .platform, language: language))
-                                    Spacer()
-                                    if groupPlatformFilter == p {
-                                        Image(systemName: "checkmark")
-                                            .foregroundStyle(.secondary)
-                                    }
+                                } icon: {
+                                    PlatformIcon(platform: p, size: 16)
                                 }
                             }
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
+                            .foregroundStyle(groupPlatformFilter.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor))
                     }
+                    .accessibilityLabel(L10n.tr("library.filterPlatform", lang: language))
+                    .accessibilityValue(
+                        groupPlatformFilter.isEmpty
+                            ? L10n.tr("library.allPlatforms", lang: language)
+                            : Presets.display(groupPlatformFilter, category: .platform, language: language)
+                    )
                     .help(L10n.tr("library.filterPlatform", lang: language))
                 }
             }
@@ -1335,6 +1377,7 @@ struct LibraryView: View {
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                 }
+                .accessibilityLabel(L10n.tr("library.sort", lang: language))
                 .help(L10n.tr("library.sort", lang: language))
             }
             ToolbarItem {
@@ -1377,28 +1420,51 @@ struct LibraryView: View {
                 } label: {
                     Image(systemName: viewMode.systemImage)
                 }
+                .accessibilityLabel(L10n.tr("library.viewMode", lang: language))
                 .help(L10n.tr("library.viewMode", lang: language))
             }
-            ToolbarItem(placement: .primaryAction) {
-                // 两按钮装进一整条玻璃长胶囊,右对齐(与搜索框相邻)。
-                HStack(spacing: 0) {
+            if #available(macOS 26.0, *) {
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button {
                         showingShare = true
                     } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: ToolbarMetrics.iconPt))
+                        Label(L10n.tr("library.share", lang: language), systemImage: "square.and.arrow.up")
                     }
-                    .toolbarSegmentStyle()
+                    .accessibilityLabel(L10n.tr("library.share", lang: language))
                     .help(L10n.tr("library.share", lang: language))
 
                     Button {
                         showingNewGame = true
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: ToolbarMetrics.iconPt))
+                        Label(L10n.tr("library.addGame", lang: language), systemImage: "plus")
                     }
-                    .toolbarSegmentStyle()
+                    .accessibilityLabel(L10n.tr("library.addGame", lang: language))
                     .help(L10n.tr("library.addGame", lang: language))
+                }
+            } else {
+                ToolbarItem(placement: .primaryAction) {
+                    // macOS 14–15 回退：两按钮装进分段胶囊。
+                    HStack(spacing: 0) {
+                        Button {
+                            showingShare = true
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .appToolbarIconFont()
+                        }
+                        .toolbarSegmentStyle()
+                        .accessibilityLabel(L10n.tr("library.share", lang: language))
+                        .help(L10n.tr("library.share", lang: language))
+
+                        Button {
+                            showingNewGame = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .appToolbarIconFont()
+                        }
+                        .toolbarSegmentStyle()
+                        .accessibilityLabel(L10n.tr("library.addGame", lang: language))
+                        .help(L10n.tr("library.addGame", lang: language))
+                    }
                 }
             }
             #else
@@ -1415,16 +1481,18 @@ struct LibraryView: View {
             if presentsAsSidebar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu { libraryOptions } label: {
-                        Label(L10n.tr("library.browseOptions", lang: language), systemImage: "slider.horizontal.3")
+                        Label(L10n.tr("library.browseOptions", lang: language), systemImage: "ellipsis")
                     }
+                    .help(L10n.tr("library.browseOptions", lang: language))
                 }
             } else if #available(iOS 27.0, *) {
                 ToolbarOverflowMenu { libraryOptions }
             } else {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu { libraryOptions } label: {
-                        Label(L10n.tr("library.viewMode", lang: language), systemImage: "ellipsis.circle")
+                        Label(L10n.tr("library.browseOptions", lang: language), systemImage: "ellipsis")
                     }
+                    .help(L10n.tr("library.browseOptions", lang: language))
                 }
             }
             #endif
@@ -1433,12 +1501,27 @@ struct LibraryView: View {
     #if os(iOS)
     @ViewBuilder
     private var libraryOptions: some View {
-        LibrarySortMenuItems(sortRaw: $sortRaw)
+        Picker(
+            L10n.tr("library.sort", lang: language),
+            selection: Binding(
+                get: { sortOption },
+                set: { sortRaw = $0.rawValue }
+            )
+        ) {
+            ForEach(LibrarySort.menuOrder) { option in
+                Text(verbatim: L10n.tr(option.labelKey, lang: language))
+                    .tag(option)
+            }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+        Divider()
+        Toggle(isOn: $showDemos) {
+            Text(verbatim: L10n.tr("library.showDemos", lang: language))
+        }
         Divider()
         // 视图三选一（网格 / 单列横向卡 / 列表），勾选态随当前模式。
         // 候选取自 `LibraryViewMode.available`（本平台可用集合：这里不含 `.squareGrid`）。
-        // 此前这里还套了一层 `#if os(iOS) … #else`——本分支整体已在 `#if os(macOS)` 的
-        // `#else` 里，那个内层判断恒真，`#else` 的旧视图开关永远不可达，已删。
         if !presentsAsSidebar && !hasSearchQuery {
             Picker(selection: Binding(
                 get: { viewMode },
@@ -1449,7 +1532,7 @@ struct LibraryView: View {
                         .tag(m)
                 }
             } label: {
-                Label(L10n.tr("library.viewMode", lang: language), systemImage: "rectangle.grid.1x2")
+                Label(L10n.tr("library.viewMode", lang: language), systemImage: viewMode.systemImage)
             }
         }
         Button {

@@ -82,8 +82,9 @@ struct GroupGamePickerView: View {
 
             HStack(spacing: 8) {
                 BorderedTextField(text: $searchText, placeholder: L10n.tr("group.pickSearch", lang: language))
-                    .textFieldStyle(.plain)
-                platformMenu
+                if !platforms.isEmpty {
+                    platformMenu
+                }
             }
 
             if visibleGames.isEmpty {
@@ -108,50 +109,61 @@ struct GroupGamePickerView: View {
         .frame(width: 460)
         #else
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(verbatim: L10n.tr("group.memberCount", [liveMemberCount], lang: language))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Spacer(minLength: 8)
+                    if let platformFilter {
+                        let platformName = Presets.display(platformFilter, category: .platform, language: language)
+                        Button {
+                            self.platformFilter = nil
+                        } label: {
+                            HStack(spacing: 6) {
+                                PlatformIcon(platform: platformFilter, size: 14)
+                                Text(verbatim: platformName)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.semantic(.quaternarySystemFill)))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
+                        .accessibilityLabel("\(L10n.tr("library.clearFilter", lang: language)): \(platformName)")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, platformFilter == nil ? 10 : 2)
+
                 if visibleGames.isEmpty {
                     ContentUnavailableView(
                         L10n.tr("library.noResult", lang: language),
                         systemImage: "magnifyingglass"
                     )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(verbatim: L10n.tr("group.memberCount", [liveMemberCount], lang: language))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                                Spacer(minLength: 8)
-                                if let platformFilter {
-                                    HStack(spacing: 6) {
-                                        PlatformIcon(platform: platformFilter, size: 14)
-                                        Text(verbatim: Presets.display(platformFilter, category: .platform, language: language))
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                        Button {
-                                            self.platformFilter = nil
-                                        } label: {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel(L10n.tr("library.clearFilter", lang: language))
-                                    }
-                                }
-                            }
-
-                            LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 10, alignment: .top)],
-                                spacing: 12
-                            ) {
-                                ForEach(visibleGames) { game in
-                                    cell(for: game)
-                                }
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 10, alignment: .top)],
+                            spacing: 12
+                        ) {
+                            ForEach(visibleGames) { game in
+                                cell(for: game)
                             }
                         }
-                        .padding(16)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 16)
                     }
                 }
             }
@@ -179,20 +191,24 @@ struct GroupGamePickerView: View {
 
     @ViewBuilder
     private func cell(for game: Game) -> some View {
+        let selected = isInGroup(game)
         // 按钮化：按压反馈（原 onTapGesture 无视觉响应）。
         Button {
             toggle(game)
         } label: {
             VStack(spacing: 6) {
                 ZStack(alignment: .topTrailing) {
-                    cover(for: game)
-                    if isInGroup(game) {
+                    cover(for: game, isSelected: selected)
+                    if selected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 20, height: 20)
                             .background(Color.accentColor, in: Circle())
-                            .padding(4)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                            .padding(5)
+                            .accessibilityHidden(true)
                     }
                 }
                 Text(verbatim: game.displayName(for: language))
@@ -206,6 +222,7 @@ struct GroupGamePickerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.95))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// 选择器格子的比例（3:4）。画图的判据与 `aspectRatio` **共用这一个数**，
@@ -213,7 +230,8 @@ struct GroupGamePickerView: View {
     private static let coverAspect: CGFloat = 3.0 / 4.0
 
     @ViewBuilder
-    private func cover(for game: Game) -> some View {
+    private func cover(for game: Game, isSelected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Group {
             if let image = game.coverImage {
                 Image(appImage: image)
@@ -228,36 +246,36 @@ struct GroupGamePickerView: View {
                     Image(systemName: "gamecontroller")
                         .font(.system(size: 22))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .aspectRatio(Self.coverAspect, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(shape)
+        .overlay {
+            if isSelected {
+                shape.strokeBorder(Color.accentColor, lineWidth: 2)
+            }
+        }
     }
 
     private var platformMenu: some View {
         Menu {
-            Button {
-                platformFilter = nil
-            } label: {
-                if platformFilter == nil {
-                    Label(L10n.tr("library.allPlatforms", lang: language), systemImage: "checkmark")
-                } else {
-                    Text(verbatim: L10n.tr("library.allPlatforms", lang: language))
-                }
+            Toggle(isOn: Binding(
+                get: { platformFilter == nil },
+                set: { if $0 { platformFilter = nil } }
+            )) {
+                Text(verbatim: L10n.tr("library.allPlatforms", lang: language))
             }
             ForEach(platforms, id: \.self) { p in
-                Button {
-                    platformFilter = p
-                } label: {
-                    HStack(spacing: 8) {
-                        PlatformIcon(platform: p, size: 16)
+                Toggle(isOn: Binding(
+                    get: { platformFilter == p },
+                    set: { platformFilter = $0 ? p : nil }
+                )) {
+                    Label {
                         Text(verbatim: Presets.display(p, category: .platform, language: language))
-                        Spacer()
-                        if platformFilter == p {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(.secondary)
-                        }
+                    } icon: {
+                        PlatformIcon(platform: p, size: 16)
                     }
                 }
             }
@@ -266,23 +284,24 @@ struct GroupGamePickerView: View {
             HStack(spacing: 4) {
                 if let platformFilter {
                     PlatformIcon(platform: platformFilter, size: 14)
+                } else {
+                    Image(systemName: "line.3.horizontal.decrease")
                 }
-                Image(systemName: "line.3.horizontal.decrease")
                 Text(verbatim: platformMenuLabel)
                     .lineLimit(1)
             }
             #else
-            Label(
-                platformMenuLabel,
-                systemImage: platformFilter == nil
-                    ? "line.3.horizontal.decrease"
-                    : "line.3.horizontal.decrease.circle.fill"
-            )
+            Label(platformMenuLabel, systemImage: "line.3.horizontal.decrease")
+                .foregroundStyle(platformFilter == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor))
             #endif
         }
         #if os(macOS)
-        .fixedSize()
+        .frame(maxWidth: 180)
+        #else
+        .tint(platformFilter == nil ? nil : Color.accentColor)
         #endif
+        .accessibilityLabel(L10n.tr("library.filterPlatform", lang: language))
+        .accessibilityValue(platformMenuLabel)
         .help(L10n.tr("library.filterPlatform", lang: language))
     }
 

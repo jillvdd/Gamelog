@@ -55,6 +55,7 @@ struct FavoriteHeartBadge: View {
             .font(.system(size: 12))
             .foregroundStyle(onPlaceholder ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
             .shadow(color: onPlaceholder ? .clear : .black.opacity(0.45), radius: 2, y: 1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -160,7 +161,7 @@ struct GameCardView: View {
         Color.clear
             .aspectRatio(coverAspectRatio, contentMode: .fit)
             .overlay { coverContent }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     /// 卡片该读哪张图 —— **两种网格各有一套槽位优先级**，都定义在 `Artwork.swift`：
@@ -180,7 +181,7 @@ struct GameCardView: View {
                 .resizable()
                 .aspectRatio(contentMode: coverContentMode)
                 // fit 的那一半要自己圆角；fill 的那一半由外层裁，见 `coverInnerRadius`。
-                .clipShape(RoundedRectangle(cornerRadius: coverInnerRadius))
+                .clipShape(RoundedRectangle(cornerRadius: coverInnerRadius, style: .continuous))
         } else {
             ZStack {
                 Rectangle()
@@ -188,6 +189,7 @@ struct GameCardView: View {
                 Image(systemName: "gamecontroller")
                     .font(.system(size: 32))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -418,12 +420,14 @@ struct GameRowView: View {
                 } else {
                     ZStack {
                         Rectangle().fill(Color.semantic(.quaternarySystemFill))
-                        Image(systemName: "gamecontroller").foregroundStyle(.tertiary)
+                        Image(systemName: "gamecontroller")
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
                 }
             }
             .frame(width: Self.thumbSize.width, height: Self.thumbSize.height)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
 
             #if os(iOS)
             if horizontalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize {
@@ -804,6 +808,7 @@ struct GameWideCardView: View {
                 Image(systemName: "gamecontroller")
                     .font(.system(size: 28))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .frame(width: width, height: height)
         }
@@ -826,42 +831,55 @@ struct NewGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \GameGroup.name) private var groups: [GameGroup]
     @State private var name = ""
+    @FocusState private var isFocused: Bool
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
     private var isDuplicate: Bool {
         !trimmed.isEmpty && groups.contains { $0.isLive && $0.name == trimmed }
     }
+    private var canCreate: Bool { !trimmed.isEmpty && !isDuplicate }
 
     var body: some View {
         #if os(macOS)
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
             LText("group.newGroup")
                 .font(.headline)
-            BorderedTextField(text: $name, placeholder: L10n.tr("group.name", lang: language))
-                .frame(width: 280)
+            BorderedTextField(
+                text: $name,
+                placeholder: L10n.tr("group.name", lang: language),
+                onSubmit: {
+                    if canCreate { createGroup() }
+                }
+            )
+            .focused($isFocused)
+            .frame(maxWidth: .infinity)
             // 固定高度占位，避免错误出现时窗口跳动
             Text(verbatim: isDuplicate ? L10n.tr("group.nameExists", lang: language) : " ")
                 .font(.caption)
                 .foregroundStyle(.red)
                 .lineLimit(1)
-            HStack {
+            HStack(spacing: 12) {
+                Spacer()
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(L10n.tr("common.save", lang: language)) { createGroup() }
+                Button(L10n.tr("common.create", lang: language)) { createGroup() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(trimmed.isEmpty || isDuplicate)
+                    .appPrimaryButton()
+                    .disabled(!canCreate)
             }
         }
         .padding(24)
         .frame(width: 360)
+        .onAppear { isFocused = true }
         #else
         NavigationStack {
             Form {
                 Section {
                     TextField(L10n.tr("group.name", lang: language), text: $name)
+                        .focused($isFocused)
                         .submitLabel(.done)
                         .onSubmit {
-                            if !trimmed.isEmpty && !isDuplicate { createGroup() }
+                            if canCreate { createGroup() }
                         }
                 } footer: {
                     if isDuplicate {
@@ -877,11 +895,12 @@ struct NewGroupSheet: View {
                     Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.tr("common.save", lang: language)) { createGroup() }
+                    Button(L10n.tr("common.create", lang: language)) { createGroup() }
                         .fontWeight(.semibold)
-                        .disabled(trimmed.isEmpty || isDuplicate)
+                        .disabled(!canCreate)
                 }
             }
+            .onAppear { isFocused = true }
         }
         #endif
     }

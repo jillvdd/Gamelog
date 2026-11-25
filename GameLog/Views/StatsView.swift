@@ -268,8 +268,10 @@ struct StatsView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    Capsule().fill(Color.semantic(.quaternarySystemFill))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.semantic(.quaternarySystemFill))
                 )
+                .accessibilityElement(children: .combine)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -463,6 +465,7 @@ struct StatsView: View {
                     }
 
                     if platformCounts.count > 6 {
+                        Divider().opacity(0.5)
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 showAllPlatforms.toggle()
@@ -473,11 +476,14 @@ struct StatsView: View {
                                     ? L10n.tr("stats.showLessPlatforms", lang: language)
                                     : String(format: L10n.tr("stats.showAllPlatforms", lang: language), platformCounts.count))
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(accentInk)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Image(systemName: showAllPlatforms ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(accentInk)
+                                    .font(.caption2.weight(.bold))
+                                    .accessibilityHidden(true)
                             }
+                            .foregroundStyle(Color.accentColor)
                             #if os(macOS)
                             .frame(maxWidth: .infinity, minHeight: 28, alignment: .center)
                             #else
@@ -485,7 +491,7 @@ struct StatsView: View {
                             #endif
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
                     }
                 }
                 .padding(12)
@@ -564,26 +570,42 @@ struct StatsView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
 
-                        ForEach(Array(topCopies.enumerated()), id: \.offset) { idx, item in
-                            if let g = item.copy.game, g.isLive {
-                                Button {
-                                    selectedGame = g
-                                } label: {
+                        VStack(spacing: 0) {
+                            ForEach(Array(topCopies.enumerated()), id: \.offset) { idx, item in
+                                if idx > 0 {
+                                    Divider()
+                                }
+                                if let g = item.copy.game, g.isLive {
+                                    Button {
+                                        selectedGame = g
+                                    } label: {
+                                        topCopyRowContent(
+                                            rank: idx + 1,
+                                            title: g.displayName(for: language),
+                                            subtitle: L10n.tr(item.copy.media.labelKey, lang: language),
+                                            value: item.value,
+                                            isInteractive: true
+                                        )
+                                        #if os(macOS)
+                                        .padding(.vertical, 6)
+                                        .frame(minHeight: 28)
+                                        #else
+                                        .padding(.vertical, 6)
+                                        .frame(minHeight: 44)
+                                        #endif
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                                } else {
                                     topCopyRowContent(
                                         rank: idx + 1,
-                                        title: g.displayName(for: language),
-                                        subtitle: L10n.tr(item.copy.media.labelKey, lang: language),
-                                        value: item.value
+                                        title: L10n.tr(item.copy.media.labelKey, lang: language),
+                                        subtitle: nil,
+                                        value: item.value,
+                                        isInteractive: false
                                     )
+                                    .padding(.vertical, 6)
                                 }
-                                .buttonStyle(.plain)
-                            } else {
-                                topCopyRowContent(
-                                    rank: idx + 1,
-                                    title: L10n.tr(item.copy.media.labelKey, lang: language),
-                                    subtitle: nil,
-                                    value: item.value
-                                )
                             }
                         }
                     }
@@ -591,11 +613,11 @@ struct StatsView: View {
             }
             .padding(12)
             .appCardSurface()
-            .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
+            .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius, style: .continuous))
         }
     }
 
-    private func topCopyRowContent(rank: Int, title: String, subtitle: String?, value: Double) -> some View {
+    private func topCopyRowContent(rank: Int, title: String, subtitle: String?, value: Double, isInteractive: Bool) -> some View {
         HStack(spacing: 10) {
             Text(verbatim: "\(rank)")
                 .font(.caption.monospacedDigit())
@@ -619,14 +641,14 @@ struct StatsView: View {
             Text(verbatim: PriceFormat.string(value, currency: currency) ?? "—")
                 .font(.callout.bold().monospacedDigit())
                 .foregroundStyle(accentInk)
+
+            if isInteractive {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
-        #if os(macOS)
-        .padding(.vertical, 2)
-        #else
-        .padding(.vertical, 4)
-        .frame(minHeight: 44)
-        #endif
-        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -670,7 +692,7 @@ struct StatsView: View {
     // MARK: - 7. 排行榜大厅 (评分榜 / 时长榜双模式)
 
     private var rankingCategoryPicker: some View {
-        Picker("", selection: $rankingCategory) {
+        Picker(L10n.tr("stats.rankings", lang: language), selection: $rankingCategory) {
             Text(verbatim: L10n.tr("stats.rankingsScore", lang: language)).tag(0)
             Text(verbatim: L10n.tr("stats.rankingsPlaytime", lang: language)).tag(1)
         }
@@ -680,7 +702,7 @@ struct StatsView: View {
 
     private func rankingsSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if dynamicTypeSize.isAccessibilitySize {
+            if dynamicTypeSize >= .xxLarge {
                 VStack(alignment: .leading, spacing: 8) {
                     LText("stats.rankings")
                         .font(.title3.bold())
@@ -756,17 +778,18 @@ struct StatsView: View {
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 11)
                 #if !os(macOS)
                 .frame(minHeight: 44)
                 #endif
                 .appCardSurface()
-                .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius))
+                .clipShape(RoundedRectangle(cornerRadius: SurfaceStyle.cardRadius, style: .continuous))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
         }
     }
 

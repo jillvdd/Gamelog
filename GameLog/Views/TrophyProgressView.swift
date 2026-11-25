@@ -231,8 +231,7 @@ struct TrophyProgressView: View {
                     .minimumScaleFactor(0.8)
             }
             Text(verbatim: "\(progress.earned(grade)) / \(progress.defined(grade))")
-                .font(.system(size: 13, weight: .semibold))
-                .monospacedDigit()
+                .font(.footnote.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 // 2×2 之后每格宽约 156pt（412 − 左右内边距 20 − 间距 4，再减环那 62 + 14），
                 // 但仍留着缩字：放大字体 / 日语「プラチナ」在原字号下也放不下，
@@ -241,7 +240,10 @@ struct TrophyProgressView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 5)
-        .appCardSurface()
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.semantic(.quaternarySystemFill))
+        )
         .accessibilityElement(children: .combine)
     }
 

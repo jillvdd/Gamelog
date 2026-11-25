@@ -26,7 +26,7 @@ struct iOSRootView: View {
                 .tag(Tab.library)
             StatsView()
                 .tabItem {
-                    Label(L10n.tr("library.stats", lang: language), systemImage: "chart.bar.fill")
+                    Label(L10n.tr("library.stats", lang: language), systemImage: "chart.bar")
                 }
                 .tag(Tab.stats)
             // 「关联」（关联设置）：外部服务凭证 / 游戏账号 / 数据备份。与 macOS 的
@@ -40,7 +40,7 @@ struct iOSRootView: View {
                 .tag(Tab.links)
             SettingsView()
                 .tabItem {
-                    Label(L10n.tr("tab.settings", lang: language), systemImage: "gearshape.fill")
+                    Label(L10n.tr("tab.settings", lang: language), systemImage: "gearshape")
                 }
                 .tag(Tab.settings)
         }
@@ -62,19 +62,22 @@ struct iOSRootView: View {
             incomingBackupURL = url
             showingIncomingImport = true
         }
-        .alert(L10n.tr("backup.import", lang: language), isPresented: .init(
+        .alert(L10n.tr("backup.importTitle", lang: language), isPresented: .init(
             get: { incomingImportMessage != nil }, set: { if !$0 { incomingImportMessage = nil } })) {
             Button(L10n.tr("common.ok", lang: language), role: .cancel) {}
         } message: {
             Text(verbatim: incomingImportMessage ?? "")
         }
         .platformConfirmDialog(
-            L10n.tr("common.confirm", lang: language),
+            L10n.tr("backup.importTitle", lang: language),
             isPresented: $showingIncomingImport,
             message: L10n.tr("backup.importConfirm", lang: language),
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
-                ConfirmAction(title: L10n.tr("common.confirm", lang: language)) {
+                ConfirmAction(
+                    title: L10n.tr("backup.importAction", lang: language),
+                    isDestructive: true
+                ) {
                     importIncomingBackup()
                 }
             ]
@@ -290,97 +293,171 @@ struct iOSLibraryTab: View {
         favoritesOnly = false
     }
 
+    private var hasActiveFilter: Bool {
+        statusFilter != nil || platformFilter != nil || groupFilter != nil || favoritesOnly
+    }
+
+    private var activeFilterAccessibilityValue: String {
+        if let statusFilter {
+            return L10n.tr(statusFilter.labelKey, lang: language)
+        }
+        if favoritesOnly {
+            return L10n.tr("game.favorites", lang: language)
+        }
+        if let groupFilter, groupFilter.isLive {
+            return groupFilter.name
+        }
+        if let platformFilter {
+            return Presets.display(platformFilter, category: .platform, language: language)
+        }
+        return L10n.tr("library.all", lang: language)
+    }
+
     private var filterMenu: some View {
         Menu { filterMenuContents } label: {
-            Label(L10n.tr("library.filter", lang: language), systemImage: "line.3.horizontal.decrease")
+            if hasActiveFilter {
+                Label(L10n.tr("library.filter", lang: language), systemImage: "line.3.horizontal.decrease")
+                    .foregroundStyle(Color.accentColor)
+            } else {
+                Label(L10n.tr("library.filter", lang: language), systemImage: "line.3.horizontal.decrease")
+            }
         }
+        .tint(hasActiveFilter ? .accentColor : nil)
+        .accessibilityValue(activeFilterAccessibilityValue)
     }
 
     @ViewBuilder private var filterMenuContents: some View {
-            Button {
-                resetFilter()
-            } label: {
-                if statusFilter == nil && groupFilter == nil && platformFilter == nil && !favoritesOnly {
-                    Label(L10n.tr("library.all", lang: language), systemImage: "checkmark")
-                } else {
-                    Text(verbatim: L10n.tr("library.all", lang: language))
-                }
+        Toggle(
+            isOn: Binding(
+                get: { !hasActiveFilter },
+                set: { if $0 { resetFilter() } }
+            )
+        ) {
+            Label {
+                Text(verbatim: L10n.tr("library.all", lang: language))
+            } icon: {
+                Image(systemName: "books.vertical")
             }
+        }
 
-            Section(L10n.tr("game.status", lang: language)) {
-                ForEach(GameStatus.allCases) { s in
-                    Button {
-                        statusFilter = s
-                        groupFilter = nil
-                        platformFilter = nil
-                        favoritesOnly = false
-                    } label: {
-                        if statusFilter == s && groupFilter == nil && platformFilter == nil && !favoritesOnly {
-                            Label(L10n.tr(s.labelKey, lang: language), systemImage: "checkmark")
-                        } else {
-                            Text(verbatim: L10n.tr(s.labelKey, lang: language))
-                        }
-                    }
-                }
-            }
-
-            Section(L10n.tr("library.filterGroup", lang: language)) {
-                // 虚拟分组「我的最爱」常驻首位（与真实分组并存）。
-                Button {
-                    favoritesOnly = true
-                    statusFilter = nil
-                    groupFilter = nil
-                    platformFilter = nil
-                } label: {
-                    if favoritesOnly && statusFilter == nil && groupFilter == nil && platformFilter == nil {
-                        Label(L10n.tr("game.favorites", lang: language), systemImage: "checkmark")
-                    } else {
-                        Text(verbatim: L10n.tr("game.favorites", lang: language))
-                    }
-                }
-                ForEach(liveGroups) { group in
-                    Button {
-                        groupFilter = group
-                        statusFilter = nil
-                        platformFilter = nil
-                        favoritesOnly = false
-                    } label: {
-                        if groupFilter?.persistentModelID == group.persistentModelID && statusFilter == nil && platformFilter == nil && !favoritesOnly {
-                            Label(group.name, systemImage: "checkmark")
-                        } else {
-                            Text(verbatim: group.name)
-                        }
-                    }
-                }
-            }
-
-            Section(L10n.tr("library.filterPlatform", lang: language)) {
-                ForEach(platformsInUse, id: \.self) { platform in
-                    Button {
-                        platformFilter = platform
-                        statusFilter = nil
-                        groupFilter = nil
-                        favoritesOnly = false
-                    } label: {
-                        HStack(spacing: 8) {
-                            PlatformIcon(platform: platform, size: 16)
-                            Text(verbatim: Presets.display(platform, category: .platform, language: language))
-                            Spacer()
-                            if platformFilter == platform && statusFilter == nil && groupFilter == nil && !favoritesOnly {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(.secondary)
+        Section(L10n.tr("game.status", lang: language)) {
+            ForEach(GameStatus.allCases) { s in
+                Toggle(
+                    isOn: Binding(
+                        get: { statusFilter == s && groupFilter == nil && platformFilter == nil && !favoritesOnly },
+                        set: { isOn in
+                            if isOn {
+                                statusFilter = s
+                                groupFilter = nil
+                                platformFilter = nil
+                                favoritesOnly = false
+                            } else {
+                                resetFilter()
                             }
                         }
+                    )
+                ) {
+                    Label {
+                        Text(verbatim: L10n.tr(s.labelKey, lang: language))
+                    } icon: {
+                        Image(systemName: s.statusIcon)
                     }
                 }
             }
+        }
 
-            Divider()
-            Button {
-                showingGroupManager = true
-            } label: {
-                Label(L10n.tr("group.manage", lang: language), systemImage: "slider.horizontal.3")
+        Section(L10n.tr("library.filterGroup", lang: language)) {
+            // 虚拟分组「我的最爱」常驻首位（与真实分组并存）。
+            Toggle(
+                isOn: Binding(
+                    get: { favoritesOnly && statusFilter == nil && groupFilter == nil && platformFilter == nil },
+                    set: { isOn in
+                        if isOn {
+                            favoritesOnly = true
+                            statusFilter = nil
+                            groupFilter = nil
+                            platformFilter = nil
+                        } else {
+                            resetFilter()
+                        }
+                    }
+                )
+            ) {
+                Label {
+                    Text(verbatim: L10n.tr("game.favorites", lang: language))
+                } icon: {
+                    Image(systemName: "heart")
+                }
             }
+            ForEach(liveGroups) { group in
+                Toggle(
+                    isOn: Binding(
+                        get: {
+                            groupFilter?.persistentModelID == group.persistentModelID
+                                && statusFilter == nil && platformFilter == nil && !favoritesOnly
+                        },
+                        set: { isOn in
+                            if isOn {
+                                groupFilter = group
+                                statusFilter = nil
+                                platformFilter = nil
+                                favoritesOnly = false
+                            } else {
+                                resetFilter()
+                            }
+                        }
+                    )
+                ) {
+                    Label {
+                        Text(verbatim: group.name)
+                    } icon: {
+                        Image(systemName: "folder")
+                    }
+                }
+            }
+        }
+
+        if !platformsInUse.isEmpty {
+            Section(L10n.tr("library.filterPlatform", lang: language)) {
+                ForEach(platformsInUse, id: \.self) { platform in
+                    Toggle(
+                        isOn: Binding(
+                            get: {
+                                platformFilter == platform
+                                    && statusFilter == nil && groupFilter == nil && !favoritesOnly
+                            },
+                            set: { isOn in
+                                if isOn {
+                                    platformFilter = platform
+                                    statusFilter = nil
+                                    groupFilter = nil
+                                    favoritesOnly = false
+                                } else {
+                                    resetFilter()
+                                }
+                            }
+                        )
+                    ) {
+                        Label {
+                            Text(verbatim: Presets.display(platform, category: .platform, language: language))
+                        } icon: {
+                            PlatformIcon(platform: platform, size: 16)
+                        }
+                    }
+                }
+            }
+        }
+
+        Divider()
+        Button {
+            showingGroupManager = true
+        } label: {
+            Label {
+                Text(verbatim: L10n.tr("group.manage", lang: language))
+            } icon: {
+                Image(systemName: "folder.badge.gearshape")
+            }
+        }
     }
 }
 
@@ -400,25 +477,49 @@ struct iOSGroupManagerSheet: View {
         NavigationStack {
             Group {
                 if liveGroups.isEmpty {
-                    ContentUnavailableView(
-                        L10n.tr("group.noneAvailable", lang: language),
-                        systemImage: "folder"
-                    )
+                    ContentUnavailableView {
+                        Label {
+                            Text(verbatim: L10n.tr("group.noneAvailable", lang: language))
+                        } icon: {
+                            Image(systemName: "folder")
+                        }
+                    } description: {
+                        EmptyView()
+                    } actions: {
+                        Button {
+                            showingNewGroup = true
+                        } label: {
+                            Label {
+                                Text(verbatim: L10n.tr("group.newGroup", lang: language))
+                            } icon: {
+                                Image(systemName: "plus")
+                            }
+                        }
+                        .appPrimaryButton()
+                        .controlSize(.large)
+                    }
                 } else {
                     List {
                         ForEach(liveGroups) { group in
                             HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: group.name)
-                                        .font(.body)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(3)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Text(verbatim: L10n.tr("group.memberCount", [group.games.filter(\.isLive).count], lang: language))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                Button {
+                                    pickingGames = group
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: group.name)
+                                            .font(.body)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(3)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Text(verbatim: L10n.tr("group.memberCount", [group.games.filter(\.isLive).count], lang: language))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                                .accessibilityHint(L10n.tr("group.pickGames", lang: language))
 
                                 Menu {
                                     Button {
@@ -429,7 +530,7 @@ struct iOSGroupManagerSheet: View {
                                     Button {
                                         pickingGames = group
                                     } label: {
-                                        Label(L10n.tr("group.pickGames", lang: language), systemImage: "checkmark.square")
+                                        Label(L10n.tr("group.pickGames", lang: language), systemImage: "checklist")
                                     }
                                     Divider()
                                     Button(role: .destructive) {
@@ -440,11 +541,11 @@ struct iOSGroupManagerSheet: View {
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 44, height: 44)
+                                        .frame(width: 44, height: 44, alignment: .trailing)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel(L10n.tr("common.edit", lang: language))
+                                .accessibilityLabel(L10n.tr("common.moreActions", lang: language))
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
@@ -467,16 +568,17 @@ struct iOSGroupManagerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(L10n.tr("common.done", lang: language)) { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingNewGroup = true
                     } label: {
                         Label(L10n.tr("group.newGroup", lang: language), systemImage: "plus")
                     }
-                    .help(L10n.tr("group.newGroup", lang: language))
                 }
+                .keepsVisibleWhenPossible()
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.tr("common.done", lang: language)) { dismiss() }
+                }
+                .keepsVisibleWhenPossible()
             }
         }
         .sheet(isPresented: $showingNewGroup) { NewGroupSheet() }

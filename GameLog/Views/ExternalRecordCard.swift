@@ -81,10 +81,10 @@ struct ExternalStatCell: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(verbatim: value ?? "—")
-                .font(.system(size: 12, weight: .medium))
+                .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

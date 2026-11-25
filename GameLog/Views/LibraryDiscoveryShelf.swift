@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Content-led discovery, using the same artwork and badge rules as the full library.
-struct LibraryDiscoveryShelf: View {
+struct LibraryDiscoveryShelf<CardMenu: View>: View {
     @Environment(\.appLanguageCode) private var language
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(iOS)
@@ -11,6 +11,21 @@ struct LibraryDiscoveryShelf: View {
     let games: [Game]
     var landscape = false
     var onSelect: (Game) -> Void
+    var cardMenu: ((Game) -> CardMenu)?
+
+    init(
+        title: String,
+        games: [Game],
+        landscape: Bool = false,
+        onSelect: @escaping (Game) -> Void,
+        @ViewBuilder cardMenu: @escaping (Game) -> CardMenu
+    ) {
+        self.title = title
+        self.games = games
+        self.landscape = landscape
+        self.onSelect = onSelect
+        self.cardMenu = cardMenu
+    }
 
     private var isCompactHeight: Bool {
         #if os(iOS)
@@ -30,38 +45,47 @@ struct LibraryDiscoveryShelf: View {
         VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             Text(verbatim: title)
                 .font(isCompactHeight ? .title3.bold() : .title2.bold())
+                .accessibilityAddTraits(.isHeader)
             if landscape, games.count == 1, let game = games.first, game.isLive {
-                Button { onSelect(game) } label: {
-                    singleLandscapeCard(game)
-                }
-                .buttonStyle(PressFeedbackButtonStyle())
+                applyingCardMenu(
+                    to: Button { onSelect(game) } label: {
+                        singleLandscapeCard(game)
+                    }
+                    .buttonStyle(PressFeedbackButtonStyle()),
+                    for: game,
+                    previewCornerRadius: 12
+                )
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(games) { game in
                             if game.isLive {
-                                Button { onSelect(game) } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        artwork(game, cornerRadius: 12)
-                                            .overlay(alignment: .topTrailing) {
-                                                if !isCompactHeight && !dynamicTypeSize.isAccessibilitySize {
-                                                    GameBadge(game: game, style: .glass, onPlaceholder: !hasArtwork(game))
-                                                        .padding(8)
+                                applyingCardMenu(
+                                    to: Button { onSelect(game) } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            artwork(game, cornerRadius: 12)
+                                                .overlay(alignment: .topTrailing) {
+                                                    if !isCompactHeight && !dynamicTypeSize.isAccessibilitySize {
+                                                        GameBadge(game: game, style: .glass, onPlaceholder: !hasArtwork(game))
+                                                            .padding(8)
+                                                    }
                                                 }
-                                            }
-                                        Text(verbatim: game.displayName(for: language))
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2,
-                                                       reservesSpace: !dynamicTypeSize.isAccessibilitySize)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        GamePlatformIcons(platforms: game.platformList, maxCount: 3)
+                                            Text(verbatim: game.displayName(for: language))
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2,
+                                                           reservesSpace: !dynamicTypeSize.isAccessibilitySize)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            GamePlatformIcons(platforms: game.platformList, maxCount: 3)
+                                        }
+                                        .frame(width: horizontalItemWidth, alignment: .leading)
+                                        .contentShape(Rectangle())
                                     }
-                                    .frame(width: horizontalItemWidth, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PressFeedbackButtonStyle())
+                                    .buttonStyle(PressFeedbackButtonStyle()),
+                                    for: game,
+                                    previewCornerRadius: 12
+                                )
                             }
                         }
                     }
@@ -72,11 +96,32 @@ struct LibraryDiscoveryShelf: View {
     }
 
     @ViewBuilder
+    private func applyingCardMenu<Content: View>(
+        to content: Content,
+        for game: Game,
+        previewCornerRadius: CGFloat
+    ) -> some View {
+        if let cardMenu {
+            #if os(iOS)
+            content
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: previewCornerRadius, style: .continuous))
+                .contextMenu { cardMenu(game) }
+            #else
+            content
+                .contextMenu { cardMenu(game) }
+            #endif
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder
     private func singleLandscapeCard(_ game: Game) -> some View {
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         if dynamicTypeSize.isAccessibilitySize {
             // Stack artwork above text at accessibility sizes so titles keep full width.
             VStack(alignment: .leading, spacing: 10) {
-                artwork(game, cornerRadius: 10)
+                artwork(game, cornerRadius: 8)
                     .frame(maxWidth: .infinity)
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -92,15 +137,18 @@ struct LibraryDiscoveryShelf: View {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .appCardSurface()
+            .background(cardShape.fill(Color.semantic(.controlBackground)))
+            .clipShape(cardShape)
+            .contentShape(cardShape)
         } else {
             // Compact single-item thumbnail keeps crisp framing without overlaying a 22pt badge.
             HStack(spacing: isCompactHeight ? 12 : 14) {
-                artwork(game, cornerRadius: 10)
+                artwork(game, cornerRadius: 8)
                     .frame(width: isCompactHeight ? 88 : 108)
                 VStack(alignment: .leading, spacing: isCompactHeight ? 4 : 6) {
                     Text(verbatim: game.displayName(for: language))
@@ -114,10 +162,13 @@ struct LibraryDiscoveryShelf: View {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .padding(isCompactHeight ? 10 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .appCardSurface()
+            .background(cardShape.fill(Color.semantic(.controlBackground)))
+            .clipShape(cardShape)
+            .contentShape(cardShape)
         }
     }
 
@@ -140,10 +191,26 @@ struct LibraryDiscoveryShelf: View {
                     Image(systemName: "gamecontroller")
                         .font(isCompactHeight ? .title2 : .largeTitle)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
             }
             .clipShape(shape)
             .overlay(shape.strokeBorder(.quaternary, lineWidth: 0.5))
+    }
+}
+
+extension LibraryDiscoveryShelf where CardMenu == EmptyView {
+    init(
+        title: String,
+        games: [Game],
+        landscape: Bool = false,
+        onSelect: @escaping (Game) -> Void
+    ) {
+        self.title = title
+        self.games = games
+        self.landscape = landscape
+        self.onSelect = onSelect
+        self.cardMenu = nil
     }
 }
 
@@ -162,10 +229,12 @@ struct LibrarySidebarRow: View {
                         if let image = game.coverImage {
                             Image(appImage: image).resizable().scaledToFit()
                         } else {
-                            Image(systemName: "gamecontroller").foregroundStyle(.secondary)
+                            Image(systemName: "gamecontroller")
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: game.displayName(for: language))
                         .font(.subheadline.weight(.semibold))

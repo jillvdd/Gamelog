@@ -11,43 +11,76 @@ enum SidebarItem: Hashable {
     case stats
 }
 
-/// 侧边栏状态行图标。
-private extension GameStatus {
-    var sidebarIcon: String {
-        switch self {
-        case .backlog: "bookmark"
-        case .playing: "play.circle"
-        case .paused: "pause.circle"
-        case .dropped: "xmark.circle"
-        case .longRunning: "infinity"
-        case .completed: "checkmark.circle"
-        // catch-all 档位（自动建库的条目落在这里，等用户自己去分）→ 与 `StatusStyle.statusIcon` 一致。
-        case .unclassified: "questionmark.circle"
-        }
+/// 侧边栏折叠分区头的轻量悬停/按压样式（状态与环境放在内部 View 上）。
+private struct SidebarSectionHeaderButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SidebarSectionHeaderButtonBody(configuration: configuration)
+    }
+}
+
+private struct SidebarSectionHeaderButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @State private var isHovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var backgroundOpacity: Double {
+        guard isEnabled else { return 0 }
+        if configuration.isPressed { return 0.10 }
+        if isHovering { return 0.06 }
+        return 0
+    }
+
+    var body: some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(backgroundOpacity))
+            )
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { isHovering = $0 }
     }
 }
 
 /// 可折叠 section 的 header：系统小字样式 + 前置折叠 chevron（展开朝下、收起朝右，Finder 惯例），
 /// 整行可点切换。原生 `Section(isExpanded:)` 在 macOS 27 beta 侧边栏上不出 chevron，故自绘。
 private struct SidebarSectionHeader: View {
+    @Environment(\.appLanguageCode) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let isExpanded: Bool
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if reduceMotion {
+                action()
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    action()
+                }
+            }
+        } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 10)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                Text(title)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isExpanded)
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
                 Spacer(minLength: 0)
             }
-            .contentShape(Rectangle())
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
         }
-        .buttonStyle(.plain)
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
+        .buttonStyle(SidebarSectionHeaderButtonStyle())
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(L10n.tr(isExpanded ? "common.expanded" : "common.collapsed", lang: language))
     }
 }
 
@@ -114,13 +147,13 @@ struct RootView: View {
                 Section {
                     if statusExpanded {
                         ForEach(GameStatus.allCases) { status in
-                            Label(L10n.tr(status.labelKey, lang: language), systemImage: status.sidebarIcon)
+                            Label(L10n.tr(status.labelKey, lang: language), systemImage: status.statusIcon)
                                 .tag(SidebarItem.status(status))
                         }
                     }
                 } header: {
                     SidebarSectionHeader(title: L10n.tr("game.status", lang: language), isExpanded: statusExpanded) {
-                        withAnimation(.easeInOut(duration: 0.2)) { statusExpanded.toggle() }
+                        statusExpanded.toggle()
                     }
                 }
                 if !platformsInUse.isEmpty {
@@ -141,7 +174,7 @@ struct RootView: View {
                         }
                     } header: {
                         SidebarSectionHeader(title: L10n.tr("library.platforms", lang: language), isExpanded: platformsExpanded) {
-                            withAnimation(.easeInOut(duration: 0.2)) { platformsExpanded.toggle() }
+                            platformsExpanded.toggle()
                         }
                     }
                 }
@@ -149,22 +182,23 @@ struct RootView: View {
                 // 分区只在有真实分组时才在最爱下方列出。
                 Section {
                     if groupsExpanded {
-                        Label(L10n.tr("game.favorites", lang: language), systemImage: "heart.fill")
+                        Label(L10n.tr("game.favorites", lang: language), systemImage: "heart")
                             .tag(SidebarItem.favorites)
                         ForEach(liveGroups) { group in
                             Label(group.name, systemImage: "folder")
                                 .tag(SidebarItem.group(group))
                                 .contextMenu {
                                     Button {
-                                        pickingGamesGroup = group
-                                    } label: {
-                                        Label(L10n.tr("group.pickGames", lang: language), systemImage: "checkmark.square")
-                                    }
-                                    Button {
                                         renameGroup = group
                                     } label: {
                                         Label(L10n.tr("group.rename", lang: language), systemImage: "pencil")
                                     }
+                                    Button {
+                                        pickingGamesGroup = group
+                                    } label: {
+                                        Label(L10n.tr("group.pickGames", lang: language), systemImage: "checklist")
+                                    }
+                                    Divider()
                                     Button(role: .destructive) {
                                         deleteGroup = group
                                     } label: {
@@ -177,12 +211,12 @@ struct RootView: View {
                         }
                     }
                 } header: {
-                        SidebarSectionHeader(title: L10n.tr("game.groups", lang: language), isExpanded: groupsExpanded) {
-                            withAnimation(.easeInOut(duration: 0.2)) { groupsExpanded.toggle() }
-                        }
+                    SidebarSectionHeader(title: L10n.tr("sidebar.groups", lang: language), isExpanded: groupsExpanded) {
+                        groupsExpanded.toggle()
                     }
+                }
                 Section {
-                    Label(L10n.tr("library.stats", lang: language), systemImage: "chart.bar.fill")
+                    Label(L10n.tr("library.stats", lang: language), systemImage: "chart.bar")
                         .tag(SidebarItem.stats)
                 }
             }
@@ -200,24 +234,44 @@ struct RootView: View {
                     if !avatarFile.isEmpty, let avatar = UserCustomization.avatarImage() {
                         Image(appImage: avatar)
                             .resizable()
+                            .scaledToFill()
                             .frame(width: 32, height: 32)
                             .clipShape(Circle())
+                            .accessibilityHidden(true)
                     }
                     let name = username.trimmingCharacters(in: .whitespaces)
                     if !name.isEmpty {
                         Text(verbatim: name)
                             .font(.system(size: 13, weight: .medium))
                             .lineLimit(1)
+                            .layoutPriority(1)
                     }
                     // 头像/用户名靠左，「新建分组」推到右端。
                     Spacer(minLength: 0)
-                    Button {
-                        showingNewGroup = true
-                    } label: {
-                        Label(L10n.tr("group.newGroup", lang: language), systemImage: "plus")
+                    ViewThatFits(in: .horizontal) {
+                        Button {
+                            showingNewGroup = true
+                        } label: {
+                            Label {
+                                Text(verbatim: L10n.tr("group.newGroup", lang: language))
+                                    .lineLimit(1)
+                            } icon: {
+                                Image(systemName: "plus")
+                            }
+                        }
+                        .appStandardButton()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help(L10n.tr("group.newGroup", lang: language))
+
+                        Button {
+                            showingNewGroup = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .appStandardButton()
+                        .accessibilityLabel(L10n.tr("group.newGroup", lang: language))
+                        .help(L10n.tr("group.newGroup", lang: language))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -324,6 +378,9 @@ struct RenameGroupSheet: View {
     /// `isLive` 守卫之后装填。
     @State private var name = ""
     @State private var didLoad = false
+    #if !os(macOS)
+    @FocusState private var isFocused: Bool
+    #endif
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
     /// 重名判定要滤掉死分组：整库替换后 `@Query` 会滞后一帧，读死分组的 `name` 即 fatal。
@@ -341,6 +398,9 @@ struct RenameGroupSheet: View {
                 Color.clear.onAppear { dismiss() }
             }
         }
+        #if !os(macOS)
+        .presentationDetents([.medium])
+        #endif
         .onAppear {
             // 装填前再挡一道 `isLive`：`onAppear` 挂在 Group 上，死分支也会触发，
             // 那时 `group.name` 就是读已销毁模型（见 `GameGroup.isLive`）。
@@ -352,21 +412,28 @@ struct RenameGroupSheet: View {
 
     private var content: some View {
         #if os(macOS)
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
             LText("group.rename")
                 .font(.headline)
-            BorderedTextField(text: $name, placeholder: L10n.tr("group.name", lang: language))
-                .frame(width: 280)
+            BorderedTextField(
+                text: $name,
+                placeholder: L10n.tr("group.name", lang: language),
+                onSubmit: { saveRename() }
+            )
+            .frame(maxWidth: .infinity)
             // 固定高度占位，避免错误出现时窗口跳动
             Text(verbatim: isDuplicate ? L10n.tr("group.nameExists", lang: language) : " ")
                 .font(.caption)
                 .foregroundStyle(.red)
                 .lineLimit(1)
-            HStack {
+            HStack(spacing: 12) {
+                Spacer()
                 Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .appStandardButton()
                 Button(L10n.tr("common.save", lang: language)) { saveRename() }
                     .keyboardShortcut(.defaultAction)
+                    .appPrimaryButton()
                     .disabled(trimmed.isEmpty || isDuplicate)
             }
         }
@@ -377,6 +444,7 @@ struct RenameGroupSheet: View {
             Form {
                 Section {
                     TextField(L10n.tr("group.name", lang: language), text: $name)
+                        .focused($isFocused)
                         .submitLabel(.done)
                         .onSubmit {
                             if !trimmed.isEmpty && !isDuplicate { saveRename() }
@@ -388,6 +456,7 @@ struct RenameGroupSheet: View {
                     }
                 }
             }
+            .onAppear { isFocused = true }
             .navigationTitle(L10n.tr("group.rename", lang: language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -396,7 +465,6 @@ struct RenameGroupSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.tr("common.save", lang: language)) { saveRename() }
-                        .fontWeight(.semibold)
                         .disabled(trimmed.isEmpty || isDuplicate)
                 }
             }
@@ -405,6 +473,7 @@ struct RenameGroupSheet: View {
     }
 
     private func saveRename() {
+        guard !trimmed.isEmpty, !isDuplicate else { return }
         Persistence.perform {
             guard group.isLive else { return }
             group.name = trimmed

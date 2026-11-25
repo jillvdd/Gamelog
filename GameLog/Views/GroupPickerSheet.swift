@@ -52,9 +52,14 @@ struct GroupPickerSheet: View {
                                 Text(verbatim: group.name)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .help(group.name)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 320)
             }
@@ -63,6 +68,7 @@ struct GroupPickerSheet: View {
                 Spacer()
                 Button(L10n.tr("common.done", lang: language)) { dismiss() }
                     .keyboardShortcut(.defaultAction)
+                    .appPrimaryButton()
             }
         }
         .padding(20)
@@ -81,11 +87,29 @@ struct GroupPickerSheet: View {
                     List {
                         Section {
                             ForEach(liveGroups) { group in
-                                Toggle(isOn: binding(for: group)) {
-                                    Text(verbatim: group.name)
-                                        .lineLimit(3)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                let membership = binding(for: group)
+                                let selected = membership.wrappedValue
+                                Button {
+                                    membership.wrappedValue = !selected
+                                } label: {
+                                    HStack {
+                                        Text(verbatim: group.name)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(3)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 12)
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .font(.body.weight(.semibold))
+                                                .foregroundStyle(Color.accentColor)
+                                                .accessibilityHidden(true)
+                                        }
+                                    }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
+                                .tint(.primary)
+                                .accessibilityAddTraits(selected ? .isSelected : [])
                             }
                         } header: {
                             Text(verbatim: game.displayName(for: language))
