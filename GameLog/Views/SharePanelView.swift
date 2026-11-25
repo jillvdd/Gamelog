@@ -542,9 +542,8 @@ struct SharePanelView: View {
     private var compactOverviewSelectionTab: some View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    modeSegment
-                        .frame(width: liveGroups.isEmpty ? 132 : 156)
+                modeSegment
+                if mode != .stats {
                     searchField
                 }
                 if mode == .games {
