@@ -110,11 +110,24 @@ enum ExternalAccountBinder {
                 titleLocale: titleLocale,
                 in: context)
 
-            try AccountCredentialStore.set(sessionToken, kind: .nintendoSessionToken,
-                                           provider: .nintendo, localId: outcome.account.localId)
+            do {
+                try AccountCredentialStore.set(sessionToken, kind: .nintendoSessionToken,
+                                               provider: .nintendo, localId: outcome.account.localId)
+            } catch {
+                context.rollback()
+                throw error
+            }
             outcome.account.credentialState = .active
             outcome.account.credentialExpiresAt = nil   // 会话 token 无明确到期字段，不编
-            BackupDirty.mark(); try saveOrRollback(context)
+            BackupDirty.mark()
+            do {
+                try saveOrRollback(context)
+            } catch {
+                if outcome.isNew {
+                    try? AccountCredentialStore.deleteAll(provider: .nintendo, localId: outcome.account.localId)
+                }
+                throw error
+            }
             return outcome
         } catch let error as ExternalAPIError {
             throw AccountLinkError.service(error)
@@ -164,22 +177,38 @@ enum ExternalAccountBinder {
                 titleLocale: titleLocale,
                 in: context)
 
-            try AccountCredentialStore.set(npsso, kind: .psnNPSSO,
-                                           provider: .playstation, localId: outcome.account.localId)
-            // 重新绑定时旧的 refresh_token 可能是作废了的：先删干净，再按这次的结果写。
-            // 留着一条旧 token 的话，下次同步会先拿它去换 —— 白撞一次才落回 NPSSO。
-            try AccountCredentialStore.delete(kind: .psnRefreshToken,
-                                              provider: .playstation, localId: outcome.account.localId)
-            if let token = captured.value, !token.isEmpty {
-                try AccountCredentialStore.set(token, kind: .psnRefreshToken,
+            do {
+                try AccountCredentialStore.set(npsso, kind: .psnNPSSO,
                                                provider: .playstation, localId: outcome.account.localId)
+                // 重新绑定时旧的 refresh_token 可能是作废了的：先删干净，再按这次的结果写。
+                // 留着一条旧 token 的话，下次同步会先拿它去换 —— 白撞一次才落回 NPSSO。
+                try AccountCredentialStore.delete(kind: .psnRefreshToken,
+                                                  provider: .playstation, localId: outcome.account.localId)
+                if let token = captured.value, !token.isEmpty {
+                    try AccountCredentialStore.set(token, kind: .psnRefreshToken,
+                                                   provider: .playstation, localId: outcome.account.localId)
+                }
+            } catch {
+                if outcome.isNew {
+                    try? AccountCredentialStore.deleteAll(provider: .playstation, localId: outcome.account.localId)
+                }
+                context.rollback()
+                throw error
             }
 
             outcome.account.credentialState = .active
             // ⚠️ `credentialExpiresAt` 这里**不写**：`PSNIdentity` 不含到期信息，
             //    真正的到期时间要等第一次同步换 token 时才拿到。宁可不显示，也不编一个日期。
             outcome.account.credentialExpiresAt = nil
-            BackupDirty.mark(); try saveOrRollback(context)
+            BackupDirty.mark()
+            do {
+                try saveOrRollback(context)
+            } catch {
+                if outcome.isNew {
+                    try? AccountCredentialStore.deleteAll(provider: .playstation, localId: outcome.account.localId)
+                }
+                throw error
+            }
             return outcome
         } catch let error as ExternalAPIError {
             throw AccountLinkError.service(error)
@@ -229,14 +258,27 @@ enum ExternalAccountBinder {
                 titleLocale: titleLocale,
                 in: context)
 
-            try AccountCredentialStore.set(apiKey, kind: .xboxAPIKey,
-                                           provider: .xbox, localId: outcome.account.localId)
+            do {
+                try AccountCredentialStore.set(apiKey, kind: .xboxAPIKey,
+                                               provider: .xbox, localId: outcome.account.localId)
+            } catch {
+                context.rollback()
+                throw error
+            }
 
             outcome.account.credentialState = .active
             // ⚠️ `credentialExpiresAt` **不写**：这个 key 的语义是「长期有效、不轮换」，
             //    服务端也从不回报任何到期信息。宁可不显示，也不编一个日期。
             outcome.account.credentialExpiresAt = nil
-            BackupDirty.mark(); try saveOrRollback(context)
+            BackupDirty.mark()
+            do {
+                try saveOrRollback(context)
+            } catch {
+                if outcome.isNew {
+                    try? AccountCredentialStore.deleteAll(provider: .xbox, localId: outcome.account.localId)
+                }
+                throw error
+            }
             return outcome
         } catch let error as ExternalAPIError {
             throw AccountLinkError.service(error)
@@ -251,6 +293,22 @@ enum ExternalAccountBinder {
     /// owner 键，于是凭证会**永久残留**在钥匙串里（用户以为解绑了，其实没有）。
     /// 记录本身随账号级联删除（`LinkedAccount.records` 是 `.cascade`）。
     static func unbind(_ account: LinkedAccount, in context: ModelContext) throws {
+        let allRecords = try context.fetch(FetchDescriptor<ExternalGameRecord>())
+        let accountID = account.persistentModelID
+        let providerRaw = account.providerRaw
+        let externalAccountId = account.externalAccountId
+        let matchesAccount: (ExternalGameRecord) -> Bool = { record in
+            record.account?.persistentModelID == accountID
+                || (record.providerRaw == providerRaw && record.externalAccountId == externalAccountId)
+        }
+        let otherReferenced = Set(
+            allRecords.filter { !matchesAccount($0) }.compactMap { $0.liveGame?.persistentModelID }
+        )
+        for record in allRecords where matchesAccount(record) {
+            if let game = record.liveGame, !otherReferenced.contains(game.persistentModelID) {
+                game.isAutoCreated = false
+            }
+        }
         try AccountCredentialStore.deleteAll(provider: account.provider, localId: account.localId)
         context.delete(account)
         BackupDirty.mark(); try saveOrRollback(context)
@@ -297,21 +355,19 @@ enum ExternalAccountBinder {
 
         let providerRaw = account.providerRaw
         let externalAccountId = account.externalAccountId
-        let records = try context.fetch(FetchDescriptor<ExternalGameRecord>())
-            .filter { $0.providerRaw == providerRaw && $0.externalAccountId == externalAccountId }
+        let allRecords = try context.fetch(FetchDescriptor<ExternalGameRecord>())
+        let isTarget: (ExternalGameRecord) -> Bool = {
+            $0.providerRaw == providerRaw && $0.externalAccountId == externalAccountId
+        }
+        let records = allRecords.filter(isTarget)
+        let otherReferenced = Set(
+            allRecords.filter { !isTarget($0) }.compactMap { $0.liveGame?.persistentModelID }
+        )
 
-        // 先收集候选 Game（在删记录之前收集 —— 删完关系就断了）。
-        //
-        // ⚠️ 一个 Game 可能挂着**不止一条**记录：脏数据里两个导入批次各建了一套记录，
-        // 而其中一套会被强键（titleId）自动关联到另一套建出来的那个 Game 上。那时
-        // 「哪个 firstSeenAt 算它自己的」不能取先遇到的那条 —— 必须把**全部**时间戳都留着，
-        // 只要有一条与 `game.createdAt` 同秒就成立（`ImportCoordinator` 用同一个 `now`
-        // 建记录和建库条目，见 `isPristineImportGame`）。
-        // 取第一条会漏判：真机上因此留下了一个没被清掉的导入条目。
         var slotByGame: [PersistentIdentifier: Int] = [:]
         var candidates: [(game: Game, firstSeenAts: [Date])] = []
         for record in records {
-            guard let game = record.game else { continue }
+            guard let game = record.liveGame else { continue }
             let id = game.persistentModelID
             if let index = slotByGame[id] {
                 candidates[index].firstSeenAts.append(record.firstSeenAt)
@@ -327,6 +383,10 @@ enum ExternalAccountBinder {
         }
 
         for candidate in candidates {
+            if otherReferenced.contains(candidate.game.persistentModelID) {
+                report.keptGames += 1
+                continue
+            }
             let pristine = candidate.firstSeenAts.contains {
                 isPristineImportGame(candidate.game, recordFirstSeenAt: $0)
             }

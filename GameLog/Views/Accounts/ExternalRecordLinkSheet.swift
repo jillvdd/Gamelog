@@ -290,6 +290,7 @@ struct ExternalRecordLinkSheet: View {
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
+            guard record.isLive, game.isLive else { return }
             let previous = record.liveGame
             GameMerger.bind(record, to: game)
             guard Persistence.commit(context) else { return }
@@ -305,6 +306,7 @@ struct ExternalRecordLinkSheet: View {
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
+            guard record.isLive else { return }
             let previous = record.liveGame
             GameMerger.unbind(record)
             guard Persistence.commit(context) else { return }
@@ -339,6 +341,7 @@ struct ExternalRecordLinkSheet: View {
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
+            guard record.isLive else { return }
             GameMerger.setIgnored(ignored, on: record)
             guard Persistence.commit(context) else { return }
 

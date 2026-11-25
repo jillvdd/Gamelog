@@ -79,7 +79,11 @@ struct PSNTrophyService {
 
             if titles.isEmpty { break }
             if collected.count == countBefore { break }   // 服务端在原地打转
-            offset += PSNAPI.trophyPageSize
+            if let next = page.nextOffset.flatMap({ $0.isFinite ? Int($0.rounded()) : nil }), next > offset {
+                offset = next
+            } else {
+                offset += PSNAPI.trophyPageSize
+            }
 
             let total = Int((page.totalItemCount ?? 0).rounded())
             if total > 0, collected.count >= total { break }
@@ -197,9 +201,8 @@ struct PSNTrophyService {
 
             do {
                 out.merge(try await fetchBatch(batch, bearer: bearer)) { _, new in new }
-            } catch let error as ExternalAPIError where error == .authExpired {
-                throw error   // 凭证失效要原样上去触发重取，不能被下面吞掉
             } catch {
+                if Self.isGlobalError(error) { throw error }
                 lastError = error
                 out.merge(try await fetchIndividually(batch, bearer: bearer)) { _, new in new }
             }
@@ -207,6 +210,17 @@ struct PSNTrophyService {
 
         if attemptedBatches > 0, out.isEmpty, let lastError { throw lastError }
         return out
+    }
+
+    private static func isGlobalError(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        guard let api = error as? ExternalAPIError else { return false }
+        switch api {
+        case .authExpired, .network, .rateLimited, .server:
+            return true
+        case .invalidCredential, .apiChanged, .http, .decoding, .internalFailure:
+            return false
+        }
     }
 
     /// 一批被拒时逐条重试。
@@ -220,9 +234,8 @@ struct PSNTrophyService {
         for id in ids {
             do {
                 out.merge(try await fetchBatch([id], bearer: bearer)) { _, new in new }
-            } catch let error as ExternalAPIError where error == .authExpired {
-                throw error
             } catch {
+                if Self.isGlobalError(error) { throw error }
                 continue   // 这一个 id 取不到就跳过；「全都没拿到」由 `runBatches` 判定
             }
         }

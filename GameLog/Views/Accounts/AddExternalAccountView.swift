@@ -49,6 +49,7 @@ struct AddExternalAccountView: View {
     @State private var loginRequest: NintendoLoginRequest?
     /// 系统登录会话必须被强引用持有，否则会被立刻释放、回调永不回来。
     @State private var authSession: NintendoWebAuthSession?
+    @State private var activeTask: Task<Void, Never>?
 
     init(initialProvider: AccountProvider = .nintendo,
          onLinked: ((LinkedAccount) -> Void)? = nil) {
@@ -123,10 +124,14 @@ struct AddExternalAccountView: View {
         .navigationTitle(L10n.tr("account.add.title", lang: language))
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.tr("common.cancel", lang: language)) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                Button(L10n.tr("common.cancel", lang: language)) {
+                    cancelPending()
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
             }
         }
+        .onDisappear { cancelPending() }
         .overlay {
             if busy {
                 ProgressView(L10n.tr("account.add.connecting", lang: language))
@@ -300,22 +305,29 @@ struct AddExternalAccountView: View {
 
     // MARK: - 动作
 
+    private func cancelPending() {
+        activeTask?.cancel()
+        activeTask = nil
+        authSession?.cancel()
+        authSession = nil
+        busy = false
+    }
+
     private func startNintendoLogin() {
         errorKey = nil
+        activeTask?.cancel()
         do {
             let request = try ExternalAccountBinder.makeNintendoLoginRequest()
             loginRequest = request
             let session = NintendoWebAuthSession()
             authSession = session
             busy = true
-            Task { @MainActor in
+            activeTask = Task { @MainActor in
                 let callback = await session.start(url: request.url,
                                                    callbackURLScheme: NintendoAPI.callbackURLScheme)
                 busy = false
                 authSession = nil
-                // nil = 用户取消 / 会话没起来。两种情况都不该报错刷屏：
-                // 取消是用户的正当选择，而没起来时手工粘贴那条路仍然可用。
-                guard let callback else { return }
+                guard !Task.isCancelled, let callback else { return }
                 completeNintendo(callback: callback)
             }
         } catch let error as ExternalAPIError {
@@ -330,14 +342,18 @@ struct AddExternalAccountView: View {
         let raw = callback.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return }
         errorKey = nil
+        activeTask?.cancel()
         busy = true
-        Task { @MainActor in
+        activeTask = Task { @MainActor in
             do {
                 let outcome = try await ExternalAccountBinder.completeNintendoLogin(
                     callback: raw, request: request, in: context,
                     language: AppLanguage(localeCode: language),
                     titleLocale: titleLocale)
+                guard !Task.isCancelled else { busy = false; return }
                 finish(with: outcome)
+            } catch is CancellationError {
+                busy = false
             } catch let error as AccountLinkError {
                 busy = false
                 errorKey = error.messageKey
@@ -351,13 +367,17 @@ struct AddExternalAccountView: View {
     private func linkPlayStation() {
         let raw = npsso.trimmingCharacters(in: .whitespacesAndNewlines)
         errorKey = nil
+        activeTask?.cancel()
         busy = true
-        Task { @MainActor in
+        activeTask = Task { @MainActor in
             do {
                 let outcome = try await ExternalAccountBinder.linkPlayStation(
                     npsso: raw, in: context, language: AppLanguage(localeCode: language),
                     titleLocale: titleLocale)
+                guard !Task.isCancelled else { busy = false; return }
                 finish(with: outcome)
+            } catch is CancellationError {
+                busy = false
             } catch let error as AccountLinkError {
                 busy = false
                 errorKey = error.messageKey
@@ -371,13 +391,17 @@ struct AddExternalAccountView: View {
     private func linkXbox() {
         let raw = xboxAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         errorKey = nil
+        activeTask?.cancel()
         busy = true
-        Task { @MainActor in
+        activeTask = Task { @MainActor in
             do {
                 let outcome = try await ExternalAccountBinder.linkXbox(
                     apiKey: raw, in: context, language: AppLanguage(localeCode: language),
                     titleLocale: titleLocale)
+                guard !Task.isCancelled else { busy = false; return }
                 finish(with: outcome)
+            } catch is CancellationError {
+                busy = false
             } catch let error as AccountLinkError {
                 busy = false
                 errorKey = error.messageKey
@@ -390,6 +414,7 @@ struct AddExternalAccountView: View {
 
     /// 绑定成功：先把手里的凭证原料擦掉，再交回给上层。
     private func finish(with outcome: ExternalAccountBinder.LinkOutcome) {
+        activeTask = nil
         npsso = ""
         xboxAPIKey = ""
         pastedCallback = ""
@@ -420,21 +445,39 @@ struct AddExternalAccountView: View {
 @MainActor
 final class NintendoWebAuthSession: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?
+    private var continuation: CheckedContinuation<String?, Never>?
+
+    private func finish(_ value: String?) {
+        session = nil
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(returning: value)
+    }
 
     func start(url: URL, callbackURLScheme: String) async -> String? {
         await withCheckedContinuation { continuation in
+            self.continuation = continuation
             let session = ASWebAuthenticationSession(url: url,
-                                                     callbackURLScheme: callbackURLScheme) { callback, _ in
+                                                     callbackURLScheme: callbackURLScheme) { [weak self] callback, _ in
                 // 用户取消时走 error 分支、callback 为 nil —— 与「会话没起来」同一种收场。
-                continuation.resume(returning: callback?.absoluteString)
+                Task { @MainActor [weak self] in
+                    self?.finish(callback?.absoluteString)
+                }
             }
             session.presentationContextProvider = self
             // 与浏览器共用 cookie：已经登过任天堂账号的用户不必再登一次。
             // 共用的是**浏览器的** cookie，不是我们的 —— 任天堂密码从头到尾没进过本应用。
             session.prefersEphemeralWebBrowserSession = false
             self.session = session
-            session.start()
+            if !session.start() {
+                finish(nil)
+            }
         }
+    }
+
+    func cancel() {
+        session?.cancel()
+        finish(nil)
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

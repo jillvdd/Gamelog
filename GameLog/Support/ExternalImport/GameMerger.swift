@@ -117,25 +117,34 @@ enum GameMerger {
     @discardableResult
     static func merge(_ source: Game, into target: Game, in context: ModelContext,
                       now: Date = .now) -> MergeReport {
-        guard source.persistentModelID != target.persistentModelID else { return MergeReport() }
+        guard source.isLive, target.isLive, source.persistentModelID != target.persistentModelID else {
+            return MergeReport()
+        }
+        let sourceID = source.persistentModelID
         var report = MergeReport()
 
-        // ① 先搬子对象。
-        //    遍历的是数组的值拷贝，所以边搬边改不会打断循环。
-        for completion in source.completions {
+        // ① Fetch children directly instead of reading SwiftData inverse arrays, which may lag
+        // behind recent saves from background @ModelActor contexts.
+        let completions = ((try? context.fetch(FetchDescriptor<Completion>())) ?? [])
+            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
+        for completion in completions {
             completion.game = target
             report.completions += 1
         }
-        for copy in source.copies {
+        let copies = ((try? context.fetch(FetchDescriptor<PhysicalCopy>())) ?? [])
+            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
+        for copy in copies {
             copy.game = target
             report.copies += 1
         }
-        for group in source.groups
+        for group in source.groups.filter(\.isLive)
         where !target.groups.contains(where: { $0.persistentModelID == group.persistentModelID }) {
             target.groups.append(group)   // 多对多：`group.games` 由 inverse 自动更新
             report.groups += 1
         }
-        for record in source.externalRecords {
+        let externalRecords = ((try? context.fetch(FetchDescriptor<ExternalGameRecord>())) ?? [])
+            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
+        for record in externalRecords {
             record.link(to: target)
             report.records += 1
         }
@@ -149,8 +158,10 @@ enum GameMerger {
         if Self.isBlank(target.publisher) { target.publisher = Self.nonBlank(source.publisher) }
         if Self.isBlank(target.genre) { target.genre = Self.nonBlank(source.genre) }
         if target.platform.isEmpty { target.platform = source.platform }
-        if target.reviewTitle.isEmpty { target.reviewTitle = source.reviewTitle }
-        if target.reviewBody.isEmpty { target.reviewBody = source.reviewBody }
+        if Self.isBlank(target.reviewTitle) && Self.isBlank(target.reviewBody) {
+            target.reviewTitle = source.reviewTitle
+            target.reviewBody = source.reviewBody
+        }
         target.isFavorite = target.isFavorite || source.isFavorite
         // 来源标记：并进来的东西可能是同步建的，删掉「由导入创建」这个来路会让
         // 「清空该账号导入数据」漏掉它（它现在是 target 的一部分了，见 purgeImportedData）。

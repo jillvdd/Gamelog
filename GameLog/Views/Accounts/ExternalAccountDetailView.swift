@@ -29,6 +29,10 @@ struct ExternalAccountDetailView: View {
     /// `filter` 调用，比防抖引入的延迟还便宜。
     @State private var search = ""
     @State private var syncing = false
+    @ObservedObject private var syncState = ExternalSyncState.shared
+    private var isAccountSyncing: Bool {
+        syncing || (account.isLive && syncState.isSyncing(account.localId))
+    }
     @State private var summary: String?
     @State private var errorKey: String?
     @State private var showingUnbindConfirm = false
@@ -142,7 +146,7 @@ struct ExternalAccountDetailView: View {
                       systemImage: AccountUI.syncIcon)
             }
             .appStandardButton()
-            .disabled(syncing)
+            .disabled(isAccountSyncing)
 
             // 凭证失效/丢失时的唯一正解是重新绑一次 —— 那会刷新 Keychain 里的凭证。
             if account.credentialState == .expired || account.credentialState == .missing {
@@ -155,7 +159,7 @@ struct ExternalAccountDetailView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if syncing {
+            if isAccountSyncing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     LText("account.syncing")
@@ -208,7 +212,7 @@ struct ExternalAccountDetailView: View {
                           systemImage: AccountUI.syncIcon)
                 }
                 .appStandardButton()
-                .disabled(syncing)
+                .disabled(isAccountSyncing)
             }
         } header: {
             Text(verbatim: L10n.tr("account.titleLocale.header", lang: language))
@@ -406,11 +410,11 @@ struct ExternalAccountDetailView: View {
             Button(role: .destructive) { showingPurgeConfirm = true } label: {
                 Text(verbatim: L10n.tr("account.purge.action", lang: language))
             }
-            .disabled(syncing)
+            .disabled(isAccountSyncing)
             Button(role: .destructive) { showingUnbindConfirm = true } label: {
                 Text(verbatim: L10n.tr("account.detail.unbind", lang: language))
             }
-            .disabled(syncing)
+            .disabled(isAccountSyncing)
             if let purgeReceipt {
                 Text(verbatim: purgeReceipt)
                     .font(.callout)
@@ -420,7 +424,7 @@ struct ExternalAccountDetailView: View {
                           systemImage: AccountUI.syncIcon)
                 }
                 .appStandardButton()
-                .disabled(syncing)
+                .disabled(isAccountSyncing)
             }
         } footer: {
             LText("account.detail.unbindFooter")
@@ -430,7 +434,7 @@ struct ExternalAccountDetailView: View {
     // MARK: - 动作
 
     private func sync(refreshArtwork: Bool = false) {
-        guard !syncing else { return }
+        guard !isAccountSyncing else { return }
         syncing = true
         summary = nil
         errorKey = nil
@@ -493,6 +497,7 @@ struct ExternalAccountDetailView: View {
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
+            guard account.isLive else { return }
             errorKey = nil
             do {
                 let report = try ExternalAccountBinder.purgeImportedData(account, in: context)
@@ -524,6 +529,7 @@ struct ExternalAccountDetailView: View {
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
+            guard account.isLive else { return }
             isUnbinding = true
             do {
                 try ExternalAccountBinder.unbind(account, in: context)

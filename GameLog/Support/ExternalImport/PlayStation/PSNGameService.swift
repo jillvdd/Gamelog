@@ -75,7 +75,11 @@ struct PSNGameService {
 
             if titles.isEmpty { break }
             if collected.count == countBefore { break }   // 服务端在原地打转
-            offset += PSNAPI.pageSize
+            if let next = page.nextOffset.flatMap({ $0.isFinite ? Int($0.rounded()) : nil }), next > offset {
+                offset = next
+            } else {
+                offset += PSNAPI.pageSize
+            }
 
             let total = Int((page.totalItemCount ?? 0).rounded())
             if total > 0, collected.count >= total { break }

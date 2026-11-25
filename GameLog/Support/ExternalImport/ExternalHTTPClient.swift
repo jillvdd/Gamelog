@@ -76,6 +76,11 @@ final class ExternalHTTPClient {
                                             delegateQueue: nil)
     }
 
+    deinit {
+        session.finishTasksAndInvalidate()
+        noRedirectSession.finishTasksAndInvalidate()
+    }
+
     /// 会话配置：**所有隐私相关的开关都在这里一次关干净**（见类型头部约束 3、4）。
     private static func makeConfiguration(timeout: TimeInterval,
                                           protocolClasses: [AnyClass]?) -> URLSessionConfiguration {
@@ -134,7 +139,14 @@ final class ExternalHTTPClient {
         do {
             return try await perform(request, on: session, acceptStatuses: acceptStatuses)
         } catch let error as ExternalAPIError where mayRetry && error.isRetryable {
-            try await Task.sleep(nanoseconds: UInt64(Self.retryBackoff * 1_000_000_000))
+            let delay: TimeInterval
+            if case .rateLimited(let retryAfter) = error {
+                guard let seconds = retryAfter, seconds <= 10 else { throw error }
+                delay = max(seconds, Self.retryBackoff)
+            } else {
+                delay = Self.retryBackoff
+            }
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             return try await perform(request, on: session, acceptStatuses: acceptStatuses)
         }
     }

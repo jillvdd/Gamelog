@@ -183,11 +183,13 @@ struct GameMergeSheet: View {
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
-            guard let target else { return }
+            guard source.isLive, let target, target.isLive else { return }
             isMerging = true
             GameMerger.merge(source, into: target, in: context)
             guard Persistence.commit(context) else { isMerging = false; return }
             ImageDecodeCache.bump()
+            NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification,
+                                            object: nil)
             dismiss()
 
         } onCancelled: {

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import Combine
 
 /// 一个账号一次同步的结果。
 ///
@@ -48,6 +49,25 @@ struct ExternalSyncResult: Equatable {
     /// 是否值得让用户点「再试一次」—— 只有网络抖动 / 5xx / 限流这三类。
     /// 凭证失效与接口变了重发一万次也是同样的结果。
     var isRetryable: Bool { error?.isRetryable ?? false }
+}
+
+@MainActor
+final class ExternalSyncState: ObservableObject {
+    static let shared = ExternalSyncState()
+    @Published private(set) var syncingAccountIDs: Set<UUID> = []
+    private init() {}
+
+    func isSyncing(_ localId: UUID) -> Bool {
+        syncingAccountIDs.contains(localId)
+    }
+
+    fileprivate func begin(_ localId: UUID) {
+        syncingAccountIDs.insert(localId)
+    }
+
+    fileprivate func end(_ localId: UUID) {
+        syncingAccountIDs.remove(localId)
+    }
 }
 
 /// 同步编排：**分派 provider → 取数据 → 交给 `ImportCoordinator` 落库 → 回写同步状态**。
@@ -100,10 +120,10 @@ enum ExternalSyncDriver {
             await ImportGate.shared.release(localId)
             return ExternalSyncResult()
         }
+        ExternalSyncState.shared.begin(localId)
         let result = await performSync(account, container: container, language: language,
                                        autoCreateGames: autoCreateGames, refreshArtwork: refreshArtwork, generation: generation)
-        // 闸门必须释放。**放在唯一的出口上**（`performSync` 把所有错误都吃进 `result`、
-        // 不向外抛），所以这里不会漏 —— 将来若给它加上会抛的路径，必须改成 defer 语义。
+        ExternalSyncState.shared.end(localId)
         await ImportGate.shared.release(localId)
         return result
     }
@@ -199,6 +219,8 @@ enum ExternalSyncDriver {
         } catch let error as ExternalAPIError {
             failure = error
             result.error = error
+        } catch is CancellationError {
+            return result
         } catch {
             // 兜底：不把任意 Error 的 description 写进库里（可能带响应体或 URL）。
             failure = .internalFailure("unexpected sync failure")
@@ -391,6 +413,8 @@ enum ExternalSyncDriver {
                                                       byTitleId: byTitleId)
                 merged = outcome.records
                 claimedTrophySets = outcome.claimedTrophySets
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 // 不问是哪种错误：`PSNTrophyService` 内部已经做过一次凭证失效重取，
                 // 到这里就是「这一轮拿不到」，分类对用户没有更多信息量。

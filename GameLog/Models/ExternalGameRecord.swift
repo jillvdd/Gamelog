@@ -389,7 +389,7 @@ extension ExternalGameRecord {
     ///   两处，而用户刚做完的动作正是「我要它进库」；下一轮同步则因为阶梯第 ① 档保护已绑记录，
     ///   它也不会被重新摘下来，两边的说法必须一致。
     var isShownAsIgnored: Bool {
-        isIgnored || (game == nil && skipReason != nil)
+        isIgnored || (liveGame == nil && skipReason != nil)
     }
 
     /// 去重键（`provider|accountId|titleId`）。仅用于内存字典去重与调试展示，

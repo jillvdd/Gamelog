@@ -218,8 +218,8 @@ actor ImportCoordinator {
                     Self.detach(record, from: game, platformsByGame: &platformsByGame)
                     summary.ignored += 1
                 } else {
-                    // ① 已经绑着 —— 一律不动。如果已绑的游戏尚未标记版本且记录为 Demo，补齐 demo 标记。
-                    if (record.versionType == .demo || record.versionType == .trial) && game.version == nil {
+                    // ① 已经绑着 —— 一律不动。仅针对自动建库游戏补齐 demo 标记，不改写用户自建条目。
+                    if game.isAutoCreated && (record.versionType == .demo || record.versionType == .trial) && game.version == nil {
                         game.version = .demo
                     }
                     summary.alreadyLinked += 1
@@ -378,6 +378,7 @@ actor ImportCoordinator {
             } else { indices[target.id] = queue.count; queue.append(target) }
         }
         for item in queue {
+            guard !Task.isCancelled else { break }
             await LibraryIOGate.shared.acquire()
             guard generation == LibraryIOGate.shared.generation else { LibraryIOGate.shared.release(); break }
             var holdsGate = true
@@ -395,6 +396,7 @@ actor ImportCoordinator {
                 if (game.artwork(.poster) != nil || game.artwork(.square) != nil), !overwrite { continue }
                 LibraryIOGate.shared.release(); holdsGate = false
                 let downloaded = await fetcher.artworkData(from: item.urlString)
+                guard !Task.isCancelled else { break }
                 await LibraryIOGate.shared.acquire()
                 guard generation == LibraryIOGate.shared.generation else { LibraryIOGate.shared.release(); break }
                 holdsGate = true

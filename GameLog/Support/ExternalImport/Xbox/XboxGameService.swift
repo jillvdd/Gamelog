@@ -59,6 +59,8 @@ struct XboxGameService {
         var playtimeUnavailable = false
         do {
             minutes = try await fetchMinutes(titleIds: titleIds, apiKey: apiKey)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             playtimeUnavailable = true
         }

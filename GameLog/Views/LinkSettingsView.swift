@@ -45,7 +45,16 @@ struct LinkSettingsView: View {
 
     @State private var showingAdd = false
     @State private var syncing: Set<UUID> = []
+    @ObservedObject private var syncState = ExternalSyncState.shared
     @State private var banner: String?
+
+    private func isAccountSyncing(_ localId: UUID) -> Bool {
+        syncing.contains(localId) || syncState.isSyncing(localId)
+    }
+
+    private var anyAccountSyncing: Bool {
+        !syncing.isEmpty || !syncState.syncingAccountIDs.isEmpty
+    }
 
     /// 还活着的账号。解绑会 `context.delete(account)` + `save()`，而 `@Query` 结果数组
     /// 会滞后一帧 —— 读死账号的 `displayName` / `localId` 就是 SwiftData fatal
@@ -207,7 +216,7 @@ struct LinkSettingsView: View {
                 ForEach(liveAccounts) { account in
                     NavigationLink(value: account.localId) {
                         ExternalAccountRow(account: account,
-                                           syncing: syncing.contains(account.localId)) {
+                                           syncing: isAccountSyncing(account.localId)) {
                             sync(account)
                         }
                     }
@@ -236,7 +245,7 @@ struct LinkSettingsView: View {
                       systemImage: AccountUI.syncIcon)
             }
             .appStandardButton()
-            .disabled(!syncing.isEmpty)
+            .disabled(anyAccountSyncing)
             if let banner {
                 Text(verbatim: banner)
                     .font(.callout)

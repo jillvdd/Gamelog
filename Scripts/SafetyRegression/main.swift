@@ -524,6 +524,59 @@ do {
     check("PlatformMigration.sanitizeDatabase repairs minimal schema without ZLOGOHORIZONTAL", repaired == 1)
 }
 
+// Commit 2 regressions: unbind preserves games across subsequent prune, purge preserves
+// multi-account shared games, GameMerger transfers children safely, and linked records are never ignored.
+do {
+    let db = try memory()
+    let context = ModelContext(db)
+    let accA = LinkedAccount(provider: .playstation, externalAccountId: "a", displayName: "A")
+    let accB = LinkedAccount(provider: .xbox, externalAccountId: "b", displayName: "B")
+    let autoA = Game(name: "Auto A", status: .unclassified, isAutoCreated: true)
+    let shared = Game(name: "Shared", status: .unclassified, isAutoCreated: true)
+    let recA = ExternalGameRecord(provider: .playstation, externalAccountId: "a", titleId: "T-A", titleName: "Auto A", platform: "PS5")
+    let recSharedA = ExternalGameRecord(provider: .playstation, externalAccountId: "a", titleId: "T-S1", titleName: "Shared", platform: "PS5")
+    let recSharedB = ExternalGameRecord(provider: .xbox, externalAccountId: "b", titleId: "T-S2", titleName: "Shared", platform: "Xbox Series X|S")
+    recA.account = accA; recA.game = autoA
+    recSharedA.account = accA; recSharedA.game = shared
+    recSharedB.account = accB; recSharedB.game = shared
+    context.insert(accA); context.insert(accB); context.insert(autoA); context.insert(shared)
+    context.insert(recA); context.insert(recSharedA); context.insert(recSharedB)
+    try context.save()
+
+    let purgeReport = try ExternalAccountBinder.purgeImportedData(accA, in: context)
+    check("purge deletes only exclusive pristine games and keeps multi-account shared game",
+          purgeReport.deletedGames == 1 && purgeReport.keptGames == 1 && shared.isLive)
+
+    try ExternalAccountBinder.unbind(accB, in: context)
+    let pruned = try ExternalAccountBinder.pruneOrphanImportGames(in: context)
+    check("unbind clears isAutoCreated so subsequent sync prune preserves games",
+          pruned == 0 && shared.isLive && !shared.isAutoCreated)
+}
+
+do {
+    let db = try memory()
+    let context = ModelContext(db)
+    let source = Game(name: "Source", reviewTitle: "SourceTitle", reviewBody: "SourceBody")
+    let target = Game(name: "Target", reviewTitle: "TargetTitle", reviewBody: "")
+    let comp = Completion(platform: "PC", date: nil, degree: "Clear")
+    let copy = PhysicalCopy(version: "Std")
+    let rec = ExternalGameRecord(provider: .nintendo, externalAccountId: "n1", titleId: "N-1",
+                                 titleName: "Target Demo", platform: "Nintendo Switch", versionType: .demo)
+    comp.game = source; copy.game = source; rec.game = source
+    context.insert(source); context.insert(target); context.insert(comp); context.insert(copy); context.insert(rec)
+    try context.save()
+
+    let merged = GameMerger.merge(source, into: target, in: context)
+    try context.save()
+    check("GameMerger transfers children without overwriting target reviewTitle",
+          merged.completions == 1 && merged.copies == 1 && merged.records == 1
+              && comp.game?.persistentModelID == target.persistentModelID
+              && copy.game?.persistentModelID == target.persistentModelID
+              && rec.game?.persistentModelID == target.persistentModelID
+              && target.reviewTitle == "TargetTitle" && target.reviewBody.isEmpty)
+    check("linked demo record isShownAsIgnored returns false", !rec.isShownAsIgnored)
+}
+
 // Reopen in separate processes, rather than pretending an ordinary thrown error
 // exercises the same failure as a terminated application.
 for (mode, expected) in [("crash-setup", Int32(0)), ("crash-stop", Int32(73)), ("crash-recover", Int32(0))] {
