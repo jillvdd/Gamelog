@@ -27,13 +27,27 @@ struct DatabaseSnapshot {
                 throw failure("open source")
             }
             defer { sqlite3_close(input) }
+            sqlite3_busy_timeout(input, 5000)
             guard sqlite3_open(destination.path, &output) == SQLITE_OK else {
                 if let output { sqlite3_close(output) }
                 throw failure("open snapshot")
             }
             defer { sqlite3_close(output) }
+            sqlite3_busy_timeout(output, 5000)
             guard let backup = sqlite3_backup_init(output, "main", input, "main") else { throw failure("begin snapshot") }
-            let status = sqlite3_backup_step(backup, -1)
+            var status = SQLITE_OK
+            var busyRetries = 0
+            while true {
+                status = sqlite3_backup_step(backup, 256)
+                if status == SQLITE_OK { continue }
+                if status == SQLITE_BUSY || status == SQLITE_LOCKED {
+                    busyRetries += 1
+                    if busyRetries > 100 { break }
+                    usleep(50_000)
+                    continue
+                }
+                break
+            }
             let finished = sqlite3_backup_finish(backup)
             guard status == SQLITE_DONE, finished == SQLITE_OK else { throw failure("copy snapshot") }
             let support = supportDirectory(for: source)

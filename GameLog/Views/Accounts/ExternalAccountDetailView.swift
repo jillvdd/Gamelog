@@ -514,7 +514,7 @@ struct ExternalAccountDetailView: View {
                 errorKey = "account.syncError.unknown"
             }
 
-        }
+        } onCancelled: { isSaving = false }
     }
 
     /// 解绑。**顺序与状态两条都不能省**（见 `ExternalAccountBinder.unbind`）：
@@ -535,6 +535,9 @@ struct ExternalAccountDetailView: View {
             ImageDecodeCache.bump()
             dismiss()
 
+        } onCancelled: {
+            isSaving = false
+            isUnbinding = false
         }
     }
 }

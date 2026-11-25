@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import SwiftData
+import SQLite3
 
 // Runs against the real app sources, including AutoBackup; Security is replaced
 // by MemorySecurity at link time. No production store, preferences or keys.
@@ -45,7 +46,7 @@ if let mode = CommandLine.arguments.dropFirst().first, mode.hasPrefix("crash-") 
             .save(in: AutoBackup.backupDir)
     } else if mode == "crash-stop" {
         let transaction = try ImportTransaction.load(in: AutoBackup.backupDir)!
-        let source = transaction.sourceDirectory.appendingPathComponent("source.json")
+        let source = transaction.sourceDirectoryURL(in: AutoBackup.backupDir).appendingPathComponent("source.json")
         let scan = try StreamingBackupReader.scan(url: source)
         let header = try StreamingBackupReader.header(of: scan, url: source)
         try await BackupImporter(modelContainer: db).applyStreaming(url: source, requestAccess: false,
@@ -459,6 +460,68 @@ for (width, height) in [(100, 200), (200, 100)] {
                          bitmap.colorAt(x: side / 2, y: side / 20)?.alphaComponent ?? 0]
         check("default \(kind) crop fills mask for \(width)x\(height)", edgeAlpha.allSatisfy { $0 > 0.99 })
     }
+}
+
+// Commit 1 regressions: portable ImportTransaction, Persistence.perform cancellation,
+// throwing StreamingBackupReader.read, and schema-tolerant PlatformMigration.sanitizeDatabase.
+do {
+    let dirA = root.appendingPathComponent("tx-container-a", isDirectory: true)
+    let dirB = root.appendingPathComponent("tx-container-b", isDirectory: true)
+    try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+    let snapshotA = dirA.appendingPathComponent("GameLog-autobackup-snapshot-rel.json")
+    try Data("{}".utf8).write(to: snapshotA)
+    let workspaceID = UUID().uuidString
+    let workspaceA = dirA.appendingPathComponent(".imports/\(workspaceID)", isDirectory: true)
+    try FileManager.default.createDirectory(at: workspaceA, withIntermediateDirectories: true)
+    try ImportTransaction(id: UUID(), snapshot: snapshotA, sourceDirectory: workspaceA, phase: .applying).save(in: dirA)
+    // Simulate iOS container UUID rotation by moving the journal into dirB.
+    try FileManager.default.moveItem(at: ImportTransaction.location(in: dirA), to: ImportTransaction.location(in: dirB))
+    let loaded = try ImportTransaction.load(in: dirB)
+    check("ImportTransaction survives sandbox container rotation",
+          loaded?.snapshotURL(in: dirB).lastPathComponent == snapshotA.lastPathComponent
+              && loaded?.sourceDirectoryURL(in: dirB).lastPathComponent == workspaceID)
+    let legacyJSON = #"{"id":"00000000-0000-0000-0000-000000000001","snapshot":"file:///tmp/old/snap.json","sourceDirectory":"file:///tmp/old/.imports/ws1","phase":"applying"}"#
+    try Data(legacyJSON.utf8).write(to: ImportTransaction.location(in: dirB))
+    let legacyLoaded = try ImportTransaction.load(in: dirB)
+    check("ImportTransaction legacy absolute URL still loads",
+          legacyLoaded?.snapshotFilename == "snap.json" && legacyLoaded?.sourceWorkspaceName == "ws1")
+}
+
+do {
+    await LibraryIOGate.shared.acquire()
+    var cancelled = false
+    var ran = false
+    await MainActor.run {
+        Persistence.perform({ ran = true }, onCancelled: { cancelled = true })
+        Persistence.invalidateQueuedEdits()
+    }
+    LibraryIOGate.shared.release()
+    let deadline = Date().addingTimeInterval(2)
+    while !cancelled && !ran && Date() < deadline { try await Task.sleep(nanoseconds: 10_000_000) }
+    check("Persistence.perform invokes onCancelled when invalidated", cancelled && !ran)
+}
+
+do {
+    let readerFile = root.appendingPathComponent("short-read.json")
+    try Data("{}".utf8).write(to: readerFile)
+    let fh = try FileHandle(forReadingFrom: readerFile)
+    try fh.close()
+    var threw = false
+    do { _ = try StreamingBackupReader.read(fh, BackupByteRange(start: 0, end: 2)) }
+    catch { threw = true }
+    check("StreamingBackupReader.read throws Swift error on closed handle", threw)
+}
+
+do {
+    let minDB = root.appendingPathComponent("minimal-zgame.store")
+    var db: OpaquePointer?
+    sqlite3_open(minDB.path, &db)
+    sqlite3_exec(db, "CREATE TABLE ZGAME (Z_PK INTEGER PRIMARY KEY, ZNAME VARCHAR, ZPLATFORM VARCHAR);", nil, nil, nil)
+    sqlite3_exec(db, "INSERT INTO ZGAME (Z_PK, ZNAME, ZPLATFORM) VALUES (1, NULL, NULL);", nil, nil, nil)
+    sqlite3_close(db)
+    let repaired = PlatformMigration.sanitizeDatabase(at: minDB)
+    check("PlatformMigration.sanitizeDatabase repairs minimal schema without ZLOGOHORIZONTAL", repaired == 1)
 }
 
 // Reopen in separate processes, rather than pretending an ordinary thrown error

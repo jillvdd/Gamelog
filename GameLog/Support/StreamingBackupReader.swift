@@ -157,9 +157,10 @@ enum StreamingBackupReader {
     }
 
     static func read(_ fh: FileHandle, _ range: BackupByteRange) throws -> Data {
-        fh.seek(toFileOffset: UInt64(range.start))
-        let data = fh.readData(ofLength: range.count)
-        guard data.count == range.count else { throw corrupted("file shrank during read (moved/truncated?)") }
+        try fh.seek(toOffset: UInt64(range.start))
+        guard let data = try fh.read(upToCount: range.count), data.count == range.count else {
+            throw corrupted("file shrank during read (moved/truncated?)")
+        }
         return data
     }
 

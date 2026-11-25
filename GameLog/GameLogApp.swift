@@ -31,6 +31,7 @@ struct GameLogApp: App {
             #endif
             let container: ModelContainer
             if let selection = try StartupRecoveryStore.appStore.active() {
+                PlatformMigration.sanitizeDatabase(at: selection.store)
                 container = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: selection.store)])
                 AutoBackup.recoveredBackupDirectory = selection.platformBackupDirectory
                 AutoBackup.recoveredLibraryID = selection.store.deletingLastPathComponent().lastPathComponent
@@ -51,23 +52,11 @@ struct GameLogApp: App {
                 #else
                 PlatformMigration.sanitizeDefaultStore()
                 container = try ModelContainer(for: schema)
-                PlatformMigration.sanitizeDatabase(at: container.configurations.first?.url)
                 #endif
             }
-            // 平台旧名迁移：改写有副作用（fetch 全量实体 → save），挪到后台异步执行，
-            // 避免大库冷启动在主线程同步遍历全部实体造成白屏卡顿（2026-09-18 iOS 真机问题）。
-            // 迁移幂等：一次性 UserDefaults 闸门保证只跑一次，多次启动无害。
+            // PlatformMigration.migrate runs in AutoBackupContainer after recoverIfNeeded completes
+            // so interrupted-import rollbacks are never preempted by startup migrations.
             container.mainContext.autosaveEnabled = false
-            Task.detached(priority: .utility) {
-                await LibraryIOGate.shared.acquire()
-                defer { LibraryIOGate.shared.release() }
-                do {
-                    try PlatformMigration.migrate(in: ModelContext(container))
-                } catch {
-                    NSLog("GameLog: PlatformMigration save failed: \(error)")
-                    await MainActor.run { AppErrors.shared.report(error, key: "startup.maintenanceFailed") }
-                }
-            }
             return container
         } catch {
             throw error
@@ -197,8 +186,8 @@ final class StartupContainer: ObservableObject {
     @Published private(set) var result: Result<ModelContainer, Error>
     @Published private(set) var isRecovering = false
     @Published var recoveryError: String?
-    private let factory: () throws -> ModelContainer
-    init(factory: @escaping () throws -> ModelContainer = GameLogApp.makeContainer) {
+    private let factory: @MainActor () throws -> ModelContainer
+    init(factory: @escaping @MainActor () throws -> ModelContainer = GameLogApp.makeContainer) {
         _ = CollectorCurrency.initialize(language: UserDefaults.standard.string(forKey: "appLanguage") ?? AppLanguage.chinese.localeCode)
         self.factory = factory
         result = Result { try factory() }

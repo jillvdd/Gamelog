@@ -38,37 +38,37 @@ enum PlatformMigration {
             return 0
         }
         defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 5000)
 
-        var checkStmt: OpaquePointer?
-        let checkSql = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='ZGAME';"
-        guard sqlite3_prepare_v2(db, checkSql, -1, &checkStmt, nil) == SQLITE_OK else {
-            return 0
+        var existingColumns = Set<String>()
+        var infoStmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(ZGAME);", -1, &infoStmt, nil) == SQLITE_OK {
+            defer { sqlite3_finalize(infoStmt) }
+            while sqlite3_step(infoStmt) == SQLITE_ROW {
+                if let cName = sqlite3_column_text(infoStmt, 1) {
+                    existingColumns.insert(String(cString: cName))
+                }
+            }
         }
-        defer { sqlite3_finalize(checkStmt) }
-        guard sqlite3_step(checkStmt) == SQLITE_ROW, sqlite3_column_int(checkStmt, 0) > 0 else {
-            return 0
-        }
+        guard !existingColumns.isEmpty else { return 0 }
 
-        let sql = """
-        UPDATE ZGAME SET 
-          ZLOGOHORIZONTAL = COALESCE(ZLOGOHORIZONTAL, 'leading'),
-          ZLOGOVERTICAL = COALESCE(ZLOGOVERTICAL, 'bottom'),
-          ZLOGOSIZE = COALESCE(ZLOGOSIZE, 'medium'),
-          ZREVIEWTITLE = COALESCE(ZREVIEWTITLE, ''),
-          ZREVIEWBODY = COALESCE(ZREVIEWBODY, ''),
-          ZPLATFORM = COALESCE(ZPLATFORM, ''),
-          ZSTATUS = COALESCE(ZSTATUS, 'completed'),
-          ZNAME = COALESCE(ZNAME, '')
-        WHERE 
-          ZLOGOHORIZONTAL IS NULL OR 
-          ZLOGOVERTICAL IS NULL OR 
-          ZLOGOSIZE IS NULL OR 
-          ZREVIEWTITLE IS NULL OR 
-          ZREVIEWBODY IS NULL OR 
-          ZPLATFORM IS NULL OR 
-          ZSTATUS IS NULL OR 
-          ZNAME IS NULL;
-        """
+        let columnDefaults: [(column: String, defaultExpr: String)] = [
+            ("ZLOGOHORIZONTAL", "'leading'"),
+            ("ZLOGOVERTICAL", "'bottom'"),
+            ("ZLOGOSIZE", "'medium'"),
+            ("ZREVIEWTITLE", "''"),
+            ("ZREVIEWBODY", "''"),
+            ("ZPLATFORM", "''"),
+            ("ZSTATUS", "'completed'"),
+            ("ZNAME", "''")
+        ]
+        let applicable = columnDefaults.filter { existingColumns.contains($0.column) }
+        guard !applicable.isEmpty else { return 0 }
+
+        let assignments = applicable.map { "\($0.column) = COALESCE(\($0.column), \($0.defaultExpr))" }
+            .joined(separator: ",\n  ")
+        let whereClause = applicable.map { "\($0.column) IS NULL" }.joined(separator: " OR ")
+        let sql = "UPDATE ZGAME SET\n  \(assignments)\nWHERE \(whereClause);"
 
         var updateStmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &updateStmt, nil) == SQLITE_OK else {
@@ -76,28 +76,34 @@ enum PlatformMigration {
         }
         defer { sqlite3_finalize(updateStmt) }
 
+        var repaired = 0
         if sqlite3_step(updateStmt) == SQLITE_DONE {
-            let changes = Int(sqlite3_changes(db))
-            if changes > 0 {
-                NSLog("GameLog: PlatformMigration repaired \(changes) corrupted row(s) in ZGAME")
+            repaired = Int(sqlite3_changes(db))
+            if repaired > 0 {
+                NSLog("GameLog: PlatformMigration repaired \(repaired) corrupted row(s) in ZGAME")
             }
         }
 
-        let nintendoSql = """
-        UPDATE ZEXTERNALGAMERECORD SET ZPLATFORM = 'Nintendo Switch 2'
-        WHERE ZPROVIDERRAW = 'nintendo' AND ZPLATFORMRAW = 'BEE' AND ZPLATFORM = 'Nintendo Switch';
-        """
-        var nintendoStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, nintendoSql, -1, &nintendoStmt, nil) == SQLITE_OK {
-            sqlite3_step(nintendoStmt)
-            let nintendoChanges = Int(sqlite3_changes(db))
-            if nintendoChanges > 0 {
-                NSLog("GameLog: PlatformMigration migrated \(nintendoChanges) Nintendo Switch 2 (BEE) record(s)")
-            }
-            sqlite3_finalize(nintendoStmt)
-        }
+        return repaired
+    }
 
-        return 0
+    static func scheduleIfNeeded(
+        container: ModelContainer,
+        onFailure: (@MainActor @Sendable (Error) -> Void)? = nil
+    ) {
+        guard container.configurations.first?.isStoredInMemoryOnly != true else { return }
+        Task.detached(priority: .utility) {
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
+            do {
+                try migrate(in: ModelContext(container))
+            } catch {
+                NSLog("GameLog: PlatformMigration save failed: \(error)")
+                if let onFailure {
+                    await onFailure(error)
+                }
+            }
+        }
     }
 
     /// 旧名 → 新名。
@@ -115,7 +121,6 @@ enum PlatformMigration {
     /// 必须保持原样，不能被后续启动再次改写（一次性闸门，跑完即置位）。
     /// save 失败向上抛（调用方记日志不阻断启动）；此前 `try?` 吞错 = 迁移丢失。
     static func migrate(in context: ModelContext) throws {
-        sanitizeDatabase(at: context.container.configurations.first?.url)
         var changed = false
 
         // 平台改名覆盖**全部三处存储**：Completion.platform、Game.platform（主平台）、
@@ -190,9 +195,18 @@ enum PlatformMigration {
             }
         }
 
-        // ExternalGameRecord 的 nintendo/BEE 改名**不在这里做**：`sanitizeDatabase` 已经用一条
-        // SQL UPDATE 覆盖了同一件事（且必须在那之前不可能有 SwiftData 行）。这里再全表 fetch
-        // 一遍只是每启动多搬一次整表（2026-09-29 审计 P2）。
+        // ExternalGameRecord 的 nintendo/BEE 改名在 SwiftData 层按谓词补齐，避免容器打开后再裸写 SQLite。
+        let beeRecords = try context.fetch(
+            FetchDescriptor<ExternalGameRecord>(
+                predicate: #Predicate {
+                    $0.providerRaw == "nintendo" && $0.platformRaw == "BEE" && $0.platform == "Nintendo Switch"
+                }
+            )
+        )
+        for record in beeRecords {
+            record.platform = "Nintendo Switch 2"
+            changed = true
+        }
 
         // 迁移幂等（改动前后值相等时不重复标记），但 save 失败必须暴露：闸门/重跑语义
         // 依赖 save 真正落盘。静默 `try?` 会让用户以为已迁移（2026-09-05 审计）。

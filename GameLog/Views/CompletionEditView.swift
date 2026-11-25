@@ -204,6 +204,6 @@ struct CompletionEditView: View {
             guard Persistence.commit(context) else { return }
             dismiss()
 
-        }
+        } onCancelled: { isSaving = false }
     }
 }

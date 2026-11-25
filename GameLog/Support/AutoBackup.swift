@@ -376,6 +376,8 @@ final class AutoBackup: ObservableObject {
                 UserDefaults.standard.set(result.bytes, forKey: Self.metadataKey(Self.lastBackupSizeKey))
                 BackupDirty.clear(ifRevision: result.revision)
                 ok = true
+            } catch is CancellationError {
+                ok = false
             } catch {
                 Self.setPendingFlag(true)
                 ok = false
@@ -418,6 +420,7 @@ final class AutoBackup: ObservableObject {
             // 读失败 ≠ 空库：不弹恢复询问（此时做整库替换可能把还能读回的数据毁掉）。
             NSLog("GameLog startup: library read failed, skip empty-restore prompt: \(reason)")
         case .empty:
+            guard context.container.configurations.first?.isStoredInMemoryOnly != true else { break }
             let url = Self.backupFileURL
             afterWriteGate { [weak self] in
                 guard let self else { return }
@@ -580,7 +583,7 @@ final class AutoBackup: ObservableObject {
             guard let pending = try ImportTransaction.load(in: Self.backupDir) else { return recoveryFailure == nil }
             if pending.phase == .committed {
                 try? FileManager.default.removeItem(at: ImportTransaction.location(in: Self.backupDir))
-                try? FileManager.default.removeItem(at: pending.sourceDirectory)
+                try? FileManager.default.removeItem(at: pending.sourceDirectoryURL(in: Self.backupDir))
                 recoveryFailure = nil
                 return true
             }
@@ -595,7 +598,7 @@ final class AutoBackup: ObservableObject {
         defer { LibraryIOGate.shared.release() }
         Persistence.invalidateQueuedEdits()
         do {
-            try await rollbackToSnapshot(transaction.snapshot, into: context, report: { [weak self] value in
+            try await rollbackToSnapshot(transaction.snapshotURL(in: Self.backupDir), into: context, report: { [weak self] value in
                 guard let self, self.activeImportID == id else { return }
                 self.importProgress = value
             })
@@ -693,7 +696,7 @@ final class AutoBackup: ObservableObject {
             try? FileManager.default.removeItem(at: url)
             throw SnapshotError.incomplete(expected: expectedGames, actual: actual)
         }
-        Self.trimSnapshotFilesStatic(keep: Self.snapshotKeepCount)
+        Self.trimSnapshotFilesStatic(keep: Self.snapshotKeepCount, in: Self.backupDir)
         return url
     }
 
@@ -711,17 +714,10 @@ final class AutoBackup: ObservableObject {
     #endif
 
     /// trimSnapshotFiles 的静态包装（后台 Task 闭包内用）。
-    /// 目录推导与 MainActor 版 backupDir 一致（纯文件系统路径，无隔离需求）。
-    nonisolated private static func trimSnapshotFilesStatic(keep: Int) {
-        #if os(macOS)
-        let dir = UserCustomization.supportDirectory
-        #else
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Backups", isDirectory: true)
-        #endif
+    nonisolated private static func trimSnapshotFilesStatic(keep: Int, in directory: URL) {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(
-            at: dir,
+            at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey]
         ) else { return }
         let matches = files
@@ -957,6 +953,9 @@ struct AutoBackupContainer<Content: View>: View {
                             Button(L10n.tr("backup.retryRecovery", lang: language)) {
                                 Task { @MainActor in
                                     if await backup.recoverIfNeeded(context: context) {
+                                        PlatformMigration.scheduleIfNeeded(container: context.container) { error in
+                                            AppErrors.shared.report(error, key: "startup.maintenanceFailed")
+                                        }
                                         backup.performStartupCheck(context: context, currentVersion: currentVersion)
                                     }
                                 }
@@ -1012,6 +1011,9 @@ struct AutoBackupContainer<Content: View>: View {
                 let context = context
                 AutoBackup.shared.setup(container: context.container)
                 if await AutoBackup.shared.recoverIfNeeded(context: context) {
+                    PlatformMigration.scheduleIfNeeded(container: context.container) { error in
+                        AppErrors.shared.report(error, key: "startup.maintenanceFailed")
+                    }
                     AutoBackup.shared.performStartupCheck(context: context, currentVersion: currentVersion)
                 }
             }

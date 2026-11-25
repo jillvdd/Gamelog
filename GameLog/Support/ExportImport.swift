@@ -305,15 +305,19 @@ enum BackupManager {
 
 /// 整库替换增量会话：分组一次建好，游戏逐个 `applyGame` 落库。
 final class BackupApplySession {
-    private let context: ModelContext
+    private var context: ModelContext
+    private let container: ModelContainer
     private let batching: Bool
-    private var groupMap: [String: GameGroup] = [:]
+    private var createdGroups = 0
+    private var pendingGroups: [String: GameGroup] = [:]
+    private var groupIDs: [String: PersistentIdentifier] = [:]
     private var processed = 0
     /// 本次导入已用过的条目 localId（重号只留第一个）。绑定键必须唯一，记录才能可靠解析。
     private var seenGameLocalIds: Set<UUID> = []
     /// 本次导入的 localId → Game 映射（`applyRecords` 解析 `gameLocalId` 用）。
-    /// 持引用不额外占内存：这些行对象本来就注册在 context 里。
-    private var gameByLocalId: [UUID: Game] = [:]
+    /// 分批 `save()` 后只保留 `PersistentIdentifier` 并轮换全新 `ModelContext`，避免强持有全部对象触发 OOM。
+    private var pendingGames: [UUID: Game] = [:]
+    private var gameIDByLocalId: [UUID: PersistentIdentifier] = [:]
     private var appliedAccountCount = 0
     private var appliedRecordCount = 0
 
@@ -321,10 +325,11 @@ final class BackupApplySession {
     var appliedGameCount: Int { processed }
     var appliedAccountsCount: Int { appliedAccountCount }
     var appliedRecordsCount: Int { appliedRecordCount }
-    var createdGroupCount: Int { groupMap.count }
+    var createdGroupCount: Int { createdGroups }
 
     fileprivate init(context: ModelContext, groups: [GroupDTO], batching: Bool) throws {
         self.context = context
+        self.container = context.container
         self.batching = batching
         for groupDTO in groups {
             // 分组名 trim：与新建/改名弹窗的存储口径一致，避免备份里带空格的分组名造成视觉重名
@@ -332,15 +337,36 @@ final class BackupApplySession {
             let groupName = groupDTO.name.trimmingCharacters(in: .whitespaces)
             guard !groupName.isEmpty else { continue }
             // 重名只建第一个（手工编辑过的备份可能出现重复名，否则会产生重复的孤儿分组）。
-            guard groupMap[groupName] == nil else { continue }
+            guard pendingGroups[groupName] == nil else { continue }
             let group = GameGroup(name: groupName, createdAt: groupDTO.createdAt ?? .now)
             // 旧版备份缺 review → 保持现状（默认空串）
             if let review = groupDTO.review {
                 group.review = review
             }
             context.insert(group)
-            groupMap[groupName] = group
+            pendingGroups[groupName] = group
+            createdGroups += 1
         }
+    }
+
+    private func resolveGroup(named name: String) -> GameGroup? {
+        if let pending = pendingGroups[name] { return pending }
+        guard let id = groupIDs[name] else { return nil }
+        return context.model(for: id) as? GameGroup
+    }
+
+    private func flushBatchIfNeeded(force: Bool = false) throws {
+        guard batching, (force || processed % 25 == 0) else { return }
+        try context.save()
+        for (name, group) in pendingGroups {
+            groupIDs[name] = group.persistentModelID
+        }
+        pendingGroups.removeAll(keepingCapacity: true)
+        for (localId, game) in pendingGames {
+            gameIDByLocalId[localId] = game.persistentModelID
+        }
+        pendingGames.removeAll(keepingCapacity: true)
+        context = ModelContext(container)
     }
 
     /// 账号段重建（整库替换专用）。
@@ -434,9 +460,9 @@ final class BackupApplySession {
             game.localId = UUID()
         }
         if let resolved = game.localId {
-            gameByLocalId[resolved] = game
+            pendingGames[resolved] = game
         }
-        game.groups = gameDTO.groupNames.compactMap { groupMap[$0.trimmingCharacters(in: .whitespaces)] }
+        game.groups = gameDTO.groupNames.compactMap { resolveGroup(named: $0.trimmingCharacters(in: .whitespaces)) }
         context.insert(game)
 
         for completionDTO in gameDTO.completions {
@@ -485,15 +511,7 @@ final class BackupApplySession {
             }
         }
         processed += 1
-        // 分批落盘：每 25 款 flush 一次，让本函数已建的对象随 save 进入持久存储、
-        // decoded 局部（含 base64→Data）及时被 ARC 回收。SwiftData 无 `reset()`，
-        // 依赖 save 后的外部存储卸载 —— 常驻对象图仅剩轻量行记录（图片走 externalStorage 文件）。
-        // 2026-09-30 实测复核：在 save 之后再加 rollback() 想把对象打回 fault，
-        // 1.1GB 备份导入的峰值 physical footprint 前后都是 1638MB（模拟器 A/B 各跑一轮），
-        // 即 save 已经卸载了图字节，多出来的 rollback 只是每批让 groupMap 重新 fault 一次 —— 不加。
-        if batching, processed % 25 == 0 {
-            try context.save()
-        }
+        try flushBatchIfNeeded()
     }
 
     /// 记录段重建（整库替换专用）。
@@ -512,6 +530,7 @@ final class BackupApplySession {
     ///   的唯一键（见 `ExternalGameRecord` 头注）。
     func applyRecords(_ dtos: [ExternalRecordDTO]?) throws {
         guard let dtos else { return }
+        try flushBatchIfNeeded(force: true)
         do {
             let existing = try context.fetch(FetchDescriptor<ExternalGameRecord>())
             existing.forEach { context.delete($0) }
@@ -552,7 +571,11 @@ final class BackupApplySession {
             record.isIgnored = dto.isIgnored ?? false
             record.account = account
             if let gameLocalId = dto.gameLocalId {
-                record.game = gameByLocalId[gameLocalId]
+                if let pending = pendingGames[gameLocalId] {
+                    record.game = pending
+                } else if let gameID = gameIDByLocalId[gameLocalId] {
+                    record.game = context.model(for: gameID) as? Game
+                }
             }
             context.insert(record)
             appliedRecordCount += 1

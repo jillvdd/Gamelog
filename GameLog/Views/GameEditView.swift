@@ -1036,7 +1036,7 @@ struct GameEditView: View {
             ImageDecodeCache.bump()
             dismiss()
 
-        }
+        } onCancelled: { isSaving = false }
     }
 }
 

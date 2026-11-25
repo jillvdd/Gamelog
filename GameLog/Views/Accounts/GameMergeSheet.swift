@@ -190,6 +190,9 @@ struct GameMergeSheet: View {
             ImageDecodeCache.bump()
             dismiss()
 
+        } onCancelled: {
+            isSaving = false
+            isMerging = false
         }
     }
 }

@@ -297,7 +297,7 @@ struct ExternalRecordLinkSheet: View {
             ImageDecodeCache.bump()
             dismiss()
 
-        }
+        } onCancelled: { isSaving = false }
     }
 
     private func unbind() {
@@ -316,7 +316,7 @@ struct ExternalRecordLinkSheet: View {
             ImageDecodeCache.bump()
             dismiss()
 
-        }
+        } onCancelled: { isSaving = false }
     }
 
     /// 旧条目若已成空壳就删掉，并在真删到时广播整库替换。
@@ -342,6 +342,6 @@ struct ExternalRecordLinkSheet: View {
             GameMerger.setIgnored(ignored, on: record)
             guard Persistence.commit(context) else { return }
 
-        }
+        } onCancelled: { isSaving = false }
     }
 }

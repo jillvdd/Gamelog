@@ -9,6 +9,7 @@ enum BackupService {
     static func write(to url: URL, context: ModelContext, alreadyLocked: Bool = false, canCapture: @MainActor () -> Bool = { true }) async throws -> Result {
         let container = context.container
         if !alreadyLocked { await LibraryIOGate.shared.acquire() }
+        let capturedGeneration = LibraryIOGate.shared.generation
         let customization = UserCustomization.encodedCustomization()
         var revision = BackupDirty.revision
         let snapshot: DatabaseSnapshot?
@@ -37,7 +38,7 @@ enum BackupService {
         }
         let schema = container.schema
         let capturedRevision = revision
-        return try await Task.detached(priority: .utility) {
+        let result = try await Task.detached(priority: .utility) {
             let source: ModelContainer
             if let snapshot {
                 source = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: snapshot.store)])
@@ -47,9 +48,14 @@ enum BackupService {
                 avatarPNG: customization.avatarBase64.flatMap { Data(base64Encoded: $0) },
                 iconPNG: customization.iconBase64.flatMap { Data(base64Encoded: $0) },
                 bannerTitle: customization.bannerTitle, bannerSubtitle: customization.bannerSubtitle,
-                bannerBackgroundPNG: customization.bannerBackgroundBase64.flatMap { Data(base64Encoded: $0) })
+                bannerBackgroundPNG: customization.bannerBackgroundBase64.flatMap { Data(base64Encoded: $0) },
+                shouldCommit: { LibraryIOGate.shared.generation == capturedGeneration })
             return Result(bytes: bytes, revision: capturedRevision)
         }.value
+        guard canCapture(), LibraryIOGate.shared.generation == capturedGeneration else {
+            throw CancellationError()
+        }
+        return result
     }
 
     private static func repairLocalIDs(in context: ModelContext) throws {

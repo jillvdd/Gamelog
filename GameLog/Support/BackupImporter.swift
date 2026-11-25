@@ -95,13 +95,14 @@ actor BackupImporter {
                         accountsFromFile: [LinkedAccountDTO]?,
                         recordsFromFile: [ExternalRecordDTO]?) throws {
         do {
-            let games = try modelContext.fetchCount(FetchDescriptor<Game>())
-            let groups = try modelContext.fetchCount(FetchDescriptor<GameGroup>())
-            let accounts = try modelContext.fetchCount(FetchDescriptor<LinkedAccount>())
-            let records = try modelContext.fetchCount(FetchDescriptor<ExternalGameRecord>())
+            let readContext = ModelContext(modelContainer)
+            let games = try readContext.fetchCount(FetchDescriptor<Game>())
+            let groups = try readContext.fetchCount(FetchDescriptor<GameGroup>())
+            let accounts = try readContext.fetchCount(FetchDescriptor<LinkedAccount>())
+            let records = try readContext.fetchCount(FetchDescriptor<ExternalGameRecord>())
             var idDescriptor = FetchDescriptor<Game>()
             idDescriptor.propertiesToFetch = [\.localId]
-            let storedGames = try modelContext.fetch(idDescriptor)
+            let storedGames = try readContext.fetch(idDescriptor)
             let uniqueLocalIds = Set(storedGames.compactMap(\.localId)).count
 
             var problems: [String] = []

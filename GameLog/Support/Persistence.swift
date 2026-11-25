@@ -21,8 +21,12 @@ final class AppErrors: ObservableObject {
     /// A root SwiftUI alert cannot present over an editor sheet. Present from
     /// the actual top window/controller, sharing one claim across all scenes.
     func presentIfNeeded(language: String) {
+        presentIfNeeded(language: language, retriesLeft: 4)
+    }
+
+    private func presentIfNeeded(language: String, retriesLeft: Int) {
         guard let issue, presentingID == nil else { return }
-        let finish: () -> Void = { [weak self] in
+        let finish: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.presentingID = nil
             if self.issue?.id == issue.id { self.issue = nil }
@@ -40,13 +44,32 @@ final class AppErrors: ObservableObject {
         presentingID = issue.id
         alert.beginSheetModal(for: window) { _ in finish() }
         #else
-        guard let anchor = topPresentedViewController(), anchor.view.window != nil,
-              !(anchor is UIAlertController) else { return }
+        guard let anchor = topPresentedViewController(),
+              anchor.view.window != nil,
+              !anchor.isBeingDismissed,
+              !anchor.isBeingPresented,
+              anchor.presentedViewController == nil,
+              !(anchor is UIAlertController) else {
+            if retriesLeft > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    self?.presentIfNeeded(language: language, retriesLeft: retriesLeft - 1)
+                }
+            }
+            return
+        }
         let alert = UIAlertController(title: L10n.tr("common.error", lang: language),
             message: L10n.tr(issue.key, lang: language), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.tr("common.ok", lang: language), style: .default) { _ in finish() })
         presentingID = issue.id
         anchor.present(alert, animated: true)
+        if anchor.presentedViewController !== alert {
+            presentingID = nil
+            if retriesLeft > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    self?.presentIfNeeded(language: language, retriesLeft: retriesLeft - 1)
+                }
+            }
+        }
         #endif
     }
 }
@@ -59,12 +82,18 @@ enum Persistence {
         LibraryIOGate.shared.invalidateQueuedWork()
     }
     /// Snapshot capture briefly queues commits, rather than freezing the UI thread.
-    static func perform(_ operation: @escaping @MainActor () -> Void) {
+    static func perform(
+        _ operation: @escaping @MainActor () -> Void,
+        onCancelled: (@MainActor () -> Void)? = nil
+    ) {
         let requestedGeneration = generation
         Task { @MainActor in
             await LibraryIOGate.shared.acquire()
             defer { LibraryIOGate.shared.release() }
-            guard requestedGeneration == generation else { return }
+            guard requestedGeneration == generation else {
+                onCancelled?()
+                return
+            }
             operation()
         }
     }

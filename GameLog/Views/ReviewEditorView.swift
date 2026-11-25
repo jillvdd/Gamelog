@@ -263,7 +263,7 @@ struct ReviewEditorView: View {
                 guard Persistence.commit(context) else { return }
                 if session.targetID == targetID { dismissWindow() }
 
-            }
+            } onCancelled: { isSaving = false }
     }
 }
 

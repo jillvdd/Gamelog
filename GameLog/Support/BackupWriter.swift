@@ -33,7 +33,8 @@ actor BackupWriter {
                               bannerTitle: String? = nil,
                               bannerSubtitle: String? = nil,
                               bannerBackgroundPNG: Data? = nil,
-                              atomic: Bool = true) async throws -> Int {
+                              atomic: Bool = true,
+                              shouldCommit: (@Sendable () -> Bool)? = nil) async throws -> Int {
         // 上一轮若中途抛错，故障物化的封面还挂在本上下文对象图里；开头回滚一次清账
         // （只读用途的上下文，无未提交改动可丢）。
         modelContext.rollback()
@@ -220,6 +221,9 @@ actor BackupWriter {
         try fh.synchronize()
         try fh.close()
         closed = true
+        if let shouldCommit, !shouldCommit() {
+            throw CancellationError()
+        }
         try AtomicFile.commit(tmpURL, to: url)
 
         return total
