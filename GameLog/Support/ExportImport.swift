@@ -157,6 +157,12 @@ struct GameDTO: Codable {
     /// 版本类型 raw（`GameVersion`；旧版备份缺字段 → nil，导入无标记）。
     /// 不进备份的话，恢复后试玩版标记静默消失（体验版白名单的判定依赖它）。
     var versionTypeRaw: String?
+    /// v2 归档内容寻址媒体哈希（v1 JSON 为 nil，不影响旧备份解码）。
+    var coverHash: String? = nil
+    var squareHash: String? = nil
+    var landscapeHash: String? = nil
+    var heroHash: String? = nil
+    var logoHash: String? = nil
 }
 
 /// 一条持有记录（版本 + 数量 + 最多 6 张照片 base64 + 藏品档案全字段）。
@@ -180,6 +186,8 @@ struct CopyDTO: Codable {
     var purchaseDate: Date?
     var notes: String?
     var createdAt: Date? = nil
+    /// v2 归档内容寻址图片哈希（v1 JSON 为 nil）。
+    var imageHashes: [String]? = nil
 }
 
 struct CompletionDTO: Codable {
@@ -418,11 +426,6 @@ final class BackupApplySession {
     func applyGame(_ gameDTO: GameDTO) throws {
         // base64 解码/枚举解析拆出局部变量：Game init 参数 20+，全内联会超出编译器
         // 类型检查预算（2026-09-05 实测 unable to type-check in reasonable time）。
-        let coverData = gameDTO.coverBase64.flatMap { Data(base64Encoded: $0) }
-        let squareData = gameDTO.squareBase64.flatMap { Data(base64Encoded: $0) }
-        let landscapeData = gameDTO.landscapeBase64.flatMap { Data(base64Encoded: $0) }
-        let heroData = gameDTO.heroBase64.flatMap { Data(base64Encoded: $0) }
-        let logoData = gameDTO.logoBase64.flatMap { Data(base64Encoded: $0) }
         let logoSize = gameDTO.logoSizeRaw.flatMap(LogoBannerSize.init(rawValue:)) ?? LogoBannerSize.medium
         let logoVertical = gameDTO.logoVerticalRaw.flatMap(LogoBannerVertical.init(rawValue:)) ?? LogoBannerVertical.bottom
         let logoHorizontal = gameDTO.logoHorizontalRaw.flatMap(LogoBannerHorizontal.init(rawValue:)) ?? LogoBannerHorizontal.leading
@@ -452,11 +455,20 @@ final class BackupApplySession {
             isAutoCreated: importedAutoCreated,
             version: importedVersion
         )
-        game.setArtwork(.poster, coverData)
-        game.setArtwork(.square, squareData)
-        game.setArtwork(.landscape, landscapeData)
-        game.setArtwork(.hero, heroData)
-        game.setArtwork(.logo, logoData)
+        var batchImageBytes = 0
+        func applyArtworkSlot(_ kind: ArtworkKind, hash: String?, base64: String?) {
+            if let hash, MediaStore.exists(hash) {
+                game.setArtworkHash(kind, hash)
+            } else if let raw = base64, let decoded = Data(base64Encoded: raw) {
+                batchImageBytes += decoded.count
+                game.setArtwork(kind, decoded)
+            }
+        }
+        applyArtworkSlot(.poster, hash: gameDTO.coverHash, base64: gameDTO.coverBase64)
+        applyArtworkSlot(.square, hash: gameDTO.squareHash, base64: gameDTO.squareBase64)
+        applyArtworkSlot(.landscape, hash: gameDTO.landscapeHash, base64: gameDTO.landscapeBase64)
+        applyArtworkSlot(.hero, hash: gameDTO.heroHash, base64: gameDTO.heroBase64)
+        applyArtworkSlot(.logo, hash: gameDTO.logoHash, base64: gameDTO.logoBase64)
         // updatedAt 单独恢复：init 把 updatedAt 钉成 createdAt，而导入的 updatedAt 可能更早/更晚。
         game.updatedAt = gameDTO.updatedAt ?? game.createdAt
         // localId：备份带的照用；重号（手工编辑过的备份）只留第一个，后来的换新 UUID ——
@@ -491,23 +503,29 @@ final class BackupApplySession {
             context.insert(completion)
         }
 
-        var batchImageBytes = [coverData, squareData, landscapeData, heroData, logoData].reduce(0) { $0 + ($1?.count ?? 0) }
         // 持有记录（旧版备份缺字段 → 默认值兜底；枚举走 migrate 而非 flatMap(rawValue)）
         if let copies = gameDTO.copies {
             for copyDTO in copies {
-                var dedupedImages: [Data] = []
-                for raw in copyDTO.images {
-                    guard let decoded = Data(base64Encoded: raw), !dedupedImages.contains(decoded) else { continue }
-                    dedupedImages.append(decoded)
-                    if dedupedImages.count >= 6 { break }
-                }
-                batchImageBytes += dedupedImages.reduce(0) { $0 + $1.count }
                 let copy = PhysicalCopy(
                     version: copyDTO.version,
                     count: max(1, copyDTO.count),
                     createdAt: copyDTO.createdAt ?? .now
                 )
-                copy.setImages(dedupedImages)
+                if let hashes = copyDTO.imageHashes {
+                    var seen = Set<String>()
+                    let validHashes = hashes.filter { MediaStore.exists($0) && seen.insert($0).inserted }
+                    copy.imageHashes = Array(validHashes.prefix(6))
+                    copy.images = []
+                } else {
+                    var dedupedImages: [Data] = []
+                    for raw in copyDTO.images {
+                        guard let decoded = Data(base64Encoded: raw), !dedupedImages.contains(decoded) else { continue }
+                        dedupedImages.append(decoded)
+                        if dedupedImages.count >= 6 { break }
+                    }
+                    batchImageBytes += dedupedImages.reduce(0) { $0 + $1.count }
+                    copy.setImages(dedupedImages)
+                }
                 copy.media = CopyMedia.migrate(copyDTO.mediaRaw ?? "")
                 copy.regional = CopyRegional.migrate(copyDTO.regionalRaw ?? "")
                 copy.condition = CopyCondition.migrate(copyDTO.conditionRaw ?? "")

@@ -23,7 +23,8 @@ SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataS
           "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression",
           "layout": "AdaptiveLayoutTest", "artwork": "ArtworkDownloadTest",
           "currency": "CollectorCurrencyTest", "recovery-store": "StartupRecoveryStoreTest",
-          "recovery-import": "StartupRecoveryImporterTest", "media": "MediaStoreTest"}
+          "recovery-import": "StartupRecoveryImporterTest", "media": "MediaStoreTest",
+          "archive-v2": "BackupArchiveV2Test"}
 
 
 def main():
@@ -87,7 +88,7 @@ def main():
             sources = [ROOT / "GameLog/Support/AtomicFile.swift", ROOT / "GameLog/Support/StartupRecoveryStore.swift", entry]
         elif key in ("keychain", "keychain-faults"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
-        elif key in ("safety", "recovery-import", "media"):
+        elif key in ("safety", "recovery-import", "media", "archive-v2"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift"] + sorted(p for p in (ROOT / "GameLog").rglob("*.swift") if p.name != "GameLogApp.swift")
         else:
             content = entry.read_text()
@@ -100,6 +101,8 @@ def main():
         binary = out / suite
         command = [str(swift), "-sdk", str(sdk), "-plugin-path", str(plugins),
                    "-module-cache-path", str(out / "module-cache"), "-o", str(binary)]
+        if key in ("safety", "recovery-import", "media", "archive-v2"):
+            command.append("-lz")
         if key == "recovery-import":
             command.append("-DDEBUG")
         if key == "artwork":

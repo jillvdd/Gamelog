@@ -200,6 +200,7 @@
 "backup.exportDone" = "Backup Exported";
 "backup.exportFailed" = "Export Failed";
 "backup.importDone" = "Backup Imported";
+"backup.importDoneNeedsAuth" = "Backup imported (sign in to linked accounts or re-enter your SteamGridDB key on this device to sync)";
 "backup.importConfirm" = "Importing will replace all current data. Continue?";
 "backup.share" = "Share Backup…";
 "backup.exporting" = "Exporting backup…";

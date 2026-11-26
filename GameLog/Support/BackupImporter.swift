@@ -35,6 +35,7 @@ actor BackupImporter {
         try session.finish(save: true)
         try verify(expectedGames: total, session: session,
                    accountsFromFile: dto.accounts, recordsFromFile: dto.records)
+        modelContext.rollback()
     }
 
     /// 流式整库替换：按扫描区间逐游戏读盘 → 解码 → 增量落库（每 25 款 save 一次）。

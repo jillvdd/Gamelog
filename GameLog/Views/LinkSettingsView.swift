@@ -555,14 +555,13 @@ struct LinkSettingsView: View {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd-HH-mm"
-        return "GameLog-backup-\(formatter.string(from: Date())).json"
+        return "GameLog-backup-\(formatter.string(from: Date())).gamelogbackup"
     }
 
-    /// 导出统一路径：ModelActor 后台逐游戏流式编码写盘（内存峰值 = 单游戏片段）。
-    /// 旧 BackupManager.encode 在主线程序列化整库，GB 级库必卡死（2026-09-23 替换）。
+    /// 导出统一路径：v2 `.gamelogbackup` ZIP64 归档（manifest + library.json + SHA-256 去重无损原图）。
     /// `atomic`=false 供 NSSavePanel 目标直写：powerbox 只授权选定文件本身，同目录临时件会被拒。
     private func streamExportBackup(to url: URL, atomic: Bool = true) async throws {
-        _ = try await BackupService.write(to: url, context: context)
+        _ = try await BackupArchiveV2.export(to: url, context: context, atomic: atomic)
     }
 
     /// 起后台导出任务：期间按钮禁用 + 「正在导出」状态，完成/失败回填文案。
@@ -588,7 +587,7 @@ struct LinkSettingsView: View {
         // 禁重入：导出进行中按钮已禁用，此处双保险（2026-09-08）。
         guard !isExporting else { return }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [.gamelogBackup]
         panel.nameFieldStringValue = backupFileName()
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -629,14 +628,14 @@ struct LinkSettingsView: View {
     private func importBackup() {
         #if os(macOS)
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [.gamelogBackup, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         importBackupData(from: url, requestAccess: false)
         #else
         // iOS：裸 UIDocumentPickerViewController（DocumentPicker），不走 SwiftUI fileImporter。
-        DocumentPicker.present(types: [.json]) { url in
+        DocumentPicker.present(types: [.gamelogBackup, .json]) { url in
             self.pendingImportURL = url
             self.showingImportConfirm = true
         }
@@ -653,7 +652,14 @@ struct LinkSettingsView: View {
             do {
                 try await AutoBackup.shared.importBackup(fromFile: url, into: context,
                                                          requestAccess: requestAccess) { _ in }
-                statusMessage = L10n.tr("backup.importDone", lang: language)
+                let importedAccounts = (try? context.fetch(FetchDescriptor<LinkedAccount>())) ?? []
+                let missingCreds = importedAccounts.contains { $0.credentialState == .missing }
+                let missingKey = SteamGridDBClient.sanitizedKey(steamGridDBKey).isEmpty
+                if missingCreds || missingKey {
+                    statusMessage = L10n.tr("backup.importDoneNeedsAuth", lang: language)
+                } else {
+                    statusMessage = L10n.tr("backup.importDone", lang: language)
+                }
             } catch {
                 NSLog("GameLog import failed: %@", String(describing: error))
                 statusMessage = importFailMessageForUser(error, lang: language)

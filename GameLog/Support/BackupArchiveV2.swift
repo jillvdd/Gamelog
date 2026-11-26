@@ -1,0 +1,496 @@
+import Foundation
+import SwiftData
+import UniformTypeIdentifiers
+
+extension UTType {
+    static let gamelogBackup = UTType(exportedAs: "com.abcleg.gamelog.backup")
+}
+
+/// `.gamelogbackup` v2 归档格式：
+/// - `manifest.json`（DEFLATE）：摘要与版本元数据，支持 O(1) 预览而不解压整库。
+/// - `library.json`（DEFLATE）：结构化游戏库、分组、账号状态与偏好设置（不含 Base64 图片）。
+/// - `media/<sha256>.<ext>`（STORE）：SHA-256 去重的无损原图，导入时跳过已存在于 `MediaStore` 的文件。
+enum BackupArchiveV2 {
+    static let formatVersion = 2
+
+    struct Manifest: Codable, Sendable {
+        let formatVersion: Int
+        let appVersion: String
+        let exportedAt: Date
+        let gameCount: Int
+        let groupCount: Int
+        let accountCount: Int
+        let recordCount: Int
+        let mediaCount: Int
+        let totalMediaBytes: Int64
+        let username: String?
+        let bannerTitle: String?
+        let bannerSubtitle: String?
+    }
+
+    struct ArchivePreview: Sendable {
+        let manifest: Manifest
+        let fileSize: Int64
+    }
+
+    struct CustomizationV2DTO: Codable, Sendable {
+        var username: String?
+        var bannerTitle: String?
+        var bannerSubtitle: String?
+        var avatarHash: String?
+        var iconHash: String?
+        var bannerBackgroundHash: String?
+    }
+
+    struct LibraryPayloadV2: Codable {
+        let version: Int
+        let exportedAt: Date
+        let groups: [GroupDTO]
+        let accounts: [LinkedAccountDTO]?
+        let games: [GameDTO]
+        let records: [ExternalRecordDTO]?
+        let customization: CustomizationV2DTO
+        let preferences: BackupPreferences?
+    }
+
+    struct StagedImport {
+        let payload: LibraryPayloadV2
+        let mediaMap: [String: URL]
+        let reusedMediaCount: Int
+    }
+
+    private enum MediaSource {
+        case file(URL)
+        case memory(Data)
+    }
+
+    static func isV2Archive(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 4), header.count == 4 else { return false }
+        return header[0] == 0x50 && header[1] == 0x4B && header[2] == 0x03 && header[3] == 0x04
+    }
+
+    static func inspect(at url: URL) throws -> ArchivePreview {
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let reader = try ZipArchiveReader(url: url)
+        let manifestData = try reader.readEntry(named: "manifest.json")
+        let manifest = try JSONDecoder().decode(Manifest.self, from: manifestData)
+        guard manifest.formatVersion == formatVersion else {
+            throw BackupValidation.fail("manifest.formatVersion")
+        }
+        return ArchivePreview(manifest: manifest, fileSize: fileSize)
+    }
+
+    @MainActor
+    static func export(to url: URL, context: ModelContext, atomic: Bool = true,
+                       alreadyLocked: Bool = false,
+                       canCapture: @MainActor () -> Bool = { true }) async throws -> BackupService.Result {
+        let container = context.container
+        if !alreadyLocked { await LibraryIOGate.shared.acquire() }
+        let capturedGeneration = LibraryIOGate.shared.generation
+        let customization = UserCustomization.rawCustomizationSnapshot()
+        let preferences = UserCustomization.capturePreferences()
+        var revision = BackupDirty.revision
+        let snapshot: DatabaseSnapshot?
+        do {
+            guard canCapture() else { throw BackupValidation.fail("library is recovering") }
+            if context.hasChanges { BackupDirty.mark(); try context.save() }
+            try repairLocalIDs(in: context)
+            revision = BackupDirty.revision
+            if let config = container.configurations.first, !config.isStoredInMemoryOnly {
+                snapshot = try await Task.detached(priority: .utility) {
+                    try DatabaseSnapshot.capture(store: config.url)
+                }.value
+            } else {
+                snapshot = nil
+            }
+        } catch {
+            if !alreadyLocked { LibraryIOGate.shared.release() }
+            throw error
+        }
+        if snapshot != nil, !alreadyLocked { LibraryIOGate.shared.release() }
+        defer {
+            if snapshot == nil, !alreadyLocked { LibraryIOGate.shared.release() }
+            if let snapshotDir = snapshot?.directory {
+                Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: snapshotDir)
+                }
+            }
+        }
+
+        let schema = container.schema
+        let capturedRevision = revision
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let bytes = try await Task.detached(priority: .utility) {
+            let source: ModelContainer
+            if let snapshot {
+                source = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: snapshot.store)])
+            } else {
+                source = container
+            }
+            return try writeArchive(
+                to: url, atomic: atomic, modelContainer: source,
+                appVersion: appVersion,
+                username: customization.username,
+                avatarData: customization.avatarData,
+                iconData: customization.iconData,
+                bannerTitle: customization.bannerTitle,
+                bannerSubtitle: customization.bannerSubtitle,
+                bannerBackgroundData: customization.bannerBackgroundData,
+                preferences: preferences,
+                shouldCommit: { LibraryIOGate.shared.generation == capturedGeneration }
+            )
+        }.value
+
+        guard canCapture(), LibraryIOGate.shared.generation == capturedGeneration else {
+            throw CancellationError()
+        }
+        return BackupService.Result(bytes: bytes, revision: capturedRevision)
+    }
+
+    static func stageAndValidate(from url: URL, stagingDir: URL) throws -> StagedImport {
+        let reader = try ZipArchiveReader(url: url)
+        let manifestData = try reader.readEntry(named: "manifest.json")
+        let manifest = try JSONDecoder().decode(Manifest.self, from: manifestData)
+        guard manifest.formatVersion == formatVersion else {
+            throw BackupValidation.fail("manifest.formatVersion")
+        }
+
+        let libraryData = try reader.readEntry(named: "library.json")
+        let payload = try JSONDecoder().decode(LibraryPayloadV2.self, from: libraryData)
+        guard BackupValidation.hasContent(games: payload.games.count, groups: payload.groups,
+                                          accounts: payload.accounts, records: payload.records) else {
+            throw ImportError.emptyBackup
+        }
+
+        var requiredHashes = Set<String>()
+        func collect(_ hash: String?) {
+            if let hash, !hash.isEmpty { requiredHashes.insert(hash) }
+        }
+        collect(payload.customization.avatarHash)
+        collect(payload.customization.iconHash)
+        collect(payload.customization.bannerBackgroundHash)
+
+        for game in payload.games {
+            try BackupValidation.game(game)
+            collect(game.coverHash)
+            collect(game.squareHash)
+            collect(game.landscapeHash)
+            collect(game.heroHash)
+            collect(game.logoHash)
+            for copy in game.copies ?? [] {
+                for h in copy.imageHashes ?? [] { collect(h) }
+            }
+        }
+
+        var entryByHash: [String: String] = [:]
+        for entry in reader.entryNames where entry.hasPrefix("media/") {
+            let fileName = String(entry.dropFirst("media/".count))
+            let hash = (fileName as NSString).deletingPathExtension
+            if !hash.isEmpty { entryByHash[hash] = entry }
+        }
+
+        var mediaMap: [String: URL] = [:]
+        var reusedCount = 0
+        for hash in requiredHashes {
+            if let existing = MediaStore.url(for: hash) {
+                mediaMap[hash] = existing
+                reusedCount += 1
+                continue
+            }
+            guard let entryName = entryByHash[hash] else {
+                throw BackupValidation.fail("missing media \(hash)")
+            }
+            let data = try reader.readEntry(named: entryName)
+            let actualHash = MediaStore.sha256Hex(data)
+            guard actualHash == hash else {
+                throw BackupValidation.fail("sha256 mismatch for \(hash)")
+            }
+            let ext = MediaStore.imageExtension(for: data)
+            let stagedURL = stagingDir.appendingPathComponent("\(hash).\(ext)")
+            try data.write(to: stagedURL, options: .atomic)
+            mediaMap[hash] = stagedURL
+        }
+
+        return StagedImport(payload: payload, mediaMap: mediaMap, reusedMediaCount: reusedCount)
+    }
+
+    @discardableResult
+    static func commitStagedMedia(_ mediaMap: [String: URL]) throws -> Int {
+        var imported = 0
+        for (hash, stagedURL) in mediaMap {
+            if MediaStore.exists(hash) { continue }
+            let data = try Data(contentsOf: stagedURL)
+            _ = try MediaStore.put(data)
+            imported += 1
+        }
+        return imported
+    }
+
+    static func toBackupDTO(payload: LibraryPayloadV2, mediaMap: [String: URL]) throws -> (BackupDTO, BackupCustomization) {
+        func base64(for hash: String?) throws -> String? {
+            guard let hash else { return nil }
+            if let url = mediaMap[hash] ?? MediaStore.url(for: hash) {
+                return try Data(contentsOf: url).base64EncodedString()
+            }
+            return nil
+        }
+
+        let avatarB64 = try base64(for: payload.customization.avatarHash)
+        let iconB64 = try base64(for: payload.customization.iconHash)
+        let bannerB64 = try base64(for: payload.customization.bannerBackgroundHash)
+
+        let customization = BackupCustomization(
+            username: payload.customization.username,
+            avatarBase64: avatarB64,
+            iconBase64: iconB64,
+            bannerTitle: payload.customization.bannerTitle,
+            bannerSubtitle: payload.customization.bannerSubtitle,
+            bannerBackgroundBase64: bannerB64
+        )
+        let dto = BackupDTO(
+            version: 1,
+            exportedAt: payload.exportedAt,
+            groups: payload.groups,
+            accounts: payload.accounts,
+            games: payload.games,
+            records: payload.records,
+            username: customization.username,
+            avatarBase64: avatarB64,
+            iconBase64: iconB64,
+            bannerTitle: customization.bannerTitle,
+            bannerSubtitle: customization.bannerSubtitle,
+            bannerBackgroundBase64: bannerB64,
+            preferences: payload.preferences
+        )
+        return (dto, customization)
+    }
+
+    // MARK: - 内部写入
+
+    private static func writeArchive(to url: URL, atomic: Bool, modelContainer: ModelContainer,
+                                     appVersion: String,
+                                     username: String?, avatarData: Data?, iconData: Data?,
+                                     bannerTitle: String?, bannerSubtitle: String?, bannerBackgroundData: Data?,
+                                     preferences: BackupPreferences,
+                                     shouldCommit: () -> Bool) throws -> Int {
+        let context = ModelContext(modelContainer)
+        var mediaQueue: [(entryName: String, source: MediaSource)] = []
+        var queuedHashes = Set<String>()
+        var totalMediaBytes: Int64 = 0
+
+        func registerMemory(_ data: Data?) -> String? {
+            guard let data, !data.isEmpty else { return nil }
+            let hash = MediaStore.sha256Hex(data)
+            let ext = MediaStore.imageExtension(for: data)
+            if queuedHashes.insert(hash).inserted {
+                totalMediaBytes += Int64(data.count)
+                mediaQueue.append(("media/\(hash).\(ext)", .memory(data)))
+            }
+            return hash
+        }
+
+        func registerStored(hash: String?, legacyData: Data?) -> String? {
+            if let hash, !hash.isEmpty, let fileURL = MediaStore.url(for: hash) {
+                if queuedHashes.insert(hash).inserted {
+                    totalMediaBytes += MediaStore.size(for: hash)
+                    mediaQueue.append(("media/\(hash).\(fileURL.pathExtension)", .file(fileURL)))
+                }
+                return hash
+            }
+            return registerMemory(legacyData)
+        }
+
+        let customizationDTO = CustomizationV2DTO(
+            username: username,
+            bannerTitle: bannerTitle,
+            bannerSubtitle: bannerSubtitle,
+            avatarHash: registerMemory(avatarData),
+            iconHash: registerMemory(iconData),
+            bannerBackgroundHash: registerMemory(bannerBackgroundData)
+        )
+
+        let groups = try context.fetch(FetchDescriptor<GameGroup>(sortBy: [SortDescriptor(\GameGroup.createdAt)]))
+        let groupDTOs = groups.map { GroupDTO(name: $0.name, review: $0.review, createdAt: $0.createdAt) }
+
+        let accounts = try context.fetch(FetchDescriptor<LinkedAccount>(sortBy: [SortDescriptor(\.linkedAt)]))
+        let accountDTOs = accounts.map(LinkedAccountDTO.init)
+        let records = try context.fetch(FetchDescriptor<ExternalGameRecord>(sortBy: [SortDescriptor(\.firstSeenAt)]))
+        let recordDTOs = records.map(ExternalRecordDTO.init)
+
+        let games = try context.fetch(FetchDescriptor<Game>(sortBy: [SortDescriptor(\.createdAt)]))
+        var gameDTOs: [GameDTO] = []
+        gameDTOs.reserveCapacity(games.count)
+
+        for game in games {
+            let copyDTOs: [CopyDTO] = game.copies.map { copy in
+                var hashes: [String] = []
+                if !copy.imageHashes.isEmpty {
+                    for h in copy.imageHashes {
+                        if let resolved = registerStored(hash: h, legacyData: nil) {
+                            hashes.append(resolved)
+                        }
+                    }
+                } else {
+                    for blob in copy.images {
+                        if let resolved = registerMemory(blob) {
+                            hashes.append(resolved)
+                        }
+                    }
+                }
+                var seenCopy = Set<String>()
+                let deduped = Array(hashes.filter { seenCopy.insert($0).inserted }.prefix(6))
+                return CopyDTO(
+                    version: copy.version,
+                    count: copy.count,
+                    images: [],
+                    mediaRaw: copy.mediaRaw,
+                    regionalRaw: copy.regionalRaw,
+                    conditionRaw: copy.conditionRaw,
+                    acquisitionRaw: copy.acquisitionRaw,
+                    platform: copy.platform.isEmpty ? nil : copy.platform,
+                    priceZh: copy.priceZh,
+                    priceJa: copy.priceJa,
+                    priceEn: copy.priceEn,
+                    estValueZh: copy.estValueZh,
+                    estValueJa: copy.estValueJa,
+                    estValueEn: copy.estValueEn,
+                    purchaseDate: copy.purchaseDate,
+                    notes: copy.notes.isEmpty ? nil : copy.notes,
+                    createdAt: copy.createdAt,
+                    imageHashes: deduped
+                )
+            }
+
+            let completionsDTO = game.sortedCompletions.map { CompletionDTO(from: $0) }
+            gameDTOs.append(GameDTO(
+                name: game.name,
+                nameZh: game.nameZh,
+                nameJa: game.nameJa,
+                aliases: game.aliases,
+                platform: game.platform,
+                releaseDate: game.releaseDate,
+                developer: game.developer,
+                publisher: game.publisher,
+                genre: game.genre,
+                coverBase64: nil,
+                squareBase64: nil,
+                landscapeBase64: nil,
+                heroBase64: nil,
+                logoBase64: nil,
+                logoSizeRaw: game.logoSize,
+                logoVerticalRaw: game.logoVertical,
+                logoHorizontalRaw: game.logoHorizontal,
+                reviewTitle: game.reviewTitle,
+                reviewBody: game.reviewBody,
+                groupNames: game.groups.map(\.name),
+                completions: completionsDTO,
+                copies: copyDTOs,
+                status: game.status,
+                isFavorite: game.isFavorite,
+                createdAt: game.createdAt,
+                updatedAt: game.updatedAt,
+                localId: game.localId,
+                isAutoCreated: game.isAutoCreated,
+                versionTypeRaw: game.versionTypeRaw,
+                coverHash: registerStored(hash: game.coverHash, legacyData: game.coverData),
+                squareHash: registerStored(hash: game.squareHash, legacyData: game.squareData),
+                landscapeHash: registerStored(hash: game.landscapeHash, legacyData: game.landscapeData),
+                heroHash: registerStored(hash: game.heroHash, legacyData: game.heroData),
+                logoHash: registerStored(hash: game.logoHash, legacyData: game.logoData)
+            ))
+        }
+
+        let now = Date()
+        let manifest = Manifest(
+            formatVersion: formatVersion,
+            appVersion: appVersion,
+            exportedAt: now,
+            gameCount: gameDTOs.count,
+            groupCount: groupDTOs.count,
+            accountCount: accountDTOs.count,
+            recordCount: recordDTOs.count,
+            mediaCount: mediaQueue.count,
+            totalMediaBytes: totalMediaBytes,
+            username: username,
+            bannerTitle: bannerTitle,
+            bannerSubtitle: bannerSubtitle
+        )
+        let payload = LibraryPayloadV2(
+            version: formatVersion,
+            exportedAt: now,
+            groups: groupDTOs,
+            accounts: accountDTOs,
+            games: gameDTOs,
+            records: recordDTOs,
+            customization: customizationDTO,
+            preferences: preferences
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let manifestData = try encoder.encode(manifest)
+        let libraryData = try encoder.encode(payload)
+
+        guard shouldCommit() else { throw CancellationError() }
+
+        let targetURL: URL
+        let tempURL: URL?
+        if atomic {
+            let tmp = url.deletingLastPathComponent()
+                .appendingPathComponent(".export-v2-\(UUID().uuidString).tmp")
+            targetURL = tmp
+            tempURL = tmp
+        } else {
+            targetURL = url
+            tempURL = nil
+        }
+
+        do {
+            let writer = try ZipArchiveWriter(url: targetURL)
+            try writer.addData(manifestData, name: "manifest.json", compress: true)
+            try writer.addData(libraryData, name: "library.json", compress: true)
+            for item in mediaQueue {
+                switch item.source {
+                case .file(let fileURL):
+                    try writer.addFile(at: fileURL, name: item.entryName)
+                case .memory(let data):
+                    try writer.addData(data, name: item.entryName, compress: false)
+                }
+            }
+            try writer.finish()
+
+            guard shouldCommit() else {
+                if let tempURL { try? FileManager.default.removeItem(at: tempURL) }
+                throw CancellationError()
+            }
+            if let tempURL {
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
+            }
+        } catch {
+            if let tempURL { try? FileManager.default.removeItem(at: tempURL) }
+            throw error
+        }
+
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        return (attrs[.size] as? NSNumber)?.intValue ?? 0
+    }
+
+    @MainActor
+    private static func repairLocalIDs(in context: ModelContext) throws {
+        var fetch = FetchDescriptor<Game>()
+        fetch.propertiesToFetch = [\.localId]
+        var seen = Set<UUID>()
+        var changed = false
+        for game in try context.fetch(fetch) {
+            if let id = game.localId, seen.insert(id).inserted { continue }
+            let id = UUID()
+            game.localId = id
+            seen.insert(id)
+            changed = true
+        }
+        if changed { BackupDirty.mark(); try context.save() }
+    }
+}

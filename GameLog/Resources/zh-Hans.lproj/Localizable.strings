@@ -200,6 +200,7 @@
 "backup.exportDone" = "备份已导出";
 "backup.exportFailed" = "导出失败";
 "backup.importDone" = "备份已导入";
+"backup.importDoneNeedsAuth" = "备份已导入（如需同步，请在当前设备重新登录平台账号或填写 SteamGridDB Key）";
 "backup.importConfirm" = "导入将替换当前全部数据，确定继续吗？";
 "backup.share" = "分享备份…";
 "backup.exporting" = "正在导出备份…";

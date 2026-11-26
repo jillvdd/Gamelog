@@ -200,6 +200,7 @@
 "backup.exportDone" = "バックアップを書き出しました";
 "backup.exportFailed" = "書き出しに失敗しました";
 "backup.importDone" = "バックアップを読み込みました";
+"backup.importDoneNeedsAuth" = "バックアップを読み込みました（同期する場合は、この端末でアカウントの再ログインや SteamGridDB キーの再入力を行ってください）";
 "backup.importConfirm" = "読み込むと現在のデータがすべて置き換えられます。続けますか？";
 "backup.share" = "バックアップを共有…";
 "backup.exporting" = "バックアップを書き出し中…";

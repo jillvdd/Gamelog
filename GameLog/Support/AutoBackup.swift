@@ -620,6 +620,64 @@ final class AutoBackup: ObservableObject {
         }.value
         var retainSource = false
         defer { if !retainSource { try? FileManager.default.removeItem(at: pinned.deletingLastPathComponent()) } }
+        if BackupArchiveV2.isV2Archive(at: pinned) {
+            let v2Staging = AppTemporaryFiles.directory.appendingPathComponent("v2-stage-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: v2Staging, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: v2Staging) }
+            report(0.15)
+            let staged = try await Task.detached(priority: .utility) {
+                try BackupArchiveV2.stageAndValidate(from: pinned, stagingDir: v2Staging)
+            }.value
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
+            Persistence.invalidateQueuedEdits()
+            Self.rescueRollingBackupIfNeeded(source: url)
+            report(0.45)
+            let snapshot: URL
+            do {
+                guard let captured = try await writeSnapshot(context: context, alreadyLocked: true) else { throw SnapshotError.writeFailed }
+                snapshot = captured
+            } catch { throw ImportError.snapshotFailed(underlying: String(describing: error)) }
+            let transaction = ImportTransaction(id: id, snapshot: snapshot,
+                sourceDirectory: pinned.deletingLastPathComponent(), phase: .applying)
+            try transaction.save(in: Self.backupDir)
+            retainSource = true
+            do {
+                let (dto, customization) = try await Task.detached(priority: .utility) {
+                    _ = try BackupArchiveV2.commitStagedMedia(staged.mediaMap)
+                    return try BackupArchiveV2.toBackupDTO(payload: staged.payload, mediaMap: staged.mediaMap)
+                }.value
+                report(0.6)
+                let total = max(1, dto.games.count)
+                try await BackupImporter(modelContainer: context.container).applyDTO(
+                    dto,
+                    onProgress: { completed, _ in
+                        let fraction = 0.6 + 0.32 * (Double(completed) / Double(total))
+                        Task { @MainActor in report(fraction) }
+                    },
+                    coordinated: false
+                )
+                report(0.93)
+                try applyCustomization(customization)
+                UserCustomization.applyPreferences(staged.payload.preferences)
+                try transaction.commit(in: Self.backupDir)
+            } catch {
+                let original = error
+                do {
+                    try await rollbackToSnapshot(snapshot, into: context, report: report)
+                    try transaction.commit(in: Self.backupDir)
+                } catch {
+                    recoveryFailure = "backup.recoveryFailed"
+                    throw ImportError.recoveryRequired
+                }
+                throw ImportError.rolledBack(underlying: String(describing: original))
+            }
+            finishReplacement(context: context)
+            report(1)
+            isImporting = false
+            scheduleWrite()
+            return
+        }
         let (scan, header) = try await scanAndHeader(url: pinned, requestAccess: false, report: report)
         guard BackupValidation.hasContent(games: scan.gameRanges.count, groups: header.groups,
                                           accounts: header.accounts, records: header.records) else { throw ImportError.emptyBackup }
