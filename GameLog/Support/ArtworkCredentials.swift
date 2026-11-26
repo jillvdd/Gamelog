@@ -10,6 +10,11 @@ final class ArtworkCredentials: ObservableObject {
     @Published private(set) var value = ""
 
     init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(where: { $0 == "--gamelog-preview-demo" || $0 == "-gamelog-preview-demo" }) {
+            return
+        }
+        #endif
         let legacy = UserDefaults.standard.string(forKey: "steamGridDBKey")
         do {
             if let stored = try KeychainStore.get(owner: Self.owner, kind: Self.kind) {

@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// 单行平台条形（分组统计 / 全局统计共用）。
 struct PlatformBarRow: View {
