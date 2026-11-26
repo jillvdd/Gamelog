@@ -59,7 +59,7 @@ private struct AdaptivePreviewDestinations: ViewModifier {
             case "add-nintendo": AddExternalAccountView(initialProvider: .nintendo)
             case "add-xbox": AddExternalAccountView(initialProvider: .xbox)
             case "crop":
-                if let data = game.coverData, let image = UIImage(data: data) {
+                if let data = game.artwork(.poster), let image = UIImage(data: data) {
                     ImageCropSheet(kind: .avatar, sourceImage: image, onCancel: { presented = false }, onConfirm: { _ in presented = false })
                 }
             case "about": AboutView()

@@ -90,25 +90,69 @@ enum ArtworkKind: String, CaseIterable, Identifiable, Hashable {
 // MARK: - Game 存储接口
 
 extension Game {
-    /// 读某类图（externalStorage 懒加载由 SwiftData 管理；解码走 ImageDecodeCache 的各视图扩展）。
-    func artwork(_ kind: ArtworkKind) -> Data? {
+    func artworkHash(_ kind: ArtworkKind) -> String? {
         switch kind {
-        case .poster: coverData
-        case .square: squareData
-        case .landscape: landscapeData
-        case .hero: heroData
-        case .logo: logoData
+        case .poster: coverHash
+        case .square: squareHash
+        case .landscape: landscapeHash
+        case .hero: heroHash
+        case .logo: logoHash
         }
     }
 
-    /// 写某类图（nil = 清空）。所有图写入路径统一入口。
-    func setArtwork(_ kind: ArtworkKind, _ data: Data?) {
+    func setArtworkHash(_ kind: ArtworkKind, _ hash: String?) {
         switch kind {
-        case .poster: coverData = data
-        case .square: squareData = data
-        case .landscape: landscapeData = data
-        case .hero: heroData = data
-        case .logo: logoData = data
+        case .poster: coverHash = hash
+        case .square: squareHash = hash
+        case .landscape: landscapeHash = hash
+        case .hero: heroHash = hash
+        case .logo: logoHash = hash
+        }
+    }
+
+    /// 读某类图：优先从自管 MediaStore 按哈希读取，回退旧版 externalStorage BLOB。
+    func artwork(_ kind: ArtworkKind) -> Data? {
+        if let hash = artworkHash(kind), let data = MediaStore.data(for: hash) {
+            return data
+        }
+        switch kind {
+        case .poster: return coverData
+        case .square: return squareData
+        case .landscape: return landscapeData
+        case .hero: return heroData
+        case .logo: return logoData
+        }
+    }
+
+    /// 写某类图（nil = 清空）。优先写入自管 MediaStore 并清掉旧版 externalStorage 槽位。
+    func setArtwork(_ kind: ArtworkKind, _ data: Data?) {
+        guard let data else {
+            setArtworkHash(kind, nil)
+            clearLegacyArtwork(kind)
+            return
+        }
+        if let hash = try? MediaStore.put(data) {
+            setArtworkHash(kind, hash)
+            clearLegacyArtwork(kind)
+        } else {
+            setArtworkHash(kind, nil)
+            switch kind {
+            case .poster: coverData = data
+            case .square: squareData = data
+            case .landscape: landscapeData = data
+            case .hero: heroData = data
+            case .logo: logoData = data
+            }
+        }
+    }
+
+    private func clearLegacyArtwork(_ kind: ArtworkKind) {
+        switch kind {
+        case .poster: coverData = nil
+        case .square: squareData = nil
+        case .landscape: landscapeData = nil
+        case .hero: heroData = nil
+        case .logo: logoData = nil
         }
     }
 }
@@ -134,42 +178,31 @@ extension Game {
     /// 显示层按 `AppImage.letterboxes(inBoxAspect:)` 判定，方图在 2:3 的框里会走
     /// `scaledToFit` 居中留白，而不是被左右裁一截（§54.6）。
     var coverImage: AppImage? {
-        ImageDecodeCache.image(for: self, field: "cover", data: coverData) ?? squareImage
+        ImageDecodeCache.image(for: self, field: "cover", data: artwork(.poster)) ?? squareImage
     }
 
-    /// 「**方形网格**位」的读法：**1:1 方图优先，没有才退到竖版封面**。
-    ///
-    /// 为什么不能沿用 `coverImage`：那个属性的规矩是「2:3 竖版优先」（见上），于是两槽都有的
-    /// 游戏（用户库里 125/278 款是这样）在方形网格里会显示竖版封面，塞进 1:1 的格子只剩中间
-    /// 一条 —— 2026-09-17 用户实测反馈的原话就是「库内原有游戏的方形网格视图没有用方形封面
-    /// 而是竖向封面」。方形网格有自己的读法，跟 `coverImage` 是**并列关系**，不是替代。
-    ///
-    /// 两层兜底各自管一半：这里保证「有方图就用方图」，`coverImage` 那层继续保证「竖版网格
-    /// 不会因为图存在方图槽而变空白」。只有竖版封面的 2 款游戏仍然如期显示（居中裁切填满）。
-    ///
-    /// ⚠️ 同理**不落库、不改 `coverData`/`squareData`**：只是个读法，两个槽在库里始终独立。
     var squareGridImage: AppImage? {
         squareImage ?? coverImage
     }
 
     /// 详情页横幅背景图。
     var heroImage: AppImage? {
-        ImageDecodeCache.image(for: self, field: "hero", data: heroData)
+        ImageDecodeCache.image(for: self, field: "hero", data: artwork(.hero))
     }
 
     /// 游戏 Logo（透明 PNG）。详情页在「背景图 + Logo 同时设置」时替代 2:3 封面。
     var logoImage: AppImage? {
-        ImageDecodeCache.image(for: self, field: "logo", data: logoData)
+        ImageDecodeCache.image(for: self, field: "logo", data: artwork(.logo))
     }
 
     /// 1:1 方形封面（SteamGridDB 方形 grid）。iOS 单列卡大图主格式。
     var squareImage: AppImage? {
-        ImageDecodeCache.image(for: self, field: "square", data: squareData)
+        ImageDecodeCache.image(for: self, field: "square", data: artwork(.square))
     }
 
     /// 横向封面（SteamGridDB 920×430 横版 grid）。iOS 详情页横幅与库横向卡共用。
     var landscapeImage: AppImage? {
-        ImageDecodeCache.image(for: self, field: "landscape", data: landscapeData)
+        ImageDecodeCache.image(for: self, field: "landscape", data: artwork(.landscape))
     }
 }
 

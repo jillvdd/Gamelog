@@ -824,3 +824,9 @@
 "cover.titleLandscapeEllipsis" = "横カバーを検索…";
 "cover.titleHeroEllipsis" = "背景画像を検索…";
 "cover.titleLogoEllipsis" = "ロゴを検索…";
+"settings.storageMaintenance" = "ストレージ整理";
+"settings.storageCleanupAction" = "整理";
+"settings.storageCleanupTitle" = "ストレージを整理";
+"settings.storageCleanupConfirm" = "中断された一時バックアップ、未参照のメディアファイル、旧形式の残留ファイルを削除します。現在のライブラリと有効なバックアップには影響しません。";
+"settings.storageCleaned" = "%@ の空き容量を確保しました";
+"settings.storageCleanNone" = "整理可能なファイルはありません";

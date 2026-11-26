@@ -65,7 +65,7 @@ enum ImageImport {
     @discardableResult
     static func appendCollectionPhotos(from urls: [URL], into copy: PhysicalCopy,
                                        keepOriginal: Bool, context: ModelContext) -> Bool {
-        let remaining = 6 - copy.images.count
+        let remaining = 6 - copy.imageCount
         guard remaining > 0 else { return false }
         let datas = urls.prefix(remaining).compactMap {
             UserCustomization.collectionImageData(from: $0, keepOriginal: keepOriginal)
@@ -87,13 +87,14 @@ enum ImageImport {
         guard !datas.isEmpty else { return false }
         Persistence.perform {
             guard copy.isLive else { return }
-            var images = copy.images
+            var images = copy.resolvedImages
+            let beforeCount = images.count
             for data in datas {
                 guard images.count < 6 else { break }
                 if !images.contains(data) { images.append(data) }
             }
-            guard images.count != copy.images.count else { return }
-            copy.images = images
+            guard images.count != beforeCount else { return }
+            copy.setImages(images)
             ImageDecodeCache.bump()
             _ = Persistence.commit(context)
         }

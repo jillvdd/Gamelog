@@ -50,7 +50,7 @@ private struct MacPreviewDestinations: ViewModifier {
             case "merge": GameMergeSheet(sourceID: game.persistentModelID)
             case "external-link": if let record = records.first { ExternalRecordLinkSheet(record: record) }
             case "crop", "icon-crop", "banner-crop":
-                if let data = game.coverData, let image = AppImage(data: data) {
+                if let data = game.artwork(.poster), let image = AppImage(data: data) {
                     if AdaptivePreviewLibrary.page == "banner-crop" {
                         BannerCropSheet(sourceImage: image, onCancel: { presented = false }, onConfirm: { _ in presented = false })
                     } else {

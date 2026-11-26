@@ -406,7 +406,7 @@ private struct CopyGridCellView: View {
     /// macOS 照片图库选择器开关（photoLibraryPicker 在 iOS 为 no-op，状态无害）。
     @State private var showPhotoLibrary = false
 
-    private var firstImage: Data? { copy.images.first }
+    private var firstImage: Data? { copy.firstResolvedImage }
 
     private var isCompactGrid: Bool {
         #if os(iOS)
@@ -446,7 +446,7 @@ private struct CopyGridCellView: View {
         #if os(macOS)
         CopyCardMenuActions(
             language: language,
-            canAddImage: copy.images.count < 6,
+            canAddImage: copy.imageCount < 6,
             onEdit: onEdit,
             onDelete: onDelete,
             onPhotoLibrary: { showPhotoLibrary = true },
@@ -455,7 +455,7 @@ private struct CopyGridCellView: View {
         #else
         CopyCardMenuActions(
             language: language,
-            canAddImage: copy.images.count < 6,
+            canAddImage: copy.imageCount < 6,
             onEdit: onEdit,
             onDelete: onDelete,
             onAddImage: { showImageSource = true }
@@ -468,8 +468,8 @@ private struct CopyGridCellView: View {
             // 首图主视觉 + 多图计数角标。
             ZStack(alignment: .topTrailing) {
                 thumbnailGrid
-                if copy.images.count > 1 {
-                    Text(verbatim: "+\(copy.images.count - 1)")
+                if copy.imageCount > 1 {
+                    Text(verbatim: "+\(copy.imageCount - 1)")
                         .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 6)
@@ -529,13 +529,13 @@ private struct CopyGridCellView: View {
         #if !os(macOS)
         .imageSourcePicker(
             isPresented: $showImageSource,
-            maxSelectionCount: max(1, 6 - copy.images.count),
+            maxSelectionCount: max(1, 6 - copy.imageCount),
             onImages: processImages
         )
         #endif
         .photoLibraryPicker(
             isPresented: $showPhotoLibrary,
-            maxSelectionCount: max(1, 6 - copy.images.count),
+            maxSelectionCount: max(1, 6 - copy.imageCount),
             onImages: processImages
         )
     }
@@ -632,7 +632,7 @@ private struct CopyCardView: View {
         #if os(macOS)
         CopyCardMenuActions(
             language: language,
-            canAddImage: copy.images.count < 6,
+            canAddImage: copy.imageCount < 6,
             onEdit: onEdit,
             onDelete: onDelete,
             onPhotoLibrary: { showPhotoLibrary = true },
@@ -641,7 +641,7 @@ private struct CopyCardView: View {
         #else
         CopyCardMenuActions(
             language: language,
-            canAddImage: copy.images.count < 6,
+            canAddImage: copy.imageCount < 6,
             onEdit: onEdit,
             onDelete: onDelete,
             onAddImage: { showImageSource = true }
@@ -690,14 +690,15 @@ private struct CopyCardView: View {
                 // 身份用**数据本身**（`Data` 本来就 Hashable），不用下标 —— 用下标时删掉
                 // 第一张，后面所有格子的身份都会平移，`ThumbnailView` 的 `@State hovering`
                 // 于是落到错误的格子上（悬停高亮显示在隔壁照片上）。
-                ForEach(copy.images, id: \.self) { data in
+                let resolved = copy.resolvedImages
+                ForEach(resolved, id: \.self) { data in
                     ThumbnailView(
                         data: data,
-                        onDelete: { pendingDeleteImage = copy.images.firstIndex(of: data) },
+                        onDelete: { pendingDeleteImage = resolved.firstIndex(of: data) },
                         onEnlarge: { onEnlarge(data) }
                     )
                 }
-                if copy.images.count < 6 {
+                if copy.imageCount < 6 {
                     addImageButton
                 }
             }
@@ -731,13 +732,13 @@ private struct CopyCardView: View {
         #if !os(macOS)
         .imageSourcePicker(
             isPresented: $showImageSource,
-            maxSelectionCount: max(1, 6 - copy.images.count),
+            maxSelectionCount: max(1, 6 - copy.imageCount),
             onImages: processImages
         )
         #endif
         .photoLibraryPicker(
             isPresented: $showPhotoLibrary,
-            maxSelectionCount: max(1, 6 - copy.images.count),
+            maxSelectionCount: max(1, 6 - copy.imageCount),
             onImages: processImages
         )
     }
@@ -789,7 +790,7 @@ private struct CopyCardView: View {
         .menuStyle(.button)
         .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
         .menuIndicator(.hidden)
-        .disabled(copy.images.count >= 6)
+        .disabled(copy.imageCount >= 6)
         .accessibilityLabel(L10n.tr("copy.addImage", lang: language))
         .help(L10n.tr("copy.addImage", lang: language))
         #else
@@ -811,7 +812,7 @@ private struct CopyCardView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "plus")
                         .font(.system(size: 22, weight: .medium))
-                    Text(verbatim: "\(copy.images.count)/6")
+                    Text(verbatim: "\(copy.imageCount)/6")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -831,10 +832,10 @@ private struct CopyCardView: View {
 
     private func removeImage(at index: Int) {
         Persistence.perform {
-            guard copy.isLive, index < copy.images.count else { return }
-            var images = copy.images
+            var images = copy.resolvedImages
+            guard copy.isLive, index < images.count else { return }
             images.remove(at: index)
-            copy.images = images
+            copy.setImages(images)
             ImageDecodeCache.bump()
             guard Persistence.commit(context) else { return }
 

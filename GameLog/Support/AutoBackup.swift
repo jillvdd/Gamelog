@@ -91,6 +91,9 @@ final class AutoBackup: ObservableObject {
     private var gateCallbacks: [@MainActor () -> Void] = []
     private var firstFrameObserver: NSObjectProtocol?
     private var gateFallbackTask: Task<Void, Never>?
+    #if !os(macOS)
+    private var resignActiveObserver: NSObjectProtocol?
+    #endif
 
     init() {}
     @Published var recoveryFailure: String?
@@ -203,6 +206,29 @@ final class AutoBackup: ObservableObject {
                 if self.needsWrite || Self.pendingFlag { self.performWrite() }
             }
         }
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, Self.isEnabled, !self.isImporting,
+                      (self.needsWrite || Self.pendingFlag),
+                      let container = self.container else { return }
+                var bgTask: UIBackgroundTaskIdentifier = .invalid
+                bgTask = UIApplication.shared.beginBackgroundTask(withName: "GameLogFastSnapshot") {
+                    if bgTask != .invalid {
+                        UIApplication.shared.endBackgroundTask(bgTask)
+                        bgTask = .invalid
+                    }
+                }
+                let snapURL = LocalSnapshotBackup.rollingSnapshotURL(in: Self.backupDir)
+                _ = try? await LocalSnapshotBackup.writeSnapshot(to: snapURL, container: container, context: container.mainContext)
+                if bgTask != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTask)
+                }
+            }
+        }
         #endif
 
         armWriteGate()
@@ -214,9 +240,12 @@ final class AutoBackup: ObservableObject {
     /// performStartupCheck 之前调用，冲账读到的是其置好的状态）。
     private func armWriteGate() {
         guard !writeGateOpen else { return }
-        // 先排入默认冲账回调：闸门开启时执行版本快照拷贝 + 滚动备份写盘 + 孤儿临时文件清扫。
+        // 先排入默认冲账回调：闸门开启时执行版本快照拷贝 + 滚动备份写盘 + 孤儿临时文件清扫 + 媒体迁移。
         gateCallbacks.append { [weak self] in
             self?.sweepOrphanTempFilesInBackground()
+            if let container = self?.container {
+                MediaMigration.scheduleIfNeeded(container: container)
+            }
             self?.flushLaunchBackupIfNeeded()
         }
         firstFrameObserver = NotificationCenter.default.addObserver(
@@ -391,6 +420,11 @@ final class AutoBackup: ObservableObject {
             do {
                 let result = try await BackupService.write(to: url, context: container.mainContext,
                     canCapture: { !self.isImporting && self.recoveryFailure == nil })
+                _ = try? await LocalSnapshotBackup.writeSnapshot(
+                    to: LocalSnapshotBackup.rollingSnapshotURL(in: Self.backupDir),
+                    container: container,
+                    context: container.mainContext
+                )
                 UserDefaults.standard.set(Date(), forKey: Self.metadataKey(Self.lastBackupDateKey))
                 UserDefaults.standard.set(result.bytes, forKey: Self.metadataKey(Self.lastBackupSizeKey))
                 BackupDirty.clear(ifRevision: result.revision)
@@ -441,10 +475,11 @@ final class AutoBackup: ObservableObject {
         case .empty:
             guard context.container.configurations.first?.isStoredInMemoryOnly != true else { break }
             let url = Self.backupFileURL
+            let dir = Self.backupDir
             afterWriteGate { [weak self] in
                 guard let self else { return }
                 Task.detached(priority: .utility) { [weak self] in
-                    let contents = BackupWriter.countContents(at: url)
+                    let contents = LocalSnapshotBackup.latestRollingContents(in: dir) ?? BackupWriter.countContents(at: url)
                     await MainActor.run { [weak self] in
                         guard let self, self.emptyRestoreInfo == nil, contents.hasContent else { return }
                         self.emptyRestoreInfo = EmptyRestoreInfo(contents: contents)

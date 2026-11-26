@@ -102,7 +102,7 @@ extension CopyDTO {
         self.init(
             version: copy.version,
             count: copy.count,
-            images: copy.images.map { $0.base64EncodedString() },
+            images: copy.resolvedImages.map { $0.base64EncodedString() },
             mediaRaw: copy.mediaRaw,
             regionalRaw: copy.regionalRaw,
             conditionRaw: copy.conditionRaw,

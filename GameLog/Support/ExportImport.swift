@@ -440,11 +440,6 @@ final class BackupApplySession {
             developer: gameDTO.developer,
             publisher: gameDTO.publisher,
             genre: gameDTO.genre,
-            coverData: coverData,
-            squareData: squareData,
-            landscapeData: landscapeData,
-            heroData: heroData,
-            logoData: logoData,
             logoSize: logoSize,
             logoVertical: logoVertical,
             logoHorizontal: logoHorizontal,
@@ -457,6 +452,11 @@ final class BackupApplySession {
             isAutoCreated: importedAutoCreated,
             version: importedVersion
         )
+        game.setArtwork(.poster, coverData)
+        game.setArtwork(.square, squareData)
+        game.setArtwork(.landscape, landscapeData)
+        game.setArtwork(.hero, heroData)
+        game.setArtwork(.logo, logoData)
         // updatedAt 单独恢复：init 把 updatedAt 钉成 createdAt，而导入的 updatedAt 可能更早/更晚。
         game.updatedAt = gameDTO.updatedAt ?? game.createdAt
         // localId：备份带的照用；重号（手工编辑过的备份）只留第一个，后来的换新 UUID ——
@@ -505,9 +505,9 @@ final class BackupApplySession {
                 let copy = PhysicalCopy(
                     version: copyDTO.version,
                     count: max(1, copyDTO.count),
-                    images: dedupedImages,
                     createdAt: copyDTO.createdAt ?? .now
                 )
+                copy.setImages(dedupedImages)
                 copy.media = CopyMedia.migrate(copyDTO.mediaRaw ?? "")
                 copy.regional = CopyRegional.migrate(copyDTO.regionalRaw ?? "")
                 copy.condition = CopyCondition.migrate(copyDTO.conditionRaw ?? "")

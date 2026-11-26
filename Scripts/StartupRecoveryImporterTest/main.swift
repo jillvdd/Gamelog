@@ -59,7 +59,7 @@ guard UserDefaults.standard.string(forKey: UserCustomization.usernameKey) == "Lo
       UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey) == "Local banner" else { fatalError("startup recovery changed local appearance") }
 let context = ModelContext(prepared.container)
 let games = try context.fetch(FetchDescriptor<Game>())
-guard games.count == 1, games[0].name == game.name, games[0].coverData == cover,
+guard games.count == 1, games[0].name == game.name, games[0].artwork(.poster) == cover,
       games[0].groups.first?.name == group.name, games[0].completions.count == 1,
       games[0].copies.first?.priceZh == 12.5, games[0].copies.first?.priceJa == 1200,
       games[0].copies.first?.priceEn == 35 else { fatalError("restored content mismatch") }
@@ -90,7 +90,7 @@ guard selected.backupDirectory == prepared.workspace.appendingPathComponent("Bac
 let schema = Schema([Game.self, Completion.self, GameGroup.self, LinkedAccount.self, ExternalGameRecord.self])
 let reopened = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: selected.store)])
 let restored = try ModelContext(reopened).fetch(FetchDescriptor<Game>())
-guard restored.count == 1, restored[0].coverData == cover,
+guard restored.count == 1, restored[0].artwork(.poster) == cover,
       restored[0].completions.count == 1, restored[0].groups.count == 1,
       try Data(contentsOf: original) == originalBytes else { fatalError("published store did not reopen intact") }
 let defaults = UserDefaults.standard

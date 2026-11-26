@@ -17,6 +17,7 @@ import UniformTypeIdentifiers
 /// `LinkSettingsView`（macOS 走 App 菜单「关联设置…」⌘⇧,，iOS 走底部页签「关联」）。
 struct SettingsView: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.modelContext) private var context
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -68,6 +69,9 @@ struct SettingsView: View {
 
     @State private var showingCacheConfirm = false
     @State private var showingBackups = false
+    @State private var reclaimableStorageBytes: Int64 = 0
+    @State private var showingStorageCleanupConfirm = false
+    @State private var storageCleanupMessage: String?
     @State private var cacheSizeBytes: Int64 = 0
     @State private var cacheMessage: String?
     @State private var backupRefreshToken = 0
@@ -217,6 +221,17 @@ struct SettingsView: View {
                     ConfirmAction(title: L10n.tr("settings.cacheClearShort", lang: language)) { clearCache() }
                 ]
             )
+            .platformConfirmDialog(
+                L10n.tr("settings.storageCleanupTitle", lang: language),
+                isPresented: $showingStorageCleanupConfirm,
+                message: L10n.tr("settings.storageCleanupConfirm", lang: language),
+                cancelTitle: L10n.tr("common.cancel", lang: language),
+                actions: [
+                    ConfirmAction(title: L10n.tr("settings.storageCleanupAction", lang: language), isDestructive: true) {
+                        runStorageCleanup()
+                    }
+                ]
+            )
         #else
         NavigationStack {
             iOSRootForm
@@ -252,6 +267,17 @@ struct SettingsView: View {
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
                 ConfirmAction(title: L10n.tr("settings.cacheClearShort", lang: language)) { clearCache() }
+            ]
+        )
+        .platformConfirmDialog(
+            L10n.tr("settings.storageCleanupTitle", lang: language),
+            isPresented: $showingStorageCleanupConfirm,
+            message: L10n.tr("settings.storageCleanupConfirm", lang: language),
+            cancelTitle: L10n.tr("common.cancel", lang: language),
+            actions: [
+                ConfirmAction(title: L10n.tr("settings.storageCleanupAction", lang: language), isDestructive: true) {
+                    runStorageCleanup()
+                }
             ]
         )
         #endif
@@ -370,11 +396,29 @@ struct SettingsView: View {
                         .disabled(cacheSizeBytes == 0)
                     }
                 }
+
+                LabeledContent(L10n.tr("settings.storageMaintenance", lang: language)) {
+                    HStack(spacing: 10) {
+                        Text(verbatim: ByteFormat.fileSize(reclaimableStorageBytes))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Button(L10n.tr("settings.storageCleanupAction", lang: language)) {
+                            showingStorageCleanupConfirm = true
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(reclaimableStorageBytes == 0)
+                    }
+                }
             } header: {
                 LText("settings.storageData")
             } footer: {
-                if let cacheMessage {
-                    Text(verbatim: cacheMessage)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let cacheMessage {
+                        Text(verbatim: cacheMessage)
+                    }
+                    if let storageCleanupMessage {
+                        Text(verbatim: storageCleanupMessage)
+                    }
                 }
             }
             .adaptivePreviewAnchor("storage")
@@ -638,11 +682,27 @@ struct SettingsView: View {
                     showingCacheConfirm = true
                 }
                 .disabled(cacheSizeBytes == 0)
+
+                LabeledContent(L10n.tr("settings.storageMaintenance", lang: language)) {
+                    Text(verbatim: ByteFormat.fileSize(reclaimableStorageBytes))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(L10n.tr("settings.storageCleanupTitle", lang: language)) {
+                    showingStorageCleanupConfirm = true
+                }
+                .disabled(reclaimableStorageBytes == 0)
             } header: {
                 LText("settings.storageData")
             } footer: {
-                if let cacheMessage {
-                    Text(verbatim: cacheMessage)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let cacheMessage {
+                        Text(verbatim: cacheMessage)
+                    }
+                    if let storageCleanupMessage {
+                        Text(verbatim: storageCleanupMessage)
+                    }
                 }
             }
             .adaptivePreviewAnchor("storage")
@@ -846,6 +906,27 @@ struct SettingsView: View {
     private func refreshStorageInfo() {
         cacheSizeBytes = CacheCleaner.diskSize()
         backupRefreshToken &+= 1
+        let container = context.container
+        let dir = AutoBackup.backupDir
+        Task { @MainActor in
+            let audit = await StorageMaintenance.audit(container: container, backupDir: dir)
+            reclaimableStorageBytes = audit.totalReclaimableBytes
+        }
+    }
+
+    private func runStorageCleanup() {
+        let container = context.container
+        let dir = AutoBackup.backupDir
+        let lang = language
+        Task { @MainActor in
+            let freed = await StorageMaintenance.cleanup(container: container, backupDir: dir)
+            let audit = await StorageMaintenance.audit(container: container, backupDir: dir)
+            reclaimableStorageBytes = audit.totalReclaimableBytes
+            cacheSizeBytes = CacheCleaner.diskSize()
+            storageCleanupMessage = freed > 0
+                ? L10n.tr("settings.storageCleaned", [ByteFormat.fileSize(freed)], lang: lang)
+                : L10n.tr("settings.storageCleanNone", lang: lang)
+        }
     }
 }
 
@@ -855,6 +936,7 @@ struct SettingsView: View {
 /// never triggers unnecessary reloads of the entire settings form.
 private struct SettingsBannerPreview: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.modelContext) private var context
     @Query private var games: [Game]
 
     let backgroundImage: AppImage?
@@ -894,6 +976,7 @@ private struct SettingsBannerPreview: View {
 #if !os(macOS)
 private struct SettingsProfileHomeView: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.modelContext) private var context
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @AppStorage(UserCustomization.usernameKey) private var username = ""

@@ -824,3 +824,9 @@
 "cover.titleLandscapeEllipsis" = "Search Landscape Covers…";
 "cover.titleHeroEllipsis" = "Search Game Backgrounds…";
 "cover.titleLogoEllipsis" = "Search Logos…";
+"settings.storageMaintenance" = "Storage Maintenance";
+"settings.storageCleanupAction" = "Clean Up";
+"settings.storageCleanupTitle" = "Clean Up Storage";
+"settings.storageCleanupConfirm" = "Removes abandoned temporary backups, unreferenced media blobs, and orphaned legacy external files. Your active library and backups stay intact.";
+"settings.storageCleaned" = "Freed %@ of storage";
+"settings.storageCleanNone" = "No reclaimable storage found";

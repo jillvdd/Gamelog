@@ -23,7 +23,7 @@ SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataS
           "keychain-faults": "KeychainFaultTest", "safety": "SafetyRegression",
           "layout": "AdaptiveLayoutTest", "artwork": "ArtworkDownloadTest",
           "currency": "CollectorCurrencyTest", "recovery-store": "StartupRecoveryStoreTest",
-          "recovery-import": "StartupRecoveryImporterTest"}
+          "recovery-import": "StartupRecoveryImporterTest", "media": "MediaStoreTest"}
 
 
 def main():
@@ -87,13 +87,13 @@ def main():
             sources = [ROOT / "GameLog/Support/AtomicFile.swift", ROOT / "GameLog/Support/StartupRecoveryStore.swift", entry]
         elif key in ("keychain", "keychain-faults"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
-        elif key in ("safety", "recovery-import"):
+        elif key in ("safety", "recovery-import", "media"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift"] + sorted(p for p in (ROOT / "GameLog").rglob("*.swift") if p.name != "GameLogApp.swift")
         else:
             content = entry.read_text()
             header = content[:re.search(r"^import ", content, re.M).start()]
             sources = [ROOT / path for path in dict.fromkeys(re.findall(r"(?:Scripts|GameLog)/[\w/+.-]+\.swift", header))]
-            extra = ["BackupDirty", "StoreLocation", "CollectorCurrency", "BoundedImageDownload"]
+            extra = ["BackupDirty", "StoreLocation", "CollectorCurrency", "BoundedImageDownload", "AtomicFile", "MediaStore"]
             if key == "data":
                 extra += ["AtomicFile", "NumericInput", "BackupValidation", "LibraryIOGate"]
             sources += [ROOT / f"GameLog/Support/{name}.swift" for name in extra]

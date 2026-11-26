@@ -127,6 +127,12 @@ final class Game {
     @Attribute(.externalStorage) var heroData: Data?
     /// 游戏 Logo（SteamGridDB logos 透明 PNG；可选）。详情页横幅在背景图之上展示。
     @Attribute(.externalStorage) var logoData: Data?
+    /// 内容寻址媒体哈希（优先于旧版 externalStorage BLOB；nil = 尚在旧槽或无图）。
+    var coverHash: String? = nil
+    var squareHash: String? = nil
+    var landscapeHash: String? = nil
+    var heroHash: String? = nil
+    var logoHash: String? = nil
     /// Logo 横幅展示三档调节（源图尺寸/比例各异，用户按游戏微调；默认 = 基线观感）。
     var logoSize: String = LogoBannerSize.medium.rawValue
     var logoVertical: String = LogoBannerVertical.bottom.rawValue

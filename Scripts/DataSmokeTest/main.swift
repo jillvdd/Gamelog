@@ -208,8 +208,8 @@ check("别名往返", ig.aliases == ["XB3", "ゼノブレイド3"])
 check("发售日期保真", ig.releaseDate == originalRelease)
 check("厂商/发行商/类型备份往返", ig.developer == "Monolith Soft" && ig.publisher == "Nintendo" && ig.genre == "JRPG")
 check("Logo 三档备份往返", ig.logoSizeValue == .large && ig.logoVerticalValue == .bottom && ig.logoHorizontalValue == .center)
-check("封面 base64 往返", ig.coverData == "COVER_BASE64_MARKER".data(using: .utf8))
-check("1:1 封面 base64 往返", ig.squareData == "SQUARE_BASE64_MARKER".data(using: .utf8))
+check("封面 base64 往返", ig.artwork(.poster) == "COVER_BASE64_MARKER".data(using: .utf8))
+check("1:1 封面 base64 往返", ig.artwork(.square) == "SQUARE_BASE64_MARKER".data(using: .utf8))
 check("评价标题往返", ig.reviewTitle == "RPG 天花板")
 check("评价正文往返", ig.reviewBody == "系统深度惊人")
 check("分组映射往返", ig.groups.map(\.name) == ["JRPG"])
@@ -339,7 +339,7 @@ try context.save()
 let holdImported = (try? context.fetch(FetchDescriptor<Game>()))?.first { $0.name == "Holding Test" }
 check("持有：备份往返版本名", holdImported?.copies.first?.version == "日版初版")
 check("持有：备份往返数量", holdImported?.copies.first?.count == 2)
-check("持有：备份往返图片", holdImported?.copies.first?.images == [Data([1, 2, 3]), Data([4, 5, 6])])
+check("持有：备份往返图片", holdImported?.copies.first?.resolvedImages == [Data([1, 2, 3]), Data([4, 5, 6])])
 let importedCurrencyCopy = holdImported?.copies.first
 check("持有：备份保留三种货币价格", importedCurrencyCopy?.price(for: .cny) == 12.34 && importedCurrencyCopy?.price(for: .jpy) == 0 && importedCurrencyCopy?.price(for: .usd) == 56.78)
 check("持有：备份保留三种货币估值", importedCurrencyCopy?.estValue(for: .cny) == 22.33 && importedCurrencyCopy?.estValue(for: .jpy) == 2400 && importedCurrencyCopy?.estValue(for: .usd) == 44.55)
@@ -355,7 +355,7 @@ let bigBackup = try BackupManager.encode(games: [bigGame], groups: [])
 try BackupManager.decodeAndReplace(bigBackup, into: context)
 try context.save()
 let bigImported = (try? context.fetch(FetchDescriptor<Game>()))?.first { $0.name == "Big Photo Test" }
-check("持有：导入照片上限 6 张", bigImported?.copies.first?.images.count == 6)
+check("持有：导入照片上限 6 张", bigImported?.copies.first?.imageCount == 6)
 
 // --- 14. 状态机（想玩/在玩/搁置/弃坑/已通关） ---
 check("状态机：默认状态已通关", Game(name: "x", reviewTitle: "").statusValue == .completed)

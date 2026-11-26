@@ -127,6 +127,8 @@ final class PhysicalCopy {
     /// 收藏照片（最多 6 张）。「保存原图」关时存压缩 JPEG，开时存原图数据。
     /// .externalStorage 同 Game 五类图——照片是持有页 BLOB 大头，内联会拖垮整表查询。
     @Attribute(.externalStorage) var images: [Data]
+    /// 内容寻址藏品照片哈希列表（优先于旧版内联 Data 数组）。
+    var imageHashes: [String] = []
     /// 添加先后（持有列表排序用）。
     var createdAt: Date
 
@@ -168,6 +170,47 @@ final class PhysicalCopy {
     /// （`Fatal error: Duplicate IDs found in ForEach`），而「两张一模一样的截图」恰恰是
     /// 用户最容易同时选中的组合。2026-09-29 审计 P5：把去重放在写入的唯一入口，
     /// 视图层就不需要（也不应该）再兜一次。
+    /// 统一读取藏品照片：优先从 MediaStore 按哈希加载，回退旧版内联数组。
+    var resolvedImages: [Data] {
+        if !imageHashes.isEmpty {
+            let loaded = imageHashes.compactMap { MediaStore.data(for: $0) }
+            if !loaded.isEmpty { return loaded }
+        }
+        return images
+    }
+
+    var imageCount: Int {
+        imageHashes.isEmpty ? images.count : imageHashes.count
+    }
+
+    var firstResolvedImage: Data? {
+        if let firstHash = imageHashes.first, let data = MediaStore.data(for: firstHash) {
+            return data
+        }
+        return images.first
+    }
+
+    /// 统一写入藏品照片：去重限 6 张 → 写入 MediaStore → 清空旧版内联数组。
+    func setImages(_ datas: [Data]) {
+        let deduped = Self.deduplicated(datas)
+        var hashes: [String] = []
+        var fallback: [Data] = []
+        for data in deduped {
+            if let hash = try? MediaStore.put(data) {
+                if !hashes.contains(hash) { hashes.append(hash) }
+            } else {
+                fallback.append(data)
+            }
+        }
+        if fallback.isEmpty {
+            imageHashes = hashes
+            images = []
+        } else {
+            imageHashes = []
+            images = deduped
+        }
+    }
+
     static func deduplicated(_ images: [Data]) -> [Data] {
         var seen = Set<Data>()
         return images.filter { seen.insert($0).inserted }

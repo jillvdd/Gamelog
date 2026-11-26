@@ -825,3 +825,9 @@
 "cover.titleLandscapeEllipsis" = "搜索横向封面…";
 "cover.titleHeroEllipsis" = "搜索背景图…";
 "cover.titleLogoEllipsis" = "搜索 Logo…";
+"settings.storageMaintenance" = "冗余存储清理";
+"settings.storageCleanupAction" = "清理";
+"settings.storageCleanupTitle" = "整理存储空间";
+"settings.storageCleanupConfirm" = "将清理中断的临时备份文件、未被引用的媒体文件及旧版外置残留，不会影响当前游戏库与有效备份。";
+"settings.storageCleaned" = "已释放 %@ 存储空间";
+"settings.storageCleanNone" = "没有可清理的冗余文件";
