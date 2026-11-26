@@ -1,198 +1,166 @@
 # My Gamelog
 
 <p align="center">
-  <img src="appcover.PNG" alt="My Gamelog Cover" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.15);" />
+  <img src="appcover.PNG" alt="My Gamelog" width="100%" />
 </p>
 
-<p align="center">
-  <strong>A modern, local-first game library and completion tracker for macOS and iOS.</strong>
-  <br />
-  Native Experience · Physical Collector Archive · External Account Sync · Editorial Share Cards · Advanced Statistics
-</p>
+A local-first game library and completion log for macOS, iOS, and iPadOS. All data stays on your device.
 
-<p align="center">
-  <strong>English</strong> · <a href="README.ja.md">日本語</a> · <a href="README.md">简体中文</a>
-</p>
+[简体中文](README.md) / **English** / [日本語](README.ja.md)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Platform-macOS%2014.0%2B%20%7C%20iOS%2018.0%2B-blue?style=flat-square" alt="Platform" />
-  <img src="https://img.shields.io/badge/Swift-5.10%20%2F%206.0-orange?style=flat-square" alt="Swift" />
-  <img src="https://img.shields.io/badge/SwiftUI-SwiftData-purple?style=flat-square" alt="SwiftUI + SwiftData" />
-  <img src="https://img.shields.io/badge/Version-beta%203.8-amber?style=flat-square" alt="Version" />
-  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License" />
-</p>
+`macOS 14.0+ / iOS 18.0+ / iPadOS 18.0+ | SwiftUI + SwiftData | beta 3.9 | MIT`
 
 ---
 
-## 🌟 Highlights
+## Features
 
-### 🎮 Game Library & Immersive Browsing
+### Library and Browsing
 
-- **Comprehensive Search & Filter**: Instant search across titles, localized aliases, and multi-language names. Filter by status, platform, or user-defined groups.
-- **Flexible Sorting**: Sort by title, release date, completion date, score, **recently edited**, or **estimated collection value**.
-- **Home Carousel (Five Editorial Pages)**:
-  1. **Personalized Banner**: Custom title, motto, backdrop art, and avatar.
-  2. **Spotlight Game**: Randomly features a title with full-bleed landscape art and quick re-roll.
-  3. **Favorites**: Highlighted showcase of your top favorite titles.
-  4. **Library at a Glance**: Visual breakdown of total completions, average rating, and backlog distribution.
-  5. **Collector Overview**: Instant metrics on physical editions, total copies, spent budget, and valuation.
-- **Versatile Views**: Switch between Poster Grid, Compact List, **Square Cover Grid**, and **Minimalist Mode**.
+- Search across original titles, Chinese/Japanese localized names, and custom aliases. Filter by status, platform, or group.
+- Sort by title, release date, completion date, score, last edited date, or estimated collection value.
+- Home carousel includes five cards: personal banner (title, motto, backdrop, and avatar), random library pick, favorites, library summary, and collector valuation overview.
+- Switch between Poster Grid, Compact List, Square Cover Grid, and Minimalist (cover-only) layouts.
 
-### 🏆 Completion Tracking & Multi-Dimensional Scoring
+### Completion Logs and Ratings
 
-- **Full Lifecycle Statuses**: Seamlessly transition games through Backlog, Playing, Paused, Dropped, Completed, and Long-Running.
-- **Detailed Playthrough Logs**: Record platform, clear date, completion degree (Main Story, Platinum / 100%, Speedrun, etc.), playtime, and personal notes.
-- **Dimension Scoring**: Rate Gameplay, Design, Story, Art, Music, and Performance (1–10, 0.1 increments) with automated averages and colored bar charts.
-- **Long-Form Markdown Reviews**: Craft articles with one-line tagline hooks and full Markdown formatting. Includes a dedicated "Writing Desk" editor on macOS.
+- Track games across six statuses: Backlog, Playing, Paused, Dropped, Completed, and Long-Running.
+- Log each playthrough with platform, completion date, degree (Main Story, All Endings, Platinum / 100%, Speedrun, etc.), playtime, and notes.
+- Score six dimensions (Gameplay, Design, Story, Art, Music, Performance) from 1 to 10 in 0.1 steps, with automatic averages and dimension bars.
+- Write a one-line tagline and a Markdown review (headings, bold, italic, lists). macOS includes a dedicated Writing Desk window; iOS provides a selection-aware Markdown accessory bar above the keyboard.
 
-### 📊 Advanced Statistics Dashboard (New in beta 3.3)
+### Statistics and Rankings
 
-- **Apple Fitness-Style Bento Grid**: Four key metrics — total completions, cumulative playtime, library average score, and in-progress/backlog count — at a glance.
-- **Swift Charts Playtime Distribution**: Five playtime tiers (< 10h / 10–30h / 30–60h / 60–100h / 100h+) rendered as an amber-gold bar chart with smart anti-collision labels.
-- **Six-Status Flow Capsules**: Color-coded pills showing the distribution across all six game states.
-- **Cross-Platform Achievement Aggregation**: Combines PSN trophy counts (Platinum/Gold/Silver/Bronze) and Xbox Gamerscore with local completion data.
-- **Top 5 Developers / Publishers**: Ranked by number of titles in your library.
-- **Collector Vault Summary**: Total physical copies, cumulative expenditure, and total estimated portfolio value.
-- **Dual-Mode Rankings**: Three leaderboards (Score / Playtime / Value) with 100 entries per page, paginated browsing, platform filter, cover thumbnails, and gold/silver/bronze rank badges. Each row taps into the game's detail view.
+- Summary tiles for total completions, cumulative playtime, library average score, and playing/backlog counts, paired with a Swift Charts playtime distribution chart (`<10h`, `10-30h`, `30-60h`, `60-100h`, `100h+`).
+- Displays status distribution, aggregated PSN trophies and Xbox Gamerscore from linked accounts, top 5 developers/publishers, and physical holdings totals.
+- Paginated Score, Playtime, and Value leaderboards (100 entries per page) with platform filtering; tapping any row opens the game detail view.
 
-### 🎨 Editorial Share Cards (Fully Rebuilt in beta 3.3)
+### Share Cards
 
-- **Two Premium Themes**: **Dark Gold** (deep warm black with amber accents) and **Editorial Light** (crisp white magazine aesthetic) — switch at any time.
-- **Four Aspect Ratios**: Mobile portrait (9:16), desktop landscape (16:9), square (1:1), and portrait (4:5) for every sharing scenario.
-- **Three Card Layouts**:
-  - **Single Game Poster**: Cinematic composition with blurred cover backdrop, 1.5px micro-highlight border, status capsule, tagline, and dimension score bars.
-  - **Overview Summary**: Adaptive multi-column grid with 5-mode intelligent sorting (Manual / Score / Date / Release Year / Title) and quick platform filter; fully configurable header stats and tile fields.
-  - **Franchise Group Card**: Tailored for game series or themed collections — includes group review excerpt, stat tiles (avg score / game count / completions / top game / collection value), platform distribution bar chart, and a cover matrix grid.
-- **Smart UI Routing**:
-  - **iPhone**: Clean single-game flow (zero list noise) + dual-tab multi-game flow (Preview / Select Games).
-  - **iPad / macOS**: Side-by-side split workspace — live preview on one side, full configuration on the other.
-- **Flexible Export**: JPEG or PNG, one-tap save to iOS Photos, native system share sheet on iOS/iPadOS.
+- Two themes (Dark Gold and Editorial Light) and four aspect ratios (`9:16`, `16:9`, `1:1`, `4:5`).
+- Three layouts: Single Game Poster, Overview Summary (with five sort modes and platform filtering), and Group Card (group review, summary stats, platform distribution, and cover grid).
+- iPhone uses a focused single-game/tabbed flow; iPad and macOS provide a split preview-and-options workspace. Export as PNG or JPEG in FHD or UHD resolution.
 
-### 🔗 External Account Sync (Experimental)
+### External Account Sync (Experimental)
 
-- **Direct Gaming Platform Integration**: Connect your **Nintendo Account**, **PlayStation Network**, and **Xbox Live** accounts.
-- **Automated History Fetching**: Sync play dates and playtime from Nintendo, trophy progress from PlayStation (Platinum/Gold/Silver/Bronze), and achievements / Gamerscore from Xbox.
-- **Intelligent Linking & Merging**: Auto-match external records to library items, with manual linking, merging, and customizable ignore rules. Xbox PC-only records are automatically skipped.
-- **Dedicated Record Cards**: Rich source cards (trophy card, achievement card, play log card) integrated directly into the game detail view.
+- Link Nintendo Account, PlayStation Network, and Xbox Live to pull play dates, playtime, PSN trophies, and Xbox achievements / Gamerscore.
+- Match synced records to local library entries automatically or link, merge, and ignore manually (Xbox PC-only entries are ignored by default).
+- Linked games show source record cards inside the detail view.
 
-### 📦 Physical Edition Archive (Collector Mode)
+### Physical Holdings (Collector Mode)
 
-- **Built for Physical Game Collectors**: Dedicated "Holdings" archive for cartridges, discs, collector's boxes, and retro releases.
-- **Comprehensive Metadata**: Track media types (standard, steelbook, limited collector's edition), regional editions (JP, US, EU, Asia), condition, acquisition source, and purchase price vs. current valuation.
-- **High-Res Unboxing Gallery**: Store multiple real-world photos for each physical copy.
-- **Asset Valuation**: Automated statistics for total physical copies, cumulative expenditure, and portfolio value.
+- Enable Collector Mode to track cartridges, discs, and limited editions under the Holdings tab.
+- Record edition name, format (standard, limited, steelbook, code-in-box, etc.), region, condition, source, purchase date, price, estimated value, and multiple photos.
 
-### 🛡️ Local-First & Absolute Privacy
+### Local Storage and Backups
 
-- **Zero Proprietary Servers**: No accounts, no analytics, no cloud tracking. All data lives on your device via SwiftData.
-- **Keychain-Only Security**: All external account tokens and API keys are stored exclusively in the system Keychain — never written to the database, backups, or logs.
-- **Automated Backup & AirDrop Migration**: Rolling local backups on every modification. Full JSON export/import and direct AirDrop transfer between macOS and iOS.
-- **SQLite Self-Healing**: On each launch, the app automatically detects and repairs any NULL-value anomalies in the underlying SQLite store, preventing startup crashes from legacy data corruption.
+- No proprietary servers or user accounts; all library and collector data is stored locally with SwiftData.
+- External account credentials and SteamGridDB API keys stay in the system Keychain and are never written to the database, backups, or logs.
+- Creates rolling local backups on edits, supports single-file JSON export/import and AirDrop transfer, and repairs SQLite NULL anomalies on startup.
 
 ---
 
-## 💻 Native Platform Experience
+## Platform Details
 
-| Platform | Min OS | Highlights |
+| Platform | Minimum OS | Highlights |
 |---|---|---|
-| **macOS** | macOS 14.0+ | 3-column sidebar, context menus, keyboard shortcuts (⌘⇧, for Link Settings), dedicated Markdown Writing Desk, standalone Link Settings window, and live Dock icon customization. |
-| **iOS** | iOS 18.0+ | Native TabBar navigation, ergonomic single-column wide cards, word-boundary line breaking, system share sheet, and direct camera/album photo import. |
-| **iPadOS** | iPadOS 18.0+ | Adaptive two-column wide cards, responsive landscape/portrait split views, full-width Hero artwork banners, and wide-screen share workspace. |
+| macOS | macOS 14.0+ | Three-column sidebar, context menus, shortcuts (`⌘⇧,` for Link Settings), Writing Desk editor window, three-tab Settings window, and live Dock icon customization. |
+| iOS | iOS 18.0+ | TabBar navigation, single-column wide cards, word-boundary line wrapping, system share sheet, camera/library photo import, and layout tuning for narrow and foldable cover screens. |
+| iPadOS | iPadOS 18.0+ | Two-column wide cards, orientation-aware split layout, full-width hero artwork, and split share workspace. |
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
-### 1. Installation
+### 1. Install
 
-#### macOS
-- Download `GameLog-beta-3.8.dmg` from the Releases page, open it, and drag `GameLog.app` to your `Applications` folder.
+- **macOS**: Download `GameLog-beta-3.9.dmg` from Releases, open it, and drag `GameLog.app` to `Applications`.
+- **iOS / iPadOS (Unsigned IPA)**: Grab `GameLog-beta-3.9.ipa` (arm64 device build) from Releases or `dist/`, then re-sign and install with TrollStore, SideStore, AltStore, or eSign.
 
-#### iOS / iPadOS (Unsigned IPA)
-- Grab `GameLog-beta-3.8.ipa` from the `dist/` directory.
-- Re-sign and install using your preferred method (TrollStore, eSign, AltStore, SideStore, etc.).
+### 2. Import the Demo Dataset
 
-### 2. Quick Demo Dataset
+The repository includes [GameLog-demo-backup.json](GameLog-demo-backup.json) with 50 games (English/Chinese/Japanese titles), 105 completion logs, dimension scores, and sample groups.
 
-The repository includes a curated demo backup file: [GameLog-demo-backup.json](GameLog-demo-backup.json). It features 50 games (multi-language titles), 105 playthrough records, dimension scores, and 9 groups.
+To import: Open the app -> Link Settings (`⌘⇧,` on macOS, Links tab on iOS) -> Data Backup -> Import Backup -> choose the JSON file.
 
-- **To Import**: Open app → Go to **Link Settings** (macOS shortcut `⌘⇧,`; iOS "Links" tab) → **Data Backup** → **Import Backup…** → Select the JSON file.
+### 3. Configure SteamGridDB Search
 
-### 3. SteamGridDB Artwork Integration
-
-1. Register for free at [steamgriddb.com](https://www.steamgriddb.com) and copy your API Key from your profile preferences.
-2. Open **Link Settings** → **SteamGridDB** → Enter your API Key.
-3. Tap **Search…** when adding or editing games to search and fetch portrait covers, square icons, landscape banners, and transparent logos.
+1. Register at [steamgriddb.com](https://www.steamgriddb.com) and copy your API key.
+2. Open Link Settings -> SteamGridDB -> paste the API key.
+3. Use Search inside the artwork menu when adding or editing a game to fetch portrait covers, square icons, landscape banners, and logos.
 
 ---
 
-## 📋 Release History
+## Release History
 
-| Version | Highlights |
+| Version | Summary |
 |---|---|
-| **beta 3.8** (current) | Audit fixes: atomic backup commits, interrupted-import recovery and retries, coordinated writes and snapshot exports, credential migration protection, numeric validation, demo/full matching isolation, save errors and timestamp preservation. Seven isolated suites pass 1,124 assertions. |
-| beta 3.7 | Systematic fix for backup and empty-library issues: large-library auto backups no longer drop games, and the macOS database moves to an app-owned directory to eliminate recurring empty libraries. Pre-restore snapshot verification, post-import reconciliation, and a pre-import copy of the rolling backup make the entire backup chain recoverable. |
-| **beta 3.6** | Accounts and external source records are now included in backups (bindings and fetched data): empty-library restores no longer lose accounts, and record-game bindings are rebuilt automatically. |
-| **beta 3.5** | Share card export resolution raised to FHD/UHD dual tiers (per canvas, layout unchanged); iOS launch screen now uses a small icon. |
-| **beta 3.4** | Group share card title carry-over bug fix; stable build baseline. |
-| **beta 3.3** | Modern statistics dashboard (Fitness-style Bento + Swift Charts + Rankings); Share system fully rebuilt across all three platforms (dual themes / four aspect ratios / iPhone clean flow / iPad-macOS split workspace). |
-| **beta 3.2** | Dedicated Link Settings page (macOS ⌘⇧, + iOS tab); iOS startup & 1GB+ import OOM fix; full three-language copy rewrite. |
-| **beta 3.1** | External account sync (Nintendo / PlayStation / Xbox); three source cards; game record collapsible section. |
-| **beta 3.0** | Import/restore crash elimination; library replacement backgrounding with mutex gate. |
-| **beta 2.x** | Physical edition archive (Collector Mode); home five-page carousel; large-library performance overhaul; share card overhaul; Markdown long-form reviews with Writing Desk. |
-| **beta 1.x** | Game groups & reviews; multi-language titles; auto cover matching; six-dimension scoring; platform icon system; auto backup; physical holdings archive. |
+| **beta 3.9** (current) | UI and interaction overhaul: tabbed macOS Settings and iOS profile subpage; adaptive narrow/foldable screen layout including a 2-column Holdings grid; full-app button, toolbar, menu, dialog, and touch-target cleanup (fixed `ButtonStyle` state warnings, >=44pt targets and press feedback, iOS Markdown bar, macOS Writing Desk native toggles and discard guard); three-language copy alignment. |
+| beta 3.8 | Audit fixes: atomic backup commits, interrupted-import recovery and retries, coordinated writes and snapshot exports, credential migration guards, numeric validation, demo/full matching isolation, save error prompts, and timestamp preservation. |
+| beta 3.7 | Fixed dropped games in large auto backups, moved the macOS store into an app-owned directory, and added pre-restore snapshot verification, post-import reconciliation, and pre-import rolling backup retention. |
+| beta 3.6 | Included linked accounts and external records in backups. |
+| beta 3.5 | Added FHD / UHD export resolution tiers for share cards; switched iOS launch screen to a compact icon. |
+| beta 3.4 | Fixed group share card title carry-over bug. |
+| beta 3.3 | Added the statistics dashboard (summary grid, playtime chart, three leaderboards) and rebuilt the share card generator across all platforms. |
+| beta 3.2 | Added dedicated Link Settings view; fixed iOS launch and 1GB+ import OOM issues; rewrote three-language localization. |
+| beta 3.1 | Added Nintendo / PlayStation / Xbox account sync and detail source cards. |
+| beta 3.0 | Eliminated import/restore crashes and added background library replacement with a mutex gate. |
+| beta 2.x | Added Collector Mode, five-page home carousel, large-library performance fixes, share card redesign, and Markdown Writing Desk. |
+| beta 1.x | Core game library, groups, multilingual titles, six-dimension ratings, platform icons, auto cover matching, and auto backups. |
 
 ---
 
-## 🛠️ Development & Building
+## Development and Testing
 
 ### Requirements
 
-- **macOS 14.0+** / **iOS 18.0+**
-- **Xcode 27.1+** (requires macOS 27 / iOS 27 SDKs)
+- macOS 14.0+ / iOS 18.0+
+- Xcode 27.1+ (macOS 27 / iOS 27 SDKs)
 
 ### Build Commands
 
-```bash
-cd /Users/abc/Documents/gamelog_program
+Run from the repository root:
 
-# Set Xcode 27.1+ toolchain path
+```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
-# ① Build macOS Debug
+# macOS Debug
 xcodebuild -project GameLog.xcodeproj -scheme GameLog -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath /tmp/GameLogDD-mac build
 
-# ② Build iOS Simulator Debug
+# iOS Simulator Debug
 xcodebuild -project GameLog.xcodeproj -scheme GameLog-iOS -configuration Debug \
-  -destination 'id=9908C070-47ED-455C-8427-4ED9177591B4' -derivedDataPath /tmp/GameLogDD-ios build
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/GameLogDD-ios build
 ```
 
-### Offline Regression Test Suites
+### Offline Regression Suites and Packaging
 
-Recompile the current sources, use isolated stores/preferences and an in-memory credential backend, and build both Debug targets with:
+The verification script compiles current sources against isolated stores/preferences and an in-memory credential backend without touching your live library or Keychain:
 
 ```bash
 python3 Scripts/verify.py --build
 ```
 
-- `ScoreMathSelftest`: scoring calculations (16 assertions).
-- `DataSmokeTest`: SwiftData, cascades, account import and backup round trips (881).
-- `ShareRenderTest`: actual image rendering and share layouts (71).
-- `RichReviewTest`: Markdown and rich-text conversion (15).
-- `KeychainSelftest` / `KeychainFaultTest`: credential behavior and migration/deletion failure injection (17 / 15).
-- `SafetyRegression`: production backup/recovery orchestration, including process interruption, recovery retries, atomic commits, invalid inputs, concurrency and customization backups.
+It runs 12 suites:
 
-Offline checks do not replace live-account or iPhone/iPad device testing. `python3 Scripts/package_release.py` creates fresh Release builds and verifies the DMG and IPA without publishing them.
+- `ScoreMathSelftest`: rating calculations
+- `RichReviewTest`: Markdown and rich-text conversion
+- `DataSmokeTest`: SwiftData, cascades, account import, and backup round trips
+- `ShareRenderTest`: image rendering and share card layouts
+- `KeychainSelftest` / `KeychainFaultTest`: credential behavior and migration/deletion fault injection
+- `SafetyRegression`: interrupted recovery, retries, atomic commits, invalid input, and concurrency isolation
+- `AdaptiveLayoutTest`: responsive layout sizing rules
+- `ArtworkDownloadTest`: bounded image downloads and validation
+- `CollectorCurrencyTest`: collector currency formatting and totals
+- `StartupRecoveryStoreTest` / `StartupRecoveryImporterTest`: startup recovery store and importer state machine
+
+To build and verify Release DMG and IPA packages into `dist/` (without publishing):
+
+```bash
+python3 Scripts/package_release.py
+```
 
 ---
 
-## 📖 Domain Vocabulary
+## Terminology and License
 
-This project adheres to a strict domain vocabulary defined in [CONTEXT.md](CONTEXT.md) (e.g. Game, Alias, Completion, Dimension Scores, Cover, Review). Please refer to it when contributing.
-
----
-
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE).
+Please follow the domain vocabulary in [CONTEXT.md](CONTEXT.md) when contributing. Released under the [MIT License](LICENSE).
