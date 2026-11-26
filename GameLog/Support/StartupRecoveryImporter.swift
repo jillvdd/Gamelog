@@ -9,6 +9,7 @@ enum StartupRecoveryImporter {
         let workspace: URL
         let container: ModelContainer
         let customization: BackupCustomization
+        let preferences: BackupPreferences?
     }
 
     static func prepare(source: URL, requestAccess: Bool,
@@ -49,7 +50,7 @@ enum StartupRecoveryImporter {
                 throw ImportError.emptyBackup
             }
             try FileManager.default.removeItem(at: pinned)
-            return Prepared(workspace: workspace, container: container, customization: header.customization)
+            return Prepared(workspace: workspace, container: container, customization: header.customization, preferences: header.preferences)
         } catch {
             try? FileManager.default.removeItem(at: workspace)
             throw error

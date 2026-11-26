@@ -12,7 +12,29 @@ enum BackupValidation {
     }
 
     static func image(_ value: String?, field: String) throws {
-        if let value, Data(base64Encoded: value) == nil { throw fail(field) }
+        if let value, !isValidBase64(value) { throw fail(field) }
+    }
+
+    /// Zero-allocation Base64 syntax validator (avoids allocating hundreds of MB during pre-import scan).
+    private static func isValidBase64(_ value: String) -> Bool {
+        var nonWhitespaceCount = 0
+        var paddingCount = 0
+        for byte in value.utf8 {
+            switch byte {
+            case 0x20, 0x09, 0x0A, 0x0D:
+                continue
+            case 0x41...0x5A, 0x61...0x7A, 0x30...0x39, 0x2B, 0x2F: // A-Z a-z 0-9 + /
+                if paddingCount > 0 { return false }
+                nonWhitespaceCount += 1
+            case 0x3D: // '='
+                paddingCount += 1
+                if paddingCount > 2 { return false }
+                nonWhitespaceCount += 1
+            default:
+                return false
+            }
+        }
+        return nonWhitespaceCount % 4 == 0
     }
 
     static func customization(_ value: BackupCustomization) throws {

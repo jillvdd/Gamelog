@@ -32,6 +32,8 @@ struct BackupDTO: Codable {
     var bannerTitle: String?
     var bannerSubtitle: String?
     var bannerBackgroundBase64: String?
+    /// 业务与内容级偏好（19 项，旧版备份缺字段 → nil，导入时保持现状）。
+    var preferences: BackupPreferences? = nil
 }
 
 struct GroupDTO: Codable, Sendable {
@@ -220,11 +222,12 @@ enum BackupManager {
             iconBase64: customization.iconBase64,
             bannerTitle: customization.bannerTitle,
             bannerSubtitle: customization.bannerSubtitle,
-            bannerBackgroundBase64: customization.bannerBackgroundBase64
+            bannerBackgroundBase64: customization.bannerBackgroundBase64,
+            preferences: UserCustomization.capturePreferences()
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(dto)
     }
 
@@ -243,6 +246,7 @@ enum BackupManager {
             bannerSubtitle: dto.bannerSubtitle,
             bannerBackgroundBase64: dto.bannerBackgroundBase64
         )
+        UserCustomization.applyPreferences(dto.preferences)
 
         try apply(dto, into: context)
 
@@ -312,6 +316,7 @@ final class BackupApplySession {
     private var pendingGroups: [String: GameGroup] = [:]
     private var groupIDs: [String: PersistentIdentifier] = [:]
     private var processed = 0
+    private var pendingBatchImageBytes = 0
     /// 本次导入已用过的条目 localId（重号只留第一个）。绑定键必须唯一，记录才能可靠解析。
     private var seenGameLocalIds: Set<UUID> = []
     /// 本次导入的 localId → Game 映射（`applyRecords` 解析 `gameLocalId` 用）。
@@ -356,7 +361,8 @@ final class BackupApplySession {
     }
 
     private func flushBatchIfNeeded(force: Bool = false) throws {
-        guard batching, (force || processed % 25 == 0) else { return }
+        guard batching, (force || processed % 25 == 0 || pendingBatchImageBytes >= 32_000_000) else { return }
+        pendingBatchImageBytes = 0
         try context.save()
         for (name, group) in pendingGroups {
             groupIDs[name] = group.persistentModelID
@@ -366,6 +372,7 @@ final class BackupApplySession {
             gameIDByLocalId[localId] = game.persistentModelID
         }
         pendingGames.removeAll(keepingCapacity: true)
+        context.rollback()
         context = ModelContext(container)
     }
 
@@ -484,13 +491,21 @@ final class BackupApplySession {
             context.insert(completion)
         }
 
+        var batchImageBytes = [coverData, squareData, landscapeData, heroData, logoData].reduce(0) { $0 + ($1?.count ?? 0) }
         // 持有记录（旧版备份缺字段 → 默认值兜底；枚举走 migrate 而非 flatMap(rawValue)）
         if let copies = gameDTO.copies {
             for copyDTO in copies {
+                var dedupedImages: [Data] = []
+                for raw in copyDTO.images {
+                    guard let decoded = Data(base64Encoded: raw), !dedupedImages.contains(decoded) else { continue }
+                    dedupedImages.append(decoded)
+                    if dedupedImages.count >= 6 { break }
+                }
+                batchImageBytes += dedupedImages.reduce(0) { $0 + $1.count }
                 let copy = PhysicalCopy(
                     version: copyDTO.version,
                     count: max(1, copyDTO.count),
-                    images: copyDTO.images.prefix(6).compactMap { Data(base64Encoded: $0) },
+                    images: dedupedImages,
                     createdAt: copyDTO.createdAt ?? .now
                 )
                 copy.media = CopyMedia.migrate(copyDTO.mediaRaw ?? "")
@@ -511,6 +526,7 @@ final class BackupApplySession {
             }
         }
         processed += 1
+        pendingBatchImageBytes += batchImageBytes
         try flushBatchIfNeeded()
     }
 

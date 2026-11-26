@@ -10,7 +10,8 @@ enum BackupService {
         let container = context.container
         if !alreadyLocked { await LibraryIOGate.shared.acquire() }
         let capturedGeneration = LibraryIOGate.shared.generation
-        let customization = UserCustomization.encodedCustomization()
+        let customization = UserCustomization.rawCustomizationSnapshot()
+        let preferences = UserCustomization.capturePreferences()
         var revision = BackupDirty.revision
         let snapshot: DatabaseSnapshot?
         do {
@@ -34,7 +35,11 @@ enum BackupService {
         if snapshot != nil, !alreadyLocked { LibraryIOGate.shared.release() }
         defer {
             if snapshot == nil, !alreadyLocked { LibraryIOGate.shared.release() }
-            if let snapshot { try? FileManager.default.removeItem(at: snapshot.directory) }
+            if let snapshotDir = snapshot?.directory {
+                Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: snapshotDir)
+                }
+            }
         }
         let schema = container.schema
         let capturedRevision = revision
@@ -45,10 +50,11 @@ enum BackupService {
             } else { source = container }
             let bytes = try await BackupWriter(modelContainer: source).writeStreamingBackup(
                 to: url, username: customization.username,
-                avatarPNG: customization.avatarBase64.flatMap { Data(base64Encoded: $0) },
-                iconPNG: customization.iconBase64.flatMap { Data(base64Encoded: $0) },
+                avatarPNG: customization.avatarData,
+                iconPNG: customization.iconData,
                 bannerTitle: customization.bannerTitle, bannerSubtitle: customization.bannerSubtitle,
-                bannerBackgroundPNG: customization.bannerBackgroundBase64.flatMap { Data(base64Encoded: $0) },
+                bannerBackgroundPNG: customization.bannerBackgroundData,
+                preferences: preferences,
                 shouldCommit: { LibraryIOGate.shared.generation == capturedGeneration })
             return Result(bytes: bytes, revision: capturedRevision)
         }.value

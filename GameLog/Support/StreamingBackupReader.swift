@@ -39,6 +39,7 @@ struct BackupScanResult: Sendable {
     var bannerTitleRange: BackupByteRange?
     var bannerSubtitleRange: BackupByteRange?
     var bannerBackgroundRange: BackupByteRange?
+    var preferencesRange: BackupByteRange?
 }
 
 /// 用户定制六字段（与 `UserCustomization.applyCustomization` 参数一一对应）。
@@ -59,6 +60,7 @@ struct BackupHeaderData: Sendable {
     /// 来源记录段；nil = 旧版备份不含该键（导入时保持现状）。
     var records: [ExternalRecordDTO]?
     var customization: BackupCustomization
+    var preferences: BackupPreferences? = nil
 }
 
 
@@ -147,8 +149,14 @@ enum StreamingBackupReader {
             bannerSubtitle: try str(scan.bannerSubtitleRange, key: "bannerSubtitle"),
             bannerBackgroundBase64: try str(scan.bannerBackgroundRange, key: "bannerBackgroundBase64")
         )
+        let preferences: BackupPreferences?
+        if let prefsData = try raw(scan.preferencesRange, required: false, key: "preferences") {
+            preferences = try decoder.decode(BackupPreferences?.self, from: prefsData)
+        } else {
+            preferences = nil
+        }
         return BackupHeaderData(groups: groups, accounts: accounts, records: records,
-                                customization: customization)
+                                customization: customization, preferences: preferences)
     }
 
     /// 单个游戏区间 → `GameDTO`（复用同一 FileHandle，按序 seek 读）。
@@ -377,6 +385,7 @@ private struct ScanCursor {
                     case "bannerTitle": result.bannerTitleRange = range
                     case "bannerSubtitle": result.bannerSubtitleRange = range
                     case "bannerBackgroundBase64": result.bannerBackgroundRange = range
+                    case "preferences": result.preferencesRange = range
                     default: break
                     }
                 }

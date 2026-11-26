@@ -78,6 +78,7 @@ actor BackupImporter {
             // 记录段在游戏段之后：绑定按 gameLocalId 解析（映射由 applyGame 边建边走）。
             try session.applyRecords(records)
             try session.finish(save: true)
+            modelContext.rollback()
             // 写后对账：库里的行数必须与「文件里应有的」和「本次实际建的」一致。
             // 任何一项对不上都按半替换处理 → 调用方从恢复前快照整库回滚。
             try verify(expectedGames: scan.gameRanges.count, session: session,

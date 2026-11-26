@@ -100,6 +100,9 @@ struct RootView: View {
     @State private var renameGroup: GameGroup?
     @State private var deleteGroup: GameGroup?
     @State private var pickingGamesGroup: GameGroup?
+    @State private var incomingBackupURL: URL?
+    @State private var showingIncomingImport = false
+    @State private var incomingImportMessage: String?
 
     /// 平台 → 去重游戏数 / 在用平台：唯一归属 LibraryStats。
     ///
@@ -361,6 +364,46 @@ struct RootView: View {
         } message: {
             if let group = deleteGroup, group.isLive {
                 Text(verbatim: L10n.tr("group.deleteConfirm", [group.name], lang: language))
+            }
+        }
+        .onOpenURL { url in
+            incomingBackupURL = url
+            showingIncomingImport = true
+        }
+        .alert(L10n.tr("backup.importTitle", lang: language), isPresented: .init(
+            get: { incomingImportMessage != nil }, set: { if !$0 { incomingImportMessage = nil } })) {
+            Button(L10n.tr("common.ok", lang: language), role: .cancel) {}
+        } message: {
+            Text(verbatim: incomingImportMessage ?? "")
+        }
+        .platformConfirmDialog(
+            L10n.tr("backup.importTitle", lang: language),
+            isPresented: $showingIncomingImport,
+            message: L10n.tr("backup.importConfirm", lang: language),
+            cancelTitle: L10n.tr("common.cancel", lang: language),
+            actions: [
+                ConfirmAction(
+                    title: L10n.tr("backup.importAction", lang: language),
+                    isDestructive: true
+                ) {
+                    importIncomingBackup()
+                }
+            ]
+        )
+    }
+
+    private func importIncomingBackup() {
+        guard let url = incomingBackupURL else { return }
+        incomingBackupURL = nil
+        let lang = language
+        let context = context
+        Task { @MainActor in
+            do {
+                try await AutoBackup.shared.importBackup(fromFile: url, into: context, requestAccess: true)
+                incomingImportMessage = L10n.tr("backup.importDone", lang: lang)
+            } catch {
+                NSLog("GameLog incoming import failed: \(error)")
+                incomingImportMessage = importFailMessageForUser(error, lang: lang)
             }
         }
     }

@@ -217,6 +217,16 @@ final class StartupContainer: ObservableObject {
                         throw ImportError.emptyBackup
                     }
                 }
+                let custom = prepared.customization
+                try? UserCustomization.applyCustomization(
+                    username: custom.username,
+                    avatarBase64: custom.avatarBase64,
+                    iconBase64: custom.iconBase64,
+                    bannerTitle: custom.bannerTitle,
+                    bannerSubtitle: custom.bannerSubtitle,
+                    bannerBackgroundBase64: custom.bannerBackgroundBase64
+                )
+                UserCustomization.applyPreferences(prepared.preferences)
                 AutoBackup.recoveredBackupDirectory = backupDirectory
                 AutoBackup.recoveredLibraryID = prepared.workspace.lastPathComponent
                 result = .success(prepared.container)

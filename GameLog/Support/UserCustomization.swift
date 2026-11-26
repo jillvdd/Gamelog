@@ -4,6 +4,29 @@ import Foundation
 import AppKit
 #endif
 
+/// 业务与内容级偏好（19 项，用于备份与恢复；不含单机外观偏好）。
+struct BackupPreferences: Codable, Sendable, Equatable {
+    var collectorCurrency: String?
+    var collectorMode: Bool?
+    var keepOriginalImages: Bool?
+    var appLanguage: String?
+    var autoMatchCover: Bool?
+    var platformIcons: Bool?
+    var showDemos: Bool?
+    var shareGroupStats: String?
+    var shareOverviewStats: String?
+    var shareTileFields: String?
+    var shareWatermarkStyle: String?
+    var shareWatermarkText: String?
+    var shareLastSize: String?
+    var shareLastTheme: String?
+    var shareLastFormat: String?
+    var shareLastQuality: String?
+    var shareLastSort: String?
+    var shareLanguageFollow: Bool?
+    var shareLanguage: String?
+}
+
 /// 用户个性化项（用户名 / app 图标 / 头像 / 自动匹配封面开关）的持久化与读取。
 ///
 /// - 用户名：标准 UserDefaults（设置页用 `@AppStorage("customization.username")` 读写同一源）。
@@ -138,14 +161,80 @@ enum UserCustomization {
     /// 读出各项供备份编码（BackupManager.encode 用；BackupWriter 走逐项读取同源）。
     static func encodedCustomization() -> (username: String?, avatarBase64: String?, iconBase64: String?,
                                             bannerTitle: String?, bannerSubtitle: String?, bannerBackgroundBase64: String?) {
+        let raw = rawCustomizationSnapshot()
+        return (
+            raw.username,
+            raw.avatarData?.base64EncodedString(),
+            raw.iconData?.base64EncodedString(),
+            raw.bannerTitle,
+            raw.bannerSubtitle,
+            raw.bannerBackgroundData?.base64EncodedString()
+        )
+    }
+
+    /// Read raw customization bytes directly without intermediate Base64 round-trips.
+    static func rawCustomizationSnapshot() -> (username: String?, avatarData: Data?, iconData: Data?,
+                                               bannerTitle: String?, bannerSubtitle: String?, bannerBackgroundData: Data?) {
         (
             UserDefaults.standard.string(forKey: usernameKey),
-            avatarImageData()?.base64EncodedString(),
-            iconImageData()?.base64EncodedString(),
+            avatarImageData(),
+            iconImageData(),
             UserDefaults.standard.string(forKey: bannerTitleKey),
             UserDefaults.standard.string(forKey: bannerSubtitleKey),
-            bannerBackgroundImageData()?.base64EncodedString()
+            bannerBackgroundImageData()
         )
+    }
+
+    /// Capture 19 business/content preferences (excluding device-specific visual chrome).
+    static func capturePreferences() -> BackupPreferences {
+        let defaults = UserDefaults.standard
+        return BackupPreferences(
+            collectorCurrency: defaults.string(forKey: CollectorCurrency.preferenceKey),
+            collectorMode: defaults.object(forKey: collectorModeKey) as? Bool,
+            keepOriginalImages: defaults.object(forKey: keepOriginalImagesKey) as? Bool,
+            appLanguage: defaults.string(forKey: "appLanguage"),
+            autoMatchCover: defaults.object(forKey: autoMatchCoverKey) as? Bool,
+            platformIcons: defaults.object(forKey: platformIconsKey) as? Bool,
+            showDemos: defaults.object(forKey: libraryShowDemosKey) as? Bool,
+            shareGroupStats: defaults.string(forKey: shareGroupStatsKey),
+            shareOverviewStats: defaults.string(forKey: shareOverviewStatsKey),
+            shareTileFields: defaults.string(forKey: shareTileFieldsKey),
+            shareWatermarkStyle: defaults.string(forKey: shareWatermarkStyleKey),
+            shareWatermarkText: defaults.string(forKey: shareWatermarkTextKey),
+            shareLastSize: defaults.string(forKey: shareLastSizeKey),
+            shareLastTheme: defaults.string(forKey: shareLastThemeKey),
+            shareLastFormat: defaults.string(forKey: shareLastFormatKey),
+            shareLastQuality: defaults.string(forKey: shareLastQualityKey),
+            shareLastSort: defaults.string(forKey: shareLastSortKey),
+            shareLanguageFollow: defaults.object(forKey: shareLanguageFollowKey) as? Bool,
+            shareLanguage: defaults.string(forKey: shareLanguageKey)
+        )
+    }
+
+    /// Apply backed-up business/content preferences when present; nil fields leave current values intact.
+    static func applyPreferences(_ prefs: BackupPreferences?) {
+        guard let prefs else { return }
+        let defaults = UserDefaults.standard
+        if let v = prefs.collectorCurrency { defaults.set(v, forKey: CollectorCurrency.preferenceKey) }
+        if let v = prefs.collectorMode { defaults.set(v, forKey: collectorModeKey) }
+        if let v = prefs.keepOriginalImages { defaults.set(v, forKey: keepOriginalImagesKey) }
+        if let v = prefs.appLanguage { defaults.set(v, forKey: "appLanguage") }
+        if let v = prefs.autoMatchCover { defaults.set(v, forKey: autoMatchCoverKey) }
+        if let v = prefs.platformIcons { defaults.set(v, forKey: platformIconsKey) }
+        if let v = prefs.showDemos { defaults.set(v, forKey: libraryShowDemosKey) }
+        if let v = prefs.shareGroupStats { defaults.set(v, forKey: shareGroupStatsKey) }
+        if let v = prefs.shareOverviewStats { defaults.set(v, forKey: shareOverviewStatsKey) }
+        if let v = prefs.shareTileFields { defaults.set(v, forKey: shareTileFieldsKey) }
+        if let v = prefs.shareWatermarkStyle { defaults.set(v, forKey: shareWatermarkStyleKey) }
+        if let v = prefs.shareWatermarkText { defaults.set(v, forKey: shareWatermarkTextKey) }
+        if let v = prefs.shareLastSize { defaults.set(v, forKey: shareLastSizeKey) }
+        if let v = prefs.shareLastTheme { defaults.set(v, forKey: shareLastThemeKey) }
+        if let v = prefs.shareLastFormat { defaults.set(v, forKey: shareLastFormatKey) }
+        if let v = prefs.shareLastQuality { defaults.set(v, forKey: shareLastQualityKey) }
+        if let v = prefs.shareLastSort { defaults.set(v, forKey: shareLastSortKey) }
+        if let v = prefs.shareLanguageFollow { defaults.set(v, forKey: shareLanguageFollowKey) }
+        if let v = prefs.shareLanguage { defaults.set(v, forKey: shareLanguageKey) }
+        BackupDirty.mark()
     }
 
     /// 从备份写回各项。**写序不变量**：先写可能抛错的文件（头像/图标/横幅背景）、最后写 UserDefaults（用户名等）——
@@ -251,13 +340,20 @@ enum UserCustomization {
         NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
     }
 
-    /// 主页横幅背景（不裁切、不压缩比例；显示时等比填充裁边）。
+    /// 主页横幅背景（对超大图做安全上限保护，防止超出 64MB 头部解码限制）。
     static func saveBannerBackgroundPNG(_ data: Data) throws {
-        try data.write(to: supportDir.appendingPathComponent(bannerBackgroundFilename), options: .atomic)
+        let bounded = boundedBannerData(from: data)
+        try bounded.write(to: supportDir.appendingPathComponent(bannerBackgroundFilename), options: .atomic)
         UserDefaults.standard.set(bannerBackgroundFilename, forKey: bannerBackgroundFileKey)
         NotificationCenter.default.post(name: userImagesChangedNotification, object: nil)
         BackupDirty.mark()
         NotificationCenter.default.post(name: backupDataChangedNotification, object: nil)
+    }
+
+    private static func boundedBannerData(from data: Data) -> Data {
+        let maxBytes = 12_000_000
+        guard data.count > maxBytes, let image = AppImage(data: data) else { return data }
+        return image.compressedJPEGData(maxEdge: 2560, quality: 0.9) ?? data
     }
 
     static func bannerBackgroundImageData() -> Data? {

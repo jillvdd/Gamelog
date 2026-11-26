@@ -13,10 +13,10 @@ import SwiftUI
 /// 3. 临时目录残留文件——分享导出临时图、Quick Look 临时文件
 enum CacheCleaner {
 
-    /// 磁盘缓存占用（URLCache 磁盘部分 + 临时目录文件总字节数）。
+    /// 磁盘缓存占用（URLCache 磁盘部分 + 临时目录文件总字节数 + 孤儿备份临时文件）。
     static func diskSize() -> Int64 {
         let urlCacheDisk = URLCache.shared.currentDiskUsage
-        return Int64(urlCacheDisk) + directorySize(AppTemporaryFiles.root)
+        return Int64(urlCacheDisk) + directorySize(AppTemporaryFiles.root) + abandonedBackupTempSize()
     }
 
     /// 清空缓存，返回本次释放的磁盘字节数（best effort）。
@@ -28,7 +28,27 @@ enum CacheCleaner {
         GameCardView.clearCoverCache()
         PlatformIconLoader.clearCaches()
         AppTemporaryFiles.clearAbandonedSessions()
+        AutoBackup.sweepAbandonedTempArtifacts(in: AutoBackup.backupDir)
         return Int64(max(0, before - diskSize()))
+    }
+
+    private static func abandonedBackupTempSize() -> Int64 {
+        let fm = FileManager.default
+        let cutoff = Date().addingTimeInterval(-300)
+        var total: Int64 = 0
+        if let items = try? fm.contentsOfDirectory(
+            at: AutoBackup.defaultBackupDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        ) {
+            for url in items {
+                let name = url.lastPathComponent
+                guard name.hasPrefix(".autobackup-tmp-") || name.hasPrefix(".pre-tmp-") else { continue }
+                let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
+                guard (vals?.contentModificationDate ?? .distantPast) < cutoff else { continue }
+                total += Int64(vals?.totalFileAllocatedSize ?? vals?.fileAllocatedSize ?? 0)
+            }
+        }
+        return total
     }
 
     // MARK: - 私有工具

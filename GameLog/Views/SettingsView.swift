@@ -89,7 +89,7 @@ struct SettingsView: View {
     private var usernameBinding: Binding<String> {
         Binding(
             get: { username },
-            set: { username = UserCustomization.truncateUsername($0) }
+            set: { UserCustomization.setUsername($0) }
         )
     }
 
@@ -923,7 +923,7 @@ private struct SettingsProfileHomeView: View {
     private var usernameBinding: Binding<String> {
         Binding(
             get: { username },
-            set: { username = UserCustomization.truncateUsername($0) }
+            set: { UserCustomization.setUsername($0) }
         )
     }
 

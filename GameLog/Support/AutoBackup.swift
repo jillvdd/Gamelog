@@ -112,13 +112,30 @@ final class AutoBackup: ObservableObject {
         return "\(original).recovered.\(recoveredLibraryID)"
     }
 
-    static var backupDir: URL {
-        if let recoveredBackupDirectory { return recoveredBackupDirectory }
+    nonisolated static var defaultBackupDirectory: URL {
         #if os(macOS)
         return UserCustomization.supportDirectory
         #else
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Backups", isDirectory: true)
+        #endif
+    }
+
+    static var backupDir: URL {
+        if let recoveredBackupDirectory { return recoveredBackupDirectory }
+        let dir = defaultBackupDirectory
+        ensureBackupDirectory(dir)
+        return dir
+    }
+
+    nonisolated static func ensureBackupDirectory(_ url: URL) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+        #if !os(macOS)
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
         #endif
     }
 
@@ -161,6 +178,7 @@ final class AutoBackup: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                guard !self.isWriting, !self.isImporting, self.backupSuppression == 0 else { return }
                 if Self.isEnabled { self.scheduleWrite() }
             }
         }
@@ -196,8 +214,9 @@ final class AutoBackup: ObservableObject {
     /// performStartupCheck 之前调用，冲账读到的是其置好的状态）。
     private func armWriteGate() {
         guard !writeGateOpen else { return }
-        // 先排入默认冲账回调：闸门开启时执行版本快照拷贝 + 滚动备份写盘。
+        // 先排入默认冲账回调：闸门开启时执行版本快照拷贝 + 滚动备份写盘 + 孤儿临时文件清扫。
         gateCallbacks.append { [weak self] in
+            self?.sweepOrphanTempFilesInBackground()
             self?.flushLaunchBackupIfNeeded()
         }
         firstFrameObserver = NotificationCenter.default.addObserver(
@@ -439,13 +458,57 @@ final class AutoBackup: ObservableObject {
         emptyRestoreInfo = nil
     }
 
-    /// 跨会话「有待写」标记（退出兜底 / 写盘失败重试用）。
+    /// 跨会话「有待写」标记（退出兜底 / 写盘失败重试用），统一走 BackupDirty 锁。
     private static var pendingFlag: Bool {
-        UserDefaults.standard.bool(forKey: "backup.pendingWrite")
+        BackupDirty.isPending
     }
 
     private static func setPendingFlag(_ value: Bool) {
-        UserDefaults.standard.set(value, forKey: "backup.pendingWrite")
+        if value {
+            BackupDirty.mark()
+        } else {
+            BackupDirty.clear(ifRevision: BackupDirty.revision)
+        }
+    }
+
+    private func sweepOrphanTempFilesInBackground() {
+        let dir = Self.backupDir
+        Task.detached(priority: .utility) {
+            Self.sweepAbandonedTempArtifacts(in: dir)
+        }
+    }
+
+    nonisolated static func sweepAbandonedTempArtifacts(in backupDir: URL, minAge: TimeInterval = 300) {
+        let fm = FileManager.default
+        let cutoff = Date().addingTimeInterval(-minAge)
+        if let items = try? fm.contentsOfDirectory(
+            at: backupDir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]
+        ) {
+            for url in items {
+                let name = url.lastPathComponent
+                guard name.hasPrefix(".autobackup-tmp-") || name.hasPrefix(".pre-tmp-") else { continue }
+                let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                if mtime < cutoff {
+                    try? fm.removeItem(at: url)
+                }
+            }
+        }
+        let activeTransaction = try? ImportTransaction.load(in: backupDir)
+        let activeSourceName = activeTransaction?.sourceDirectoryURL(in: backupDir).lastPathComponent
+        let importsDir = backupDir.appendingPathComponent(".imports", isDirectory: true)
+        if let importEntries = try? fm.contentsOfDirectory(
+            at: importsDir,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) {
+            for entry in importEntries {
+                if let activeSourceName, entry.lastPathComponent == activeSourceName { continue }
+                let mtime = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                if mtime < cutoff {
+                    try? fm.removeItem(at: entry)
+                }
+            }
+        }
     }
 
     // MARK: - 恢复与快照
@@ -540,10 +603,11 @@ final class AutoBackup: ObservableObject {
         try transaction.save(in: Self.backupDir)
         retainSource = true
         do {
-            let customization = try await applyScan(scan, header: header, url: pinned,
+            let (customization, preferences) = try await applyScan(scan, header: header, url: pinned,
                 requestAccess: false, into: context, report: report, coordinated: false)
             report(0.93)
             try applyCustomization(customization)
+            UserCustomization.applyPreferences(preferences)
             try transaction.commit(in: Self.backupDir)
         } catch {
             let original = error
@@ -570,6 +634,15 @@ final class AutoBackup: ObservableObject {
 
     private func finishReplacement(context: ModelContext) {
         context.rollback()
+        if let accounts = try? context.fetch(FetchDescriptor<LinkedAccount>()) {
+            var changed = false
+            for account in accounts {
+                let before = account.credentialState
+                AccountCredentialStore.refreshCredentialState(of: account)
+                if account.credentialState != before { changed = true }
+            }
+            if changed { try? context.save() }
+        }
         ImageDecodeCache.bump()
         NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification, object: nil)
     }
@@ -642,7 +715,7 @@ final class AutoBackup: ObservableObject {
                            requestAccess: Bool, into context: ModelContext,
                            report: @escaping @MainActor (Double) -> Void,
                            coordinated: Bool = true, allowEmpty: Bool = false) async throws
-        -> BackupCustomization {
+        -> (BackupCustomization, BackupPreferences?) {
         report(0.5)
         let importer = BackupImporter(modelContainer: context.container)
         try await importer.applyStreaming(url: url, requestAccess: requestAccess,
@@ -652,7 +725,7 @@ final class AutoBackup: ObservableObject {
             let frac = min(0.92, 0.5 + 0.42 * Double(done) / Double(max(1, total)))
             Task { @MainActor in report(frac) }
         }, coordinated: coordinated, prevalidated: true, allowEmpty: allowEmpty)
-        return header.customization
+        return (header.customization, header.preferences)
     }
 
     /// 半替换后的尽力回滚：从快照再跑一次流式替换，把库整体恢复回替换前状态。
@@ -661,9 +734,10 @@ final class AutoBackup: ObservableObject {
     private func rollbackToSnapshot(_ snapshotURL: URL, into context: ModelContext,
                                     report: @escaping @MainActor (Double) -> Void) async throws {
         let (scan, header) = try await scanAndHeader(url: snapshotURL, requestAccess: false, report: report)
-        let customization = try await applyScan(scan, header: header, url: snapshotURL,
+        let (customization, preferences) = try await applyScan(scan, header: header, url: snapshotURL,
             requestAccess: false, into: context, report: report, coordinated: false, allowEmpty: true)
         try applyCustomization(customization, replacingMissing: true)
+        UserCustomization.applyPreferences(preferences)
         finishReplacement(context: context)
     }
 

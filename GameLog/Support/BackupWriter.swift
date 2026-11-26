@@ -33,6 +33,7 @@ actor BackupWriter {
                               bannerTitle: String? = nil,
                               bannerSubtitle: String? = nil,
                               bannerBackgroundPNG: Data? = nil,
+                              preferences: BackupPreferences? = nil,
                               atomic: Bool = true,
                               shouldCommit: (@Sendable () -> Bool)? = nil) async throws -> Int {
         // 上一轮若中途抛错，故障物化的封面还挂在本上下文对象图里；开头回滚一次清账
@@ -40,6 +41,7 @@ actor BackupWriter {
         modelContext.rollback()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.withoutEscapingSlashes]
 
         // 分页键前置整理（2026-10-02 §93 回填 + 2026-10-21 分页修复）。
         //
@@ -146,6 +148,7 @@ actor BackupWriter {
         var written = 0
         var writtenIDs = Set<UUID>(minimumCapacity: startIDs.count)
         while true {
+            if let shouldCommit, !shouldCommit() { throw CancellationError() }
             var descriptor = FetchDescriptor<Game>(sortBy: [SortDescriptor(\.localId)])
             descriptor.fetchLimit = Self.backupBatchSize
             descriptor.fetchOffset = written
@@ -216,6 +219,10 @@ actor BackupWriter {
         try write(try encoder.encode(bannerSubtitle))
         try write(Data(",\"bannerBackgroundBase64\":".utf8))
         try write(try encoder.encode(bannerBackgroundPNG?.base64EncodedString()))
+        if let preferences {
+            try write(Data(",\"preferences\":".utf8))
+            try write(try encoder.encode(preferences))
+        }
         try write(Data("}".utf8))
 
         try fh.synchronize()

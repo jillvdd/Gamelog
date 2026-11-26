@@ -87,11 +87,21 @@ enum PlatformMigration {
         return repaired
     }
 
+    private static let scheduleLock = NSLock()
+    private static var hasScheduled = false
+
     static func scheduleIfNeeded(
         container: ModelContainer,
+        force: Bool = false,
         onFailure: (@MainActor @Sendable (Error) -> Void)? = nil
     ) {
         guard container.configurations.first?.isStoredInMemoryOnly != true else { return }
+        let shouldRun = scheduleLock.withLock { () -> Bool in
+            if !force && hasScheduled { return false }
+            hasScheduled = true
+            return true
+        }
+        guard shouldRun else { return }
         Task.detached(priority: .utility) {
             await LibraryIOGate.shared.acquire()
             defer { LibraryIOGate.shared.release() }
@@ -181,20 +191,6 @@ enum PlatformMigration {
             }
         }
 
-        let logoRewriteKey = "migration.logoVerticalBottom20260828"
-        let shouldRewriteLogo = !UserDefaults.standard.bool(forKey: logoRewriteKey)
-        if shouldRewriteLogo {
-            let games = try context.fetch(FetchDescriptor<Game>())
-            do {
-                for game in games {
-                    if game.logoVertical == LogoBannerVertical.center.rawValue {
-                        game.logoVertical = LogoBannerVertical.bottom.rawValue
-                        changed = true
-                    }
-                }
-            }
-        }
-
         // ExternalGameRecord 的 nintendo/BEE 改名在 SwiftData 层按谓词补齐，避免容器打开后再裸写 SQLite。
         let beeRecords = try context.fetch(
             FetchDescriptor<ExternalGameRecord>(
@@ -208,10 +204,30 @@ enum PlatformMigration {
             changed = true
         }
 
+        // Refresh LinkedAccount credentialState against local Keychain so restored or
+        // migrated accounts never claim `.active` when their Keychain credential is missing.
+        let skipCredentialRefresh: Bool = {
+            #if DEBUG
+            return ProcessInfo.processInfo.arguments.contains("--gamelog-preview-demo")
+                || ProcessInfo.processInfo.arguments.contains("-gamelog-preview-demo")
+            #else
+            return false
+            #endif
+        }()
+        if !skipCredentialRefresh {
+            let accounts = try context.fetch(FetchDescriptor<LinkedAccount>())
+            for account in accounts {
+                let before = account.credentialState
+                AccountCredentialStore.refreshCredentialState(of: account)
+                if account.credentialState != before {
+                    changed = true
+                }
+            }
+        }
+
         // 迁移幂等（改动前后值相等时不重复标记），但 save 失败必须暴露：闸门/重跑语义
         // 依赖 save 真正落盘。静默 `try?` 会让用户以为已迁移（2026-09-05 审计）。
         // 失败时抛给调用方（启动迁移调用点 catch 记日志，不阻断启动）。
         if changed { BackupDirty.mark(); try context.save() }
-        if shouldRewriteLogo { UserDefaults.standard.set(true, forKey: logoRewriteKey) }
     }
 }

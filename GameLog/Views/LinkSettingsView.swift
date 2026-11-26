@@ -40,9 +40,6 @@ struct LinkSettingsView: View {
     @State private var viewportWidth: CGFloat = 0
     #endif
 
-    /// 导出只导出游戏与分组（备份 DTO 的入口参数），这两条查询**只**被备份路径用。
-    @Query(sort: \Game.createdAt) private var games: [Game]
-    @Query(sort: \GameGroup.name) private var groups: [GameGroup]
     @Query(sort: \LinkedAccount.linkedAt) private var accounts: [LinkedAccount]
 
     // MARK: - 账号状态
