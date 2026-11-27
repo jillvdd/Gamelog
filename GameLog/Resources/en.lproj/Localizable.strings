@@ -48,6 +48,7 @@
 "review.header" = "Review";
 "review.editor" = "Edit Review";
 "review.edit" = "Edit Review";
+"review.emptyPlaceholder" = "No long review yet. Choose Edit Review to start writing.";
 "review.save" = "Save";
 "review.source" = "Markdown Source";
 "review.bodyHint" = "Markdown supported";

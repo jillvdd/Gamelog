@@ -48,6 +48,7 @@
 "review.header" = "レビュー";
 "review.editor" = "レビューを編集";
 "review.edit" = "レビューを編集";
+"review.emptyPlaceholder" = "ロングレビューはまだありません。「レビューを編集」から書き始められます。";
 "review.save" = "保存";
 "review.source" = "Markdown ソース";
 "review.bodyHint" = "Markdown 対応";

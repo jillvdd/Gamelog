@@ -352,7 +352,7 @@ struct HomeCarousel: View {
                 .clipShape(Self.cardShape)
                 .contentShape(Self.cardShape)
             }
-            .buttonStyle(PressFeedbackButtonStyle())
+            .buttonStyle(PressFeedbackButtonStyle(hoverStyle: .card))
         }
     }
 
@@ -912,7 +912,7 @@ struct HomeCarousel: View {
             .contentShape(Self.cardShape)
             .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
         }
-        .buttonStyle(PressFeedbackButtonStyle())
+        .buttonStyle(PressFeedbackButtonStyle(hoverStyle: .card))
         #if os(macOS)
         .overlay(alignment: .topTrailing) { spotlightScoreOverlay(game).padding(12 * contentUnit) }
         #else
@@ -1055,7 +1055,7 @@ struct HomeCarousel: View {
             .contentShape(Self.cardShape)
             .shadow(color: .black.opacity(0.09), radius: 9, y: 2)
         }
-        .buttonStyle(PressFeedbackButtonStyle())
+        .buttonStyle(PressFeedbackButtonStyle(hoverStyle: .card))
         #if os(macOS)
         .overlay(alignment: .topTrailing) { spotlightScoreOverlay(game).padding(12 * contentUnit) }
         #else

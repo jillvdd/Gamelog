@@ -48,6 +48,7 @@
 "review.header" = "评价";
 "review.editor" = "编辑评价";
 "review.edit" = "编辑评价";
+"review.emptyPlaceholder" = "还没有写长评，点右上角「编辑评价」开始记录。";
 "review.save" = "保存";
 "review.source" = "Markdown 源码";
 "review.bodyHint" = "支持 Markdown";

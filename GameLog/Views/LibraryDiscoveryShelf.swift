@@ -51,7 +51,7 @@ struct LibraryDiscoveryShelf<CardMenu: View>: View {
                     to: Button { onSelect(game) } label: {
                         singleLandscapeCard(game)
                     }
-                    .buttonStyle(PressFeedbackButtonStyle()),
+                    .buttonStyle(PressFeedbackButtonStyle(hoverStyle: .card)),
                     for: game,
                     previewCornerRadius: 12
                 )
@@ -82,7 +82,7 @@ struct LibraryDiscoveryShelf<CardMenu: View>: View {
                                         .frame(width: horizontalItemWidth, alignment: .leading)
                                         .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(PressFeedbackButtonStyle()),
+                                    .buttonStyle(PressFeedbackButtonStyle(hoverStyle: .card)),
                                     for: game,
                                     previewCornerRadius: 12
                                 )

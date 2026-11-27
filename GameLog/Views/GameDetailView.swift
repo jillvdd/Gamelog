@@ -479,19 +479,34 @@ private struct LocalizedNamesSubtitle: View {
     }
 }
 
-/// 详情页状态选择器：macOS 用紧凑原生下拉菜单（iOS 详情页由 `editorialStatus` 承载）。
+/// 详情页状态选择器：自定义滑动条（图标 + 文字），无障碍超大字号或极窄宽度回退原生菜单。
 private struct DetailStatusPicker: View {
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var status: GameStatus
+    var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: L10n.tr("game.status", lang: language))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            nativeMenuPicker
-                .labelsHidden()
-                .fixedSize()
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                nativeMenuPicker
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            } else {
+                GeometryReader { geo in
+                    if geo.size.width < CGFloat(GameStatus.allCases.count) * 44 {
+                        nativeMenuPicker
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    } else {
+                        statusTrack(width: geo.size.width, height: geo.size.height)
+                    }
+                }
+                .frame(height: compact ? 44 : 56)
+            }
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 12).fill(.thinMaterial)
         }
     }
 
@@ -504,6 +519,56 @@ private struct DetailStatusPicker: View {
         }
         .pickerStyle(.menu)
     }
+
+    private var sliderIndex: Int {
+        GameStatus.allCases.firstIndex(of: status) ?? 0
+    }
+
+    private func statusCell(_ s: GameStatus, cellWidth: CGFloat, height: CGFloat, compact: Bool) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: s.statusIcon)
+                .font(.system(size: compact ? 13 : 14, weight: .semibold))
+            if !compact {
+                Text(verbatim: L10n.tr(s.labelKey, lang: language))
+                    .font(.caption2.weight(status == s ? .bold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
+        .foregroundStyle(status == s ? Color.accentColor : Color.secondary)
+        .frame(width: cellWidth, height: height)
+        .contentShape(Rectangle())
+    }
+
+    private func statusTrack(width: CGFloat, height: CGFloat) -> some View {
+        let all = GameStatus.allCases
+        let cellWidth = width / CGFloat(all.count)
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(SurfaceStyle.segmentHighlight)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(SurfaceStyle.segmentTrack, lineWidth: 1)
+                )
+                .frame(width: cellWidth, height: height)
+                .offset(x: CGFloat(sliderIndex) * cellWidth)
+                .animation(SurfaceStyle.segmentSpring, value: status)
+            HStack(spacing: 0) {
+                ForEach(all) { s in
+                    Button {
+                        guard status != s else { return }
+                        status = s
+                    } label: {
+                        statusCell(s, cellWidth: cellWidth, height: height, compact: compact)
+                    }
+                    .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.94, pressedOpacity: 0.55, hoverStyle: .none))
+                    .help(L10n.tr(s.labelKey, lang: language))
+                    .accessibilityLabel(L10n.tr(s.labelKey, lang: language))
+                    .accessibilityAddTraits(status == s ? .isSelected : [])
+                }
+            }
+        }
+    }
 }
 
 /// 详情页内部页签（收藏家模式开启时显示分段切换）：详情 = 现有内容，持有 = 收藏记录。
@@ -515,7 +580,6 @@ private enum DetailTab: Hashable {
 /// 游戏详情页：信息 + 评价 + 通关记录列表（收藏家模式开启时多一个「持有」页签）。
 struct GameDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .title3) private var taglineFontSize: CGFloat = 21
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -584,11 +648,6 @@ struct GameDetailView: View {
         return platforms
             .map { Presets.display($0, category: .platform, language: language) }
             .joined(separator: separator)
-    }
-
-    /// 是否有评价内容（标题或正文）。
-    private var hasReview: Bool {
-        !game.reviewTitle.isEmpty || !game.reviewBody.isEmpty
     }
 
     // MARK: - 奖杯
@@ -1169,7 +1228,7 @@ struct GameDetailView: View {
                         editorialSummary
                         if collectorMode { detailTabPicker }
                         if !collectorMode || detailTab == .details {
-                            if usesExpandedLayout(width: detailWidth) && detailWidth >= 700 && hasReview && game.libraryScore != nil {
+                            if usesExpandedLayout(width: detailWidth) && detailWidth >= 700 && game.libraryScore != nil {
                                 HStack(alignment: .top, spacing: 24) {
                                     reviewSection
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1178,9 +1237,7 @@ struct GameDetailView: View {
                                 }
                                 .id("reading-review")
                             } else {
-                                if hasReview {
-                                    reviewSection.id("reading-review")
-                                }
+                                reviewSection.id("reading-review")
                                 if game.libraryScore != nil {
                                     iOSDimensionScoreCard(columns: usesExpandedLayout(width: detailWidth) ? 2 : 1)
                                 }
@@ -1670,18 +1727,21 @@ struct GameDetailView: View {
 
     @ViewBuilder
     private var editorialSummary: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            editorialSummaryStack
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    editorialScore
-                    completionSummary
-                    Spacer(minLength: 16)
-                    editorialStatus
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            if dynamicTypeSize.isAccessibilitySize {
                 editorialSummaryStack
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        editorialScore
+                        completionSummary
+                        Spacer(minLength: 16)
+                        editorialStatus
+                    }
+                    editorialSummaryStack
+                }
             }
+            headerTaglineView
         }
     }
 
@@ -1820,6 +1880,7 @@ struct GameDetailView: View {
                         nameRow
                         LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
                         metadataFlowRow
+                        headerTaglineView
                         DetailStatusPicker(status: $detailStatus)
                             .frame(maxWidth: 640, alignment: .leading)
                     }
@@ -1833,6 +1894,7 @@ struct GameDetailView: View {
                         nameRow
                         LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
                         metadataFlowRow
+                        headerTaglineView
                         DetailStatusPicker(status: $detailStatus)
                             .frame(maxWidth: 640, alignment: .leading)
                     }
@@ -1903,7 +1965,9 @@ struct GameDetailView: View {
                     nameRow
                     LocalizedNamesSubtitle(game: game, currentLanguage: language, font: .body)
                     metadataFlowRow
+                    headerTaglineView
                     DetailStatusPicker(status: $detailStatus)
+                        .frame(maxWidth: 680, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -2187,6 +2251,8 @@ struct GameDetailView: View {
                 groupPills(liveGroups)
             }
 
+            headerTaglineView
+
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let score = game.libraryScore {
@@ -2218,27 +2284,28 @@ struct GameDetailView: View {
 
     // MARK: - 评价
 
-    /// 一句话评价（tagline）作为长评正文首段前的大号引言（方案②）：
-    /// 与正文同流、更强——比正文大一号、半粗斜体。
+    /// 一句话评价（tagline）展示在游戏信息头部，直接随游戏信息一起呈现。
     @ViewBuilder
-    private var taglineView: some View {
+    private var headerTaglineView: some View {
         if !game.reviewTitle.isEmpty {
             Text(verbatim: game.reviewTitle)
-                .font(.system(size: taglineFontSize, weight: .semibold))
-                .italic()
+                .font(.body)
                 .foregroundStyle(.primary)
-                .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
     }
 
-    /// 长评正文：Markdown 渲染（标题 / 加粗 / 斜体 / 列表），像一篇文章。
+    /// 长评正文：Markdown 渲染（标题 / 加粗 / 斜体 / 列表），像一篇文章；未填写时显示占位引导。
     @ViewBuilder
     private var reviewBodySection: some View {
         if !game.reviewBody.isEmpty {
             MarkdownReviewView(markdown: game.reviewBody)
                 .textSelection(.enabled)
+        } else {
+            LText("review.emptyPlaceholder")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -2280,40 +2347,29 @@ struct GameDetailView: View {
         #endif
     }
 
-    /// 评价区（单栏模式）：顶部工具行（含编辑入口）+ tagline 大号引言 + Markdown 长评正文。
-    @ViewBuilder
+    /// 评价区（单栏模式）：顶部工具行（含编辑入口）+ Markdown 长评正文（始终显示，未写时显示占位）。
     private var reviewSection: some View {
-        if !game.reviewTitle.isEmpty || !game.reviewBody.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(L10n.tr("review.header", lang: language))
-                        .font(.title3.bold())
-                    Spacer()
-                    reviewEditButton
-                }
-                taglineView
-                if !game.reviewBody.isEmpty && !game.reviewTitle.isEmpty {
-                    reviewBodySection.padding(.top, 14)
-                } else {
-                    reviewBodySection
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L10n.tr("review.header", lang: language))
+                    .font(.title3.bold())
+                Spacer()
+                reviewEditButton
             }
+            reviewBodySection
         }
     }
 
     // MARK: - 通关记录
 
     /// 详情页内容（评价 + 通关记录）。收藏家模式关时直接显示；开时在「详情」页签显示。
-    ///
-    /// ⚠️ **奖杯区块不在这里** —— 2026-09-17 起它挂在头部之下、`detailTabPicker` 之上
-    /// （见 `externalActivitySection`），所以不会随页签切换消失，也不该在这里再渲染一遍。
     @ViewBuilder
     private func detailsContent(width: CGFloat) -> some View {
         if width >= 1000 || (usesExpandedLayout(width: width) && width >= 760) {
-            if hasReview {
+            if detailStatus.isCompletedOrLongRunning {
                 wideContent(contentWidth: min(1500, width) - 56)
             } else {
-                completionsSection(twoColumn: true)
+                reviewSection
             }
         } else {
             reviewSection
@@ -2345,12 +2401,7 @@ struct GameDetailView: View {
                     Spacer()
                     reviewEditButton
                 }
-                taglineView
-                if !game.reviewBody.isEmpty && !game.reviewTitle.isEmpty {
-                    reviewBodySection.padding(.top, 14)
-                } else {
-                    reviewBodySection
-                }
+                reviewBodySection
             }
             .frame(width: max(340, contentWidth * 0.58), alignment: .leading)
             completionsSection(twoColumn: false)

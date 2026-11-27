@@ -479,7 +479,7 @@ struct LibraryView: View {
             GameCardView(game: game, shape: shape)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PressFeedbackButtonStyle())
+        .buttonStyle(PressFeedbackButtonStyle(hoverStyle: .card))
         #if os(iOS)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8, style: .continuous))
         #endif

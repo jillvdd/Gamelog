@@ -815,21 +815,17 @@ struct GameEditView: View {
     @ViewBuilder
     private func optionalDateRow(titleKey: String, isOn: Binding<Bool>, selection: Binding<Date>) -> some View {
         let title = L10n.tr(titleKey, lang: language)
-        if dynamicTypeSize.isAccessibilitySize {
-            Toggle(title, isOn: isOn)
-            if isOn.wrappedValue {
+        Toggle(title, isOn: isOn)
+        if isOn.wrappedValue {
+            #if os(macOS)
+            HStack {
+                Spacer(minLength: 0)
                 DateMenuPicker(title: title, selection: selection, showsLabel: false)
             }
-        } else {
-            LabeledContent(title) {
-                HStack(spacing: 10) {
-                    if isOn.wrappedValue {
-                        DateMenuPicker(title: title, selection: selection, showsLabel: false)
-                    }
-                    Toggle(title, isOn: isOn)
-                        .labelsHidden()
-                }
-            }
+            #else
+            DateMenuPicker(title: title, selection: selection, showsLabel: false)
+                .frame(maxWidth: .infinity, alignment: .center)
+            #endif
         }
     }
 
@@ -1349,8 +1345,8 @@ struct ArtworkRow: View {
     @ViewBuilder
     private var actionButtons: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Menu {
-                #if os(macOS)
+            #if os(macOS)
+            Menu(triggerTitle) {
                 Button(action: onPick) {
                     Label(L10n.tr("settings.chooseFromFiles", lang: language), systemImage: "folder")
                 }
@@ -1363,7 +1359,19 @@ struct ArtworkRow: View {
                     Label(L10n.tr(searchCoverEllipsisKey, lang: language), systemImage: "magnifyingglass")
                 }
                 .disabled(steamGridDBKey.isEmpty)
-                #else
+
+                if hasImage {
+                    Divider()
+                    Button(role: .destructive, action: onDelete) {
+                        Label(L10n.tr("common.delete", lang: language), systemImage: "trash")
+                    }
+                }
+            }
+            .fixedSize()
+            .help(steamGridDBKey.isEmpty ? L10n.tr("settings.autoMatchCoverHint", lang: language) : triggerTitle)
+            .accessibilityLabel("\(L10n.tr(titleKey, lang: language)), \(triggerTitle)")
+            #else
+            Menu {
                 if let onPickFromLibrary {
                     Button(action: onPickFromLibrary) {
                         Label(L10n.tr("image.fromPhotos", lang: language), systemImage: "photo.on.rectangle")
@@ -1381,7 +1389,6 @@ struct ArtworkRow: View {
                     Label(L10n.tr(searchCoverEllipsisKey, lang: language), systemImage: "magnifyingglass")
                 }
                 .disabled(steamGridDBKey.isEmpty)
-                #endif
 
                 if hasImage {
                     Divider()
@@ -1392,29 +1399,18 @@ struct ArtworkRow: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(verbatim: triggerTitle)
-                    #if !os(macOS)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    #endif
                 }
-                #if !os(macOS)
-                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                #endif
             }
-            #if os(macOS)
             .menuStyle(.button)
-            .appStandardButton()
+            .buttonStyle(.bordered)
             .controlSize(.regular)
             .fixedSize()
-            .help(steamGridDBKey.isEmpty ? L10n.tr("settings.autoMatchCoverHint", lang: language) : triggerTitle)
-            #else
-            .menuStyle(.button)
-            .fixedSize()
-            #endif
             .accessibilityLabel("\(L10n.tr(titleKey, lang: language)), \(triggerTitle)")
+            #endif
         }
     }
 }

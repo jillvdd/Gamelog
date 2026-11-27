@@ -879,7 +879,7 @@ private struct ThumbnailView: View {
                     .clipShape(shape)
                     .contentShape(shape)
             }
-            .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96))
+            .buttonStyle(PressFeedbackButtonStyle(pressedScale: 0.96, hoverStyle: .card))
             .accessibilityLabel(L10n.tr("copy.viewImage", lang: language))
             .accessibilityAction(named: L10n.tr("copy.deletePhoto", lang: language)) {
                 onDelete()
@@ -1132,6 +1132,7 @@ struct CopyEditSheet: View {
                         }
                         #else
                         DateMenuPicker(title: L10n.tr("copy.purchaseDate", lang: language), selection: $purchaseDate, showsLabel: false)
+                            .frame(maxWidth: .infinity, alignment: .center)
                         #endif
                     }
                     LabeledContent(L10n.tr("copy.notes", lang: language)) {
