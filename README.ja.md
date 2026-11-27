@@ -1,124 +1,124 @@
-# My Gamelog（私のゲームログ）
+<div align="center">
 
-<p align="center">
-  <img src="appcover.PNG" alt="My Gamelog" width="100%" />
+<img src="docs/readme/app-icon.png" width="104" height="104" alt="My Gamelog Icon" />
+
+# マイゲームログ · My Gamelog
+
+macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・クリア記録・実物コレクション管理アプリ。
+
+[简体中文](README.md) · [English](README.en.md) · **日本語**
+
+<p>
+  <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
+  <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
+  <img src="https://img.shields.io/badge/Release-beta_3.10-0A84FF?style=flat-square" alt="beta 3.10" />
+  <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
+  <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
 
-macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・クリア記録管理アプリです。データはすべて端末内に保存されます。
+**[最新リリースをダウンロード](https://github.com/jillvdd/Gamelog/releases)** · **[デモバックアップ](GameLog-demo-backup.json)** · **[更新履歴](CHANGELOG.md)**
 
-[简体中文](README.md) / [English](README.en.md) / **日本語**
-
-`macOS 14.0+ / iOS 18.0+ / iPadOS 18.0+ | SwiftUI + SwiftData | beta 3.9 | MIT`
+</div>
 
 ---
 
-## 主な機能
+## スクリーンショット
 
-### ライブラリと閲覧
+<table>
+  <tr>
+    <td width="64%" align="center">
+      <img src="docs/readme/ipad-library.png" alt="iPadOS ライブラリ" />
+      <br />
+      <sub><b>iPadOS ライブラリ</b> — バナーカルーセルとポスターグリッド</sub>
+    </td>
+    <td width="36%" align="center">
+      <img src="docs/readme/iphone-library.png" alt="iOS ライブラリ" />
+      <br />
+      <sub><b>iOS 片手操作</b> — 通常画面と狭幅レイアウトに最適化</sub>
+    </td>
+  </tr>
+</table>
 
-- 原題、中国語/日本語タイトル、カスタム別名を横断して即時検索できます。ステータス、プラットフォーム、グループでの絞り込みに対応しています。
-- タイトル、発売日、クリア日、スコア、最終編集日時、推定コレクション価値での並び替えが可能です。
-- ホームのカルーセルには、個人バナー（タイトル、一言、背景画像、アバター）、ランダムピックアップ、お気に入り、ライブラリ概要、コレクター概要の 5 ページを備えています。
-- ポスターグリッド、コンパクトリスト、スクエアグリッド、ミニマル表示（カバーのみ）を切り替えられます。
-
-### クリア記録とスコア評価
-
-- プレイ予定、プレイ中、中断、プレイ中止、クリア済み、長期プレイの 6 ステータスを管理できます。
-- 周回ごとにプラットフォーム、クリア日、クリア度（メインストーリー、全エンディング、トロフィー/実績コンプ、タイムアタック等）、プレイ時間、メモを記録できます。
-- ゲーム性、デザイン、ストーリー、アート、音楽、パフォーマンスの 6 項目を 1〜10 点（0.1 刻み）で採点し、平均スコアと項目別バーを自動生成します。
-- 一言レビューと Markdown 長文レビュー（見出し、太字、斜体、リスト）に対応しています。macOS は専用ウィンドウ「書き机」、iOS はキーボード上部の Markdown ツールバーを備えています。
-
-### 統計とランキング
-
-- クリア総数、累計プレイ時間、平均スコア、プレイ中/積みゲー数の 4 タイルに加え、Swift Charts によるプレイ時間分布グラフ（`<10h`、`10-30h`、`30-60h`、`60-100h`、`100h+`）を表示します。
-- ステータス分布、連携アカウントから取得した PSN トロフィーと Xbox ゲーマースコアの合算、登録数の多い開発/パブリッシャー Top 5、所持パッケージの集計を確認できます。
-- スコア、プレイ時間、価値の 3 ランキングを 100 件/ページで表示し、プラットフォーム絞り込みや詳細画面への遷移に対応しています。
-
-### シェアカード生成
-
-- ダークゴールドとライトの 2 テーマ、`9:16` / `16:9` / `1:1` / `4:5` の 4 比率を選べます。
-- 単体ゲームポスター、総合サマリー（5 種の並び替えとプラットフォーム絞り込み対応）、グループカード（グループ評、統計タイル、プラットフォーム分布、カバーグリッド）の 3 レイアウトを用意しています。
-- iPhone ではシンプルな単体/タブ切り替えフロー、iPad と macOS ではプレビューと設定を並べた分割ワークスペースで動作し、PNG / JPEG（FHD / UHD）で書き出せます。
-
-### 外部アカウント連携（実験的機能）
-
-- Nintendo Account、PlayStation Network、Xbox Live と連携し、プレイ日時・時間、PSN トロフィー、Xbox 実績・ゲーマースコアを取得できます。
-- 取得した記録はローカルのゲームと自動照合されるほか、手動での紐付け、統合、無視設定が可能です（Xbox の PC 専用記録は自動で無視されます）。
-- 紐付けられたゲームの詳細画面には公式記録カードが表示されます。
-
-### パッケージ版コレクション管理（コレクターモード）
-
-- コレクターモードを有効にすると、詳細画面の「所持品」タブでパッケージ版や限定版を管理できます。
-- バージョン名、メディア形態（通常版、限定版、スチールブック、DL コード封入等）、地域、状態、入手経路、購入日、購入価格、推定価値、複数枚の実物写真を記録できます。
-
-### ローカル保存とバックアップ
-
-- 独自サーバーやアカウント登録は不要で、データはすべて SwiftData により端末内に保存されます。
-- 外部アカウントの認証情報や SteamGridDB API Key はシステム Keychain にのみ保存され、データベース、バックアップ、ログには書き出されません。
-- 変更時の自動ローリングバックアップ、単一 JSON での書き出し/読み込み、AirDrop による端末間移行、起動時の SQLite NULL 異常修復に対応しています。
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/readme/ipad-detail-dark.png" alt="ゲーム詳細と6軸スコア" />
+      <br />
+      <sub><b>詳細画面（ダークモード）</b> — ステータススライダー・6軸評価・レビュー</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/readme/mac-share.jpg" alt="macOS シェアカード作成" />
+      <br />
+      <sub><b>シェアカードスタジオ</b> — ダーク/ホワイトテーマと比率別書き出し</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## プラットフォーム別の特徴
+## 主な特徴
 
-| プラットフォーム | 動作環境 | 主な仕様 |
+- **多言語検索と柔軟なライブラリ表示**
+  原題・中国語・日本語タイトルとエイリアスで検索でき、ステータス・プラットフォーム・グループで絞り込み可能。ポスターグリッド、コンパクトリスト、スクエア、画像のみモードに対応し、ホームカルーセル（バナー・ランダム・お気に入り・統計・コレクション）を備えています。
+- **クリア記録・6軸評価・Markdown レビュー**
+  6つのプレイ状態（積みゲー・プレイ中・中断・離脱・長期プレイ・クリア済み）とクリアごとの周回・プレイ時間を記録。ゲーム性・デザイン・シナリオ・美術・音楽・パフォーマンスの6軸採点に加え、一言コメントと Markdown 長文レビュー（macOS 専用編集ウィンドウ / iOS キーボードツールバー）に対応します。
+- **統計ダッシュボード・ランキング・シェアカード**
+  Swift Charts によるプレイ時間分布やスコア / 時間 / 資産価値ランキングを表示。ダークゴールド / スノーホワイトの2テーマ、4種類のアスペクト比、3種類のレイアウトで FHD / UHD の PNG・JPEG カードを書き出せます。
+- **外部アカウント連携とコレクターズモード**
+  Nintendo Account、PlayStation Network、Xbox Live（実験的機能）と連携し、プレイ時間やトロフィー・実績を取り込み可能。コレクターズモードではパッケージ版・限定版の地域・状態・購入価格・評価額と写真（最大6枚）を管理できます。
+
+---
+
+## ローカル完結 & ロスレス保存
+
+- **完全ローカル・外部依存ゼロ**：独自サーバーやアカウント不要。Apple 標準フレームワーク（`SwiftUI`、`SwiftData`、`CryptoKit`、`SQLite3`、`zlib`）のみで構築。
+- **Keychain による認証情報保護**：外部アカウントのトークンと SteamGridDB API キーはシステム Keychain にのみ保存され、DB・バックアップ・ログには一切出力しません。
+- **コンテンツアドレス型 `MediaStore`**：ジャケットや実物写真を SHA-256 ハッシュで重複排除しつつ無劣化保存。設定画面から孤立キャッシュの一括整理も可能です。
+- **`.gamelogbackup` v2 と高速スナップショット**：`manifest.json`・`library.json`・重複排除済み `media/` を収めた ZIP64 アーカイブにより O(1) プレビューと AirDrop 移行を実現。従来の `.json` バックアップ読み込みも永続サポートします。
+
+---
+
+## インストールとクイックスタート
+
+1. **インストール**
+   - **macOS**：[Releases](https://github.com/jillvdd/Gamelog/releases) から `GameLog-beta-3.10.dmg` をダウンロードし、`GameLog.app` を `Applications` にドラッグします。
+   - **iOS / iPadOS（未署名 IPA）**：`GameLog-beta-3.10.ipa`（arm64）を取得し、ご自身の証明書または署名ツール（TrollStore、SideStore、AltStore 等）でインストールしてください。
+2. **デモデータのインポート**
+   50作品（3言語タイトル）・105件のクリア記録を含む [GameLog-demo-backup.json](GameLog-demo-backup.json) を同梱しています。アプリ内の「連携設定」（macOS は `⌘⇧,`）→「バックアップを読み込む」から選択してすぐ試せます。
+3. **SteamGridDB アートワーク検索**
+   [steamgriddb.com](https://www.steamgriddb.com) で取得した API キーを「連携設定」に入力すると、編集画面から縦長カバー・スクエア・ヒーローバナー・透過ロゴを直接検索できます。
+
+---
+
+## プラットフォーム別対応
+
+| プラットフォーム | 対応 OS | 専用機能 |
 |---|---|---|
-| macOS | macOS 14.0+ | 3 列サイドバー、コンテキストメニュー、ショートカット（`⌘⇧,` で連携設定）、独立ウィンドウ「書き机」、3 タブ構成の設定ウィンドウ、Dock アイコンの即時変更。 |
-| iOS | iOS 18.0+ | TabBar ナビゲーション、片手操作向けのワイドカード、単語境界での改行、システム共有シート、カメラ/写真取り込み、狭幅画面や折りたたみ外画面へのレイアウト最適化。 |
-| iPadOS | iPadOS 18.0+ | 2 列ワイドカード、縦横回転に応じた分割表示、フルワイドのヒーローバナー、2 ペインのシェアワークスペース。 |
+| macOS | macOS 14.0+ | 3ペインサイドバー、コンテキストメニュー、`⌘⇧,` ショートカット、3列ホイール日付ピッカー、専用レビューウィンドウ、タブ式設定、Dock アイコン即時変更 |
+| iOS | iOS 18.0+ | 下部タブバー、片手操作レイアウト、語境界での改行最適化、カメラ/写真選択、折りたたみ外画面・狭幅画面対応 |
+| iPadOS | iPadOS 18.0+ | 2列グリッド、縦横アダプティブ分割、フル幅ヒーローバナー、2ペイン構成のシェアスタジオ |
 
 ---
 
-## インストールと初期設定
+## 最新版 `beta 3.10` のハイライト
 
-### 1. アプリのインストール
+- SHA-256 コンテンツアドレス型ロスレス `MediaStore`、バックグラウンド移行、iOS 高速 SQLite スナップショット、設定画面のストレージメンテナンスを追加。
+- `.gamelogbackup` v2 ロスレス ZIP64 アーカイブ（O(1) プレビュー、メディア重複排除、19項目の環境設定同期）を導入し、旧 `.json` バックアップの読み取り互換も維持。
+- 詳細画面の一言コメントをゲーム情報ヘッダーへ戻し、長文レビュー欄を常時表示化。ステータススライダー、3列日付ホイール、macOS ホバー挙動、画像変更ボタンの枠表示を修正。
 
-- **macOS**：Releases から `GameLog-beta-3.9.dmg` をダウンロードして開き、`GameLog.app` を `Applications` へコピーします。
-- **iOS / iPadOS（未署名 IPA）**：Releases または `dist/` から `GameLog-beta-3.9.ipa`（arm64 実機用）を取得し、TrollStore / SideStore / AltStore / eSign 等で再署名してインストールします。
-
-### 2. デモデータの読み込み
-
-リポジトリ直下に [GameLog-demo-backup.json](GameLog-demo-backup.json)（50 タイトル、105 件のクリア記録、項目別スコア、グループ例を収録）を同梱しています。
-
-手順：アプリを開く -> 「連携設定」（macOS は `⌘⇧,`、iOS は下部「連携」タブ）-> データバックアップ -> バックアップを読み込む -> JSON ファイルを選択。
-
-### 3. SteamGridDB カバー検索
-
-1. [steamgriddb.com](https://www.steamgriddb.com) でアカウントを作成し、API Key を発行します。
-2. アプリ内の「連携設定」-> SteamGridDB -> API Key を入力します。
-3. ゲームの追加・編集画面でアートワークメニューの「検索」を選ぶと、縦長ポスター、スクエアアイコン、横長バナー、ロゴを検索して設定できます。
+全バージョンの履歴は [CHANGELOG.md](CHANGELOG.md) をご覧ください。
 
 ---
 
-## バージョン履歴
+<details>
+<summary><b>開発・オフラインテスト・Release パッケージング</b></summary>
 
-| バージョン | 主な変更 |
-|---|---|
-| **beta 3.9**（現在） | UI・操作系の全面整理：macOS の 3 タブ設定と iOS プロフィールサブページ；折りたたみ外画面や狭幅画面への対応（所持品 2 列グリッド含む）；全画面のボタン、ツールバー、メニュー、確認ダイアログ、タップ領域の再設計（`ButtonStyle` の状態警告修正、44pt 以上のタップ領域と押下フィードバック、iOS Markdown バー、macOS 書き机のネイティブトグルと未保存確認）；3 言語文言の統一。 |
-| beta 3.8 | 監査修正：バックアップの原子的コミット、中断された取り込みの復旧・再試行、書き込み調整とスナップショット出力、認証情報移行の保護、数値検証、体験版と製品版の分離、保存エラー表示、日時保持。 |
-| beta 3.7 | 大規模ライブラリの自動バックアップ欠落を修正し、macOS の DB をアプリ専用ディレクトリへ移行。復元前スナップショット検証、インポート後照合、インポート前ローリングバックアップ退避を追加。 |
-| beta 3.6 | 連携アカウントと外部記録をバックアップ対象に追加。 |
-| beta 3.5 | シェアカードの書き出し解像度に FHD / UHD を追加；iOS 起動画面を小型アイコンに変更。 |
-| beta 3.4 | グループシェアカードのタイトル引き継ぎ不具合を修正。 |
-| beta 3.3 | 統計ダッシュボード（サマリータイル、プレイ時間グラフ、3 種ランキング）とシェアカード生成機能を刷新。 |
-| beta 3.2 | 「連携設定」専用ページを追加；iOS 起動時と 1GB 超の取り込み時のメモリ不足を解消；3 言語テキストを全面改訂。 |
-| beta 3.1 | Nintendo / PlayStation / Xbox アカウント連携と詳細画面の記録カードを追加。 |
-| beta 3.0 | インポート・復元時のクラッシュを解消し、ライブラリ置換のバックグラウンド化と排他制御を導入。 |
-| beta 2.x | コレクターモード、ホーム 5 ページカルーセル、大規模ライブラリの高速化、シェアカード刷新、Markdown 書き机を追加。 |
-| beta 1.x | 基本ライブラリ、グループ、多言語タイトル、6 項目採点、プラットフォームアイコン、自動カバー検索、自動バックアップ。 |
-
----
-
-## 開発とテスト
-
-### 開発環境
+### 動作要件
 
 - macOS 14.0+ / iOS 18.0+
-- Xcode 27.1+（macOS 27 / iOS 27 SDK が必要）
+- Xcode 27.1+（macOS 27 / iOS 27 SDK）
 
 ### ビルドコマンド
-
-リポジトリのルートで実行します：
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -127,40 +127,27 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcodebuild -project GameLog.xcodeproj -scheme GameLog -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath /tmp/GameLogDD-mac build
 
-# iOS Simulator Debug
+# iOS シミュレータ Debug
 xcodebuild -project GameLog.xcodeproj -scheme GameLog-iOS -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/GameLogDD-ios build
 ```
 
-### オフライン回帰テストとパッケージ作成
+### オフライン回帰テスト（14スイート）とパッケージング
 
-検証スクリプトは隔離された保存先とメモリ上の認証替身を使って現在のソースを再コンパイルするため、実データや Keychain には触れません：
+テストスクリプトは隔離ディレクトリとメモリ内 Keychain モックを使用し、実データやログインキーチェーンには一切触れません：
 
 ```bash
 python3 Scripts/verify.py --build
 ```
 
-次の 12 スイートを実行します：
+対象：`ScoreMathSelftest`、`RichReviewTest`、`DataSmokeTest`、`ShareRenderTest`、`KeychainSelftest`、`KeychainFaultTest`、`SafetyRegression`、`AdaptiveLayoutTest`、`ArtworkDownloadTest`、`CollectorCurrencyTest`、`StartupRecoveryStoreTest`、`StartupRecoveryImporterTest`、`MediaStoreTest`、`BackupArchiveV2Test`。
 
-- `ScoreMathSelftest`：スコア計算
-- `RichReviewTest`：Markdown とリッチテキストの相互変換
-- `DataSmokeTest`：SwiftData、カスケード、アカウント取り込み、バックアップ往復
-- `ShareRenderTest`：画像生成とシェアレイアウト
-- `KeychainSelftest` / `KeychainFaultTest`：認証情報の挙動と移行・削除の障害注入
-- `SafetyRegression`：復旧中断、再試行、原子的コミット、不正入力、並行処理の隔離
-- `AdaptiveLayoutTest`：画面サイズ別レイアウト計算
-- `ArtworkDownloadTest`：サイズ上限付き画像ダウンロードと検証
-- `CollectorCurrencyTest`：通貨フォーマットと集計
-- `StartupRecoveryStoreTest` / `StartupRecoveryImporterTest`：起動時復旧ストアとインポーターの状態遷移
-
-Release 版の DMG と IPA を `dist/` へビルド・検証する場合（公開はしません）：
+Release 版の DMG と IPA を `dist/` に生成・検証する場合：
 
 ```bash
 python3 Scripts/package_release.py
 ```
 
----
+開発時は [CONTEXT.md](CONTEXT.md) の用語集に従ってください。本プロジェクトは [MIT License](LICENSE) の下で公開されています。
 
-## 用語とライセンス
-
-コントリビュート時は [CONTEXT.md](CONTEXT.md) のドメイン用語に従ってください。本プロジェクトは [MIT License](LICENSE) のもとで公開されています。
+</details>

@@ -1,124 +1,124 @@
-# 我的游戏簿 (My Gamelog)
+<div align="center">
 
-<p align="center">
-  <img src="appcover.PNG" alt="My Gamelog" width="100%" />
+<img src="docs/readme/app-icon.png" width="104" height="104" alt="My Gamelog Icon" />
+
+# 我的游戏簿 · My Gamelog
+
+原生 macOS、iOS 与 iPadOS 个人游戏库、通关评价与实体藏品管理工具，数据全部保存在本地。
+
+**简体中文** · [English](README.en.md) · [日本語](README.ja.md)
+
+<p>
+  <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
+  <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
+  <img src="https://img.shields.io/badge/Release-beta_3.10-0A84FF?style=flat-square" alt="beta 3.10" />
+  <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
+  <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
 
-个人游戏库与通关记录工具，面向 macOS、iOS 与 iPadOS。数据全部保存在本地设备中。
+**[下载最新版（Releases）](https://github.com/jillvdd/Gamelog/releases)** · **[演示备份](GameLog-demo-backup.json)** · **[更新日志](CHANGELOG.md)**
 
-**简体中文** / [English](README.en.md) / [日本語](README.ja.md)
-
-`macOS 14.0+ / iOS 18.0+ / iPadOS 18.0+ | SwiftUI + SwiftData | beta 3.9 | MIT`
+</div>
 
 ---
 
-## 功能
+## 界面预览
 
-### 游戏库与浏览
+<table>
+  <tr>
+    <td width="64%" align="center">
+      <img src="docs/readme/ipad-library.png" alt="iPadOS 游戏库" />
+      <br />
+      <sub><b>iPadOS 媒体库</b> — 个人横幅轮播与多视图海报墙</sub>
+    </td>
+    <td width="36%" align="center">
+      <img src="docs/readme/iphone-library.png" alt="iOS 游戏库" />
+      <br />
+      <sub><b>iOS 单手浏览</b> — 折叠屏外屏与窄屏自适应</sub>
+    </td>
+  </tr>
+</table>
 
-- 搜索范围覆盖游戏原名、中文译名、日文译名和自定义别名，支持按状态、平台和分组筛选。
-- 排序支持标题、发售日期、通关日期、评分、最近编辑时间以及收藏估值。
-- 首页顶部轮播提供五个卡片视图：个人横幅（标题、签名、背景图与头像）、库内随机推荐、我的最爱、全库状态概览以及实体藏品统计。
-- 游戏库支持海报网格、紧凑列表、方形封面网格与纯图模式。
-
-### 通关记录与评分
-
-- 每款游戏可标记想玩、在玩、搁置、弃坑、已通关、长线游玩六种状态。
-- 单条通关记录可填写平台、日期、通关程度（主线、全结局、白金全收集、速通等）、游玩时长与补充说明。
-- 评分拆分为玩法、设计、剧情、美术、音乐、性能六个维度（1 到 10 分，步进 0.1），自动计算平均分并绘制维度条形图。
-- 支持一句话评语与 Markdown 长篇评测（标题、加粗、斜体、列表）。macOS 提供独立的写字台编辑窗口，iOS 端在键盘上方提供 Markdown 格式工具栏。
-
-### 统计与排行榜
-
-- 首页统计页提供四格基础指标（已通关数、累计时长、库均分、在玩与想玩数量）以及 Swift Charts 游玩时长分布柱状图（`<10h`、`10-30h`、`30-60h`、`60-100h`、`100h+`）。
-- 展示六种状态的分布数量、关联外部账号聚合后的 PSN 奖杯与 Xbox 成就汇总、常玩开发/发行商 Top 5 以及实体藏品总额。
-- 排行榜分为分数榜、时长榜、价值榜，按每页 100 条分页展示，支持平台筛选，点击条目可直接进入对应游戏详情。
-
-### 分享卡生成
-
-- 提供暗金与雪岭纯白两套配色主题，以及 `9:16`、`16:9`、`1:1`、`4:5` 四种比例。
-- 支持三种版式：单游戏海报卡、多游戏综合总览图（支持手动、评分、日期、发售年、标题五种排序与平台过滤）、系列分组卡（附带分组评语、统计摘要、平台分布与封面矩阵）。
-- iPhone 采用简洁的单页/双页签流程，iPad 与 macOS 使用左右分栏实时预览，支持导出 PNG 或 JPEG（FHD / UHD 两档分辨率）。
-
-### 外部账号同步（实验性）
-
-- 支持绑定 Nintendo Account、PlayStation Network 与 Xbox Live，读取游玩日期、时长、PSN 奖杯以及 Xbox 成就与 Gamerscore。
-- 同步后的记录可自动匹配本地游戏库，也支持手动关联、合并条目或忽略指定记录（Xbox 仅 PC 端记录默认归入已忽略）。
-- 已关联游戏的详情页会显示对应的来源记录卡片。
-
-### 实体藏品档案（收藏家模式）
-
-- 开启收藏家模式后，可在游戏详情页的「持有」页签记录实体卡带、光盘或限定版。
-- 可记录版本名称、介质类型（标准版、限定版、铁盒、兑换码等）、发行地区、品相状态、购入渠道、购买日期、买入价格与当前估值，并可附加多张实物照片。
-
-### 本地存储与备份
-
-- 不连接自有后台，无账号体系，所有游戏与藏品资料通过 SwiftData 存放在设备本地。
-- 第三方平台登录凭证与 SteamGridDB API Key 仅存储在系统 Keychain 中，不写入数据库、导出文件或日志。
-- 数据变更时自动保留本地滚动备份，支持单文件 JSON 导出导入与 AirDrop 跨设备迁移，并在启动时自动检测和修复 SQLite 层的 NULL 异常。
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/readme/ipad-detail-dark.png" alt="详情页与六维评分" />
+      <br />
+      <sub><b>详情页（深色模式）</b> — 状态滑块、六维评分与长评</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/readme/mac-share.jpg" alt="macOS 分享卡工作台" />
+      <br />
+      <sub><b>分享卡工作台</b> — 暗金 / 雪岭双主题与多比例导出</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## 平台特性
+## 核心功能
 
-| 平台 | 系统要求 | 说明 |
+- **多维游戏库与轮播首页**
+  支持原名、中文译名、日文译名及自定义别名搜索，按状态、平台与分组筛选，支持海报网格、紧凑列表、方形封面与纯图模式；首页提供个人横幅、随机推荐、我的最爱、全库概览与藏品统计五页轮播。
+- **通关记录、六维评分与长评写字台**
+  内置想玩、在玩、搁置、弃坑、已通关、长线游玩六种状态；单条通关记录可填写平台、日期、通关程度（主线、全收集、速通等）与游玩时长；评分按玩法、设计、剧情、美术、音乐、性能六个维度打分；支持一句话评语与 Markdown 长篇评测（macOS 独立写字台窗口，iOS 键盘上方格式工具栏）。
+- **统计看板、排行榜与分享卡**
+  提供核心指标概览、Swift Charts 游玩时长分布柱图、分数 / 时长 / 价值三榜分页排行；分享卡支持暗金与雪岭两套配色、四种画幅比例与三种版式（单游戏海报、多游戏总览、系列分组卡），可导出 FHD / UHD PNG 与 JPEG。
+- **外部账号同步与实体藏品档案**
+  支持绑定 Nintendo Account、PlayStation Network 与 Xbox Live 读取游玩时长、奖杯与成就（实验性）；开启收藏家模式后，可在「持有」页签记录实体卡带 / 光盘的版本、地区、品相、渠道、购入价、估值与最多 6 张实物照片。
+
+---
+
+## 本地优先与无损存储
+
+- **纯本地、零第三方依赖**：无自有服务器与账号体系，仅依赖 Apple 原生框架（`SwiftUI`、`SwiftData`、`CryptoKit`、`SQLite3`、`zlib`）。
+- **凭证严守系统钥匙串**：外部平台登录态与 SteamGridDB API Key 仅存放在系统 Keychain，绝不写入数据库、备份归档或日志。
+- **内容寻址无损媒体仓**：封面、背景图与藏品照片按 SHA-256 哈希存放并自动去重，保留原始像素与格式；设置页支持一键清理孤儿缓存。
+- **`.gamelogbackup` v2 归档与快速快照**：导出为带 `manifest.json` 摘要与去重原图的 ZIP64 无损归档，支持 O(1) 预览与跨设备 AirDrop 迁移，同时永久保留旧版 `.json` 备份的只读导入兼容。
+
+---
+
+## 安装与 30 秒上手
+
+1. **安装应用**
+   - **macOS**：在 [Releases](https://github.com/jillvdd/Gamelog/releases) 下载 `GameLog-beta-3.10.dmg`，打开后将 `GameLog.app` 拖入 `Applications`。
+   - **iOS / iPadOS（未签名 IPA）**：下载 `GameLog-beta-3.10.ipa`（arm64 真机包），使用自备证书或重签工具（TrollStore、SideStore、AltStore 等）安装。
+2. **导入演示数据**
+   仓库根目录附带包含 50 款三语游戏与 105 条通关记录的 [GameLog-demo-backup.json](GameLog-demo-backup.json)：打开应用 →「关联设置」（macOS 快捷键 `⌘⇧,`）→「导入备份」→ 选择该文件即可完整体验。
+3. **配置 SteamGridDB 封面搜索**
+   在 [steamgriddb.com](https://www.steamgriddb.com) 获取 API Key 后填入「关联设置」，即可在新建/编辑游戏时一键搜索竖版封面、方形图标、横版横幅与透明 Logo。
+
+---
+
+## 平台适配
+
+| 平台 | 系统要求 | 专属体验 |
 |---|---|---|
-| macOS | macOS 14.0+ | 三栏侧边栏、右键菜单、快捷键（`⌘⇧,` 打开关联设置）、独立写字台窗口、三分页设置窗口与实时 Dock 图标更换。 |
-| iOS | iOS 18.0+ | 底部标签栏导航、单手操作卡片布局、标题词边界断行、系统分享面板与相机/相册选图，并针对折叠屏外屏与单手窄屏做了布局适配。 |
-| iPadOS | iPadOS 18.0+ | 宽屏双列卡片、横竖屏自适应分栏、全宽横幅展示以及双栏分享工作台。 |
+| macOS | macOS 14.0+ | 三栏侧边栏、右键菜单、`⌘⇧,` 快捷键、三列滚轮日期选择器、独立写字台窗口、三分页设置与实时 Dock 图标更换 |
+| iOS | iOS 18.0+ | 底部标签栏、单手卡片排版、标题词边界断行、相机/相册选图、折叠屏外屏与单手窄屏适配 |
+| iPadOS | iPadOS 18.0+ | 宽屏双列卡片、横竖屏自适应分栏、全宽横幅展示与双栏分享工作台 |
 
 ---
 
-## 安装与上手
+## 最新版本：`beta 3.10`
 
-### 1. 安装应用
+- 新增 SHA-256 内容寻址无损 `MediaStore`、后台渐进迁移、iOS 快速本地 SQLite 快照与设置页存储维护。
+- 新增 `.gamelogbackup` v2 无损压缩归档（支持 O(1) 摘要预览、媒体去重与 19 项业务偏好同步），永久保留旧版 `.json` 导入兼容。
+- 详情页单句评语回归信息头部、长评区常驻显示、恢复双端滑动状态条与 macOS 三列滚轮日期选择器，并优化卡片悬停与配图按钮外观。
 
-- **macOS**：从 Release 页面下载 `GameLog-beta-3.9.dmg`，打开后将 `GameLog.app` 拖入 `Applications` 目录。
-- **iOS / iPadOS（未签名 IPA）**：从 Release 或本地 `dist/` 目录获取 `GameLog-beta-3.9.ipa`（arm64 真机包），使用自备证书或工具（TrollStore、SideStore、AltStore、eSign 等）重签后安装。
-
-### 2. 导入演示数据
-
-仓库根目录附带演示备份 [GameLog-demo-backup.json](GameLog-demo-backup.json)，包含 50 款游戏（中/英/日三语标题）、105 条通关记录、维度评分及分组示例。
-
-导入步骤：打开应用 -> 进入「关联设置」（macOS 快捷键 `⌘⇧,`，iOS 底部「关联」页签）-> 数据备份 -> 导入备份 -> 选择该 JSON 文件。
-
-### 3. 配置 SteamGridDB 封面搜索
-
-1. 在 [steamgriddb.com](https://www.steamgriddb.com) 注册账号并生成 API Key。
-2. 打开应用内的「关联设置」-> SteamGridDB -> 填入 API Key。
-3. 在新建或编辑游戏时点击配图菜单中的「搜索」，即可按游戏检索竖版封面、方形图标、横版横幅与透明 Logo。
+完整更新历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
-## 版本记录
-
-| 版本 | 改动摘要 |
-|---|---|
-| **beta 3.9**（当前） | 交互与视觉系统整理：macOS 原生三分页设置窗口与 iOS 个人资料子页；iPhone 折叠屏外屏与窄屏适配（含 2 列展柜网格）；全应用按钮、工具栏、表单菜单、确认弹窗与触控热区重构（消除 `ButtonStyle` 状态警告、补齐 44pt 热区与按压反馈、新增 iOS 评语 Markdown 工具栏与 macOS 写作台原生格式开关/未保存确认）；三语文案统一。 |
-| beta 3.8 | 审计修复：备份原子提交、导入中断恢复与失败重试、统一写入协调及副本导出、凭证迁移保护、数值校验、试玩版匹配隔离、编辑错误提示与时间保真。 |
-| beta 3.7 | 修复大库自动备份漏写问题，macOS 数据库迁入应用专属目录；增加恢复前快照校验、导入后对账与导入前滚动备份留档。 |
-| beta 3.6 | 备份文件纳入外部账号与来源记录（含绑定关系与抓取数据）。 |
-| beta 3.5 | 分享卡导出支持 FHD / UHD 两档分辨率；iOS 启动页调整为小尺寸图标。 |
-| beta 3.4 | 修复分组分享标题串位问题，稳定构建基线。 |
-| beta 3.3 | 新增统计看板（指标卡片、时长柱图、三维度排行榜）；重做三端分享卡系统（两套主题、四种比例、三种版式）。 |
-| beta 3.2 | 独立「关联设置」页面；解决 iOS 启动与 1GB 以上备份导入内存溢出；重写三语本地化文案。 |
-| beta 3.1 | 新增 Nintendo / PlayStation / Xbox 外部账号游玩记录同步与详情页来源卡。 |
-| beta 3.0 | 解决导入恢复崩溃问题，引入整库替换后台化与写入互斥门。 |
-| beta 2.x | 新增收藏家模式、首页五页轮播、大库性能优化、分享卡改版与 Markdown 长评写字台。 |
-| beta 1.x | 基础游戏库、分组、多语言名、六维评分、平台图标、自动封面匹配与自动备份。 |
-
----
-
-## 开发与测试
+<details>
+<summary><b>开发、离线测试与 Release 打包</b></summary>
 
 ### 环境要求
 
 - macOS 14.0+ / iOS 18.0+
-- Xcode 27.1+（需 macOS 27 / iOS 27 SDK）
+- Xcode 27.1+（含 macOS 27 / iOS 27 SDK）
 
 ### 编译命令
-
-在仓库根目录执行：
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -127,40 +127,27 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcodebuild -project GameLog.xcodeproj -scheme GameLog -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath /tmp/GameLogDD-mac build
 
-# iOS 模拟器 Debug（按需替换可用模拟器名称或 UDID）
+# iOS 模拟器 Debug
 xcodebuild -project GameLog.xcodeproj -scheme GameLog-iOS -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/GameLogDD-ios build
 ```
 
-### 离线回归测试与打包
+### 离线回归测试（14 套）与打包
 
-测试脚本会使用隔离目录和内存凭证替身重新编译源码，不触碰真实数据库或系统钥匙串：
+测试脚本使用隔离目录与内存 Keychain 替身，不触碰真实数据库或系统钥匙串：
 
 ```bash
 python3 Scripts/verify.py --build
 ```
 
-脚本涵盖 12 个测试套件：
+涵盖：`ScoreMathSelftest`、`RichReviewTest`、`DataSmokeTest`、`ShareRenderTest`、`KeychainSelftest`、`KeychainFaultTest`、`SafetyRegression`、`AdaptiveLayoutTest`、`ArtworkDownloadTest`、`CollectorCurrencyTest`、`StartupRecoveryStoreTest`、`StartupRecoveryImporterTest`、`MediaStoreTest`、`BackupArchiveV2Test`。
 
-- `ScoreMathSelftest`：评分计算
-- `RichReviewTest`：Markdown 与富文本互转
-- `DataSmokeTest`：SwiftData、级联关系、账号导入与备份往返
-- `ShareRenderTest`：分享图实际渲染与排版
-- `KeychainSelftest` / `KeychainFaultTest`：凭证读写与迁移、删除故障注入
-- `SafetyRegression`：备份恢复中断、重试、原子提交、非法输入与并发隔离
-- `AdaptiveLayoutTest`：跨设备尺寸与自适应布局计算
-- `ArtworkDownloadTest`：有界图片下载与校验
-- `CollectorCurrencyTest`：藏品多币种格式与汇总
-- `StartupRecoveryStoreTest` / `StartupRecoveryImporterTest`：启动恢复存储与导入器状态机
-
-如需生成并校验 Release DMG 与 IPA（输出到 `dist/`，不自动发布）：
+生成并校验 Release DMG 与 IPA（输出到 `dist/`，不自动发布）：
 
 ```bash
 python3 Scripts/package_release.py
 ```
 
----
+开发请遵循 [CONTEXT.md](CONTEXT.md) 术语表。本项目基于 [MIT License](LICENSE) 开源。
 
-## 术语与协议
-
-开发与贡献时请遵循 [CONTEXT.md](CONTEXT.md) 中的领域术语表。本项目基于 [MIT License](LICENSE) 开源。
+</details>
