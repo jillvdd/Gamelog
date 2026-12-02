@@ -74,11 +74,11 @@
 - **纯本地、零第三方依赖**：无自有服务器与账号体系，仅依赖 Apple 原生框架（`SwiftUI`、`SwiftData`、`CryptoKit`、`SQLite3`、`zlib`）。
 - **凭证严守系统钥匙串**：外部平台登录态与 SteamGridDB API Key 仅存放在系统 Keychain，绝不写入数据库、备份归档或日志。
 - **内容寻址无损媒体仓**：封面、背景图与藏品照片按 SHA-256 哈希存放并自动去重，保留原始像素与格式；设置页支持一键清理孤儿缓存。
-- **`.gamelogbackup` v2 归档与快速快照**：导出为带 `manifest.json` 摘要与去重原图的 ZIP64 无损归档，支持 O(1) 预览与跨设备 AirDrop 迁移，同时永久保留旧版 `.json` 备份的只读导入兼容。
+- **`.gamelogbackup` v2 归档与快速快照**：导出为带 `manifest.json` 摘要与去重原图的 ZIP64 无损归档，支持无需解包原图的摘要预览与跨设备 AirDrop 迁移，同时永久保留旧版 `.json` 备份的只读导入兼容。
 
 ---
 
-## 安装与 30 秒上手
+## 安装与上手
 
 1. **安装应用**
    - **macOS**：在 [Releases](https://github.com/jillvdd/Gamelog/releases) 下载 `GameLog-beta-3.10.dmg`，打开后将 `GameLog.app` 拖入 `Applications`。
@@ -103,7 +103,7 @@
 ## 最新版本：`beta 3.10`
 
 - 新增 SHA-256 内容寻址无损 `MediaStore`、后台渐进迁移、iOS 快速本地 SQLite 快照与设置页存储维护。
-- 新增 `.gamelogbackup` v2 无损压缩归档（支持 O(1) 摘要预览、媒体去重与 19 项业务偏好同步），永久保留旧版 `.json` 导入兼容。
+- 新增 `.gamelogbackup` v2 无损压缩归档（支持无需解包原图的摘要预览、媒体去重与 19 项业务偏好同步），永久保留旧版 `.json` 导入兼容。
 - 详情页单句评语回归信息头部、长评区常驻显示、恢复双端滑动状态条与 macOS 三列滚轮日期选择器，并优化卡片悬停与配图按钮外观。
 
 完整更新历史见 [CHANGELOG.md](CHANGELOG.md)。

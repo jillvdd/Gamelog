@@ -80,6 +80,31 @@ enum MediaStore {
         return hash
     }
 
+    static func matchesHash(at url: URL, hash: String) throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var digest = SHA256()
+        while true {
+            let consumed = try autoreleasepool {
+                guard let chunk = try handle.read(upToCount: 256 * 1024), !chunk.isEmpty else { return false }
+                digest.update(data: chunk)
+                return true
+            }
+            if !consumed { break }
+        }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined() == hash
+    }
+
+    /// Installs a validated archive entry, repairing an existing damaged file in place.
+    static func installArchiveMedia(_ data: Data, expectedHash: String) throws {
+        guard sha256Hex(data) == expectedHash else { throw CocoaError(.fileReadCorruptFile) }
+        if let existing = url(for: expectedHash) {
+            try AtomicFile.write(data, to: existing)
+        } else {
+            _ = try put(data)
+        }
+    }
+
     static func url(for hash: String) -> URL? {
         guard isValidHash(hash) else { return nil }
         let fm = FileManager.default

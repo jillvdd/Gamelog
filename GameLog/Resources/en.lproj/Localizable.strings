@@ -832,3 +832,7 @@
 "settings.storageCleanupConfirm" = "Removes abandoned temporary backups, unreferenced media blobs, and orphaned legacy external files. Your active library and backups stay intact.";
 "settings.storageCleaned" = "Freed %@ of storage";
 "settings.storageCleanNone" = "No reclaimable storage found";
+
+"backup.restoreDate" = "Backup saved %@.";
+"settings.storageCleanDeferred" = "Could not check all files safely. Nothing was deleted. Try again later.";
+"backup.automaticBackupChanged" = "This backup changed since it was shown. Open backup settings to review the latest copy and try again.";

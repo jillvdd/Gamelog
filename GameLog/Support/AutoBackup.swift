@@ -68,6 +68,8 @@ final class AutoBackup: ObservableObject {
     /// 导入进度 0~1（非 nil = 锁定期，根容器据此上锁+显示进度；nil = 无锁）。
     /// @Published 供 AutoBackupContainer 观察；只在主线程读写（本类 @MainActor）。
     @Published var importProgress: Double? = nil
+    /// Only the applying and rollback phases can invalidate models held by views.
+    @Published private(set) var isReplacingLibrary = false
     private var debounceTask: Task<Void, Never>?
     private var didSaveObserver: NSObjectProtocol?
     private var lifecycleObserver: NSObjectProtocol?
@@ -223,7 +225,9 @@ final class AutoBackup: ObservableObject {
                     }
                 }
                 let snapURL = LocalSnapshotBackup.rollingSnapshotURL(in: Self.backupDir)
-                _ = try? await LocalSnapshotBackup.writeSnapshot(to: snapURL, container: container, context: container.mainContext)
+                _ = try? await LocalSnapshotBackup.writeSnapshot(to: snapURL, container: container, context: container.mainContext) {
+                    !self.isImporting && self.recoveryFailure == nil
+                }
                 if bgTask != .invalid {
                     UIApplication.shared.endBackgroundTask(bgTask)
                 }
@@ -424,7 +428,7 @@ final class AutoBackup: ObservableObject {
                     to: LocalSnapshotBackup.rollingSnapshotURL(in: Self.backupDir),
                     container: container,
                     context: container.mainContext
-                )
+                ) { !self.isImporting && self.recoveryFailure == nil }
                 UserDefaults.standard.set(Date(), forKey: Self.metadataKey(Self.lastBackupDateKey))
                 UserDefaults.standard.set(result.bytes, forKey: Self.metadataKey(Self.lastBackupSizeKey))
                 BackupDirty.clear(ifRevision: result.revision)
@@ -478,12 +482,13 @@ final class AutoBackup: ObservableObject {
             let dir = Self.backupDir
             afterWriteGate { [weak self] in
                 guard let self else { return }
-                Task.detached(priority: .utility) { [weak self] in
-                    let contents = LocalSnapshotBackup.latestRollingContents(in: dir) ?? BackupWriter.countContents(at: url)
-                    await MainActor.run { [weak self] in
-                        guard let self, self.emptyRestoreInfo == nil, contents.hasContent else { return }
-                        self.emptyRestoreInfo = EmptyRestoreInfo(contents: contents)
-                    }
+                Task { @MainActor [weak self] in
+                    let info = await Task.detached(priority: .utility) {
+                        EmptyRestoreInfo.find(in: dir, legacyURL: url)
+                    }.value
+                    guard let self, self.emptyRestoreInfo == nil, !self.isImporting,
+                          case .empty = LibraryIntegrity.probe(context) else { return }
+                    self.emptyRestoreInfo = info
                 }
             }
         }
@@ -569,16 +574,65 @@ final class AutoBackup: ObservableObject {
         try await importBackup(fromFile: url, into: context, requestAccess: false, onProgress: onProgress)
     }
 
-    /// 从自动备份恢复：走流式统一入口 `importBackup(fromFile:)`（自动备份文件在本 App 沙盒内，
-    /// 无需安全作用域）。文件不存在直接抛 `backupUnreadable`，其余（快照→流式重建→定制回写→
-    /// 广播→补备份）与手动导入完全同路 —— GB 级自动备份也不再整文件 decode，不再撑爆内存。
-    func restoreFromAutoBackup(context: ModelContext,
+    static func findAutomaticBackup() async -> EmptyRestoreInfo? {
+        let dir = Self.backupDir
+        let url = Self.backupFileURL
+        return await Task.detached(priority: .utility) {
+            EmptyRestoreInfo.find(in: dir, legacyURL: url)
+        }.value
+    }
+
+    func restoreFromAutoBackup(context: ModelContext, selected info: EmptyRestoreInfo,
                                onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
-        guard FileManager.default.fileExists(atPath: Self.backupFileURL.path) else {
-            throw ImportError.backupUnreadable
-        }
-        try await importBackup(fromFile: Self.backupFileURL, into: context,
-                               requestAccess: false, onProgress: onProgress)
+        try await importBackup(fromFile: info.source, into: context, requestAccess: false,
+                               selectedAutoBackup: info, onProgress: onProgress)
+    }
+
+    private func stageAutomaticBackup(_ info: EmptyRestoreInfo, in backupDirectory: URL,
+                                      schema: Schema) async throws -> URL {
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        return try await Task.detached(priority: .utility) {
+            guard info.isSnapshot else {
+                guard EmptyRestoreInfo.modifiedDate(of: info.source) == info.date else {
+                    throw ImportError.automaticBackupChanged
+                }
+                let pinned = try ImportTransaction.stage(source: info.source, requestAccess: false, in: backupDirectory)
+                guard EmptyRestoreInfo.modifiedDate(of: pinned) == info.date else {
+                    try? FileManager.default.removeItem(at: pinned.deletingLastPathComponent())
+                    throw ImportError.automaticBackupChanged
+                }
+                return pinned
+            }
+            let rolling = try LocalSnapshotBackup.rolling(in: backupDirectory)
+            let manifest = rolling.manifest
+            guard rolling.store == info.source, manifest.createdAt == info.date else {
+                throw ImportError.automaticBackupChanged
+            }
+            let workspace = AppTemporaryFiles.directory
+                .appendingPathComponent("snapshot-restore-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: workspace) }
+            // The snapshot is already a complete SQLite copy. Clone its support files
+            // too, and let SwiftData open the clone without changing the saved snapshot.
+            try DatabaseSnapshot.clone(rolling.store.deletingLastPathComponent(), to: workspace)
+            let store = workspace.appendingPathComponent(rolling.store.lastPathComponent)
+            let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: store)])
+            func media(_ hash: String?) throws -> Data? {
+                guard let hash else { return nil }
+                guard let data = MediaStore.data(for: hash), MediaStore.sha256Hex(data) == hash else {
+                    throw BackupValidation.fail("missing or damaged snapshot media")
+                }
+                return data
+            }
+            let archive = workspace.appendingPathComponent("recovery.gamelogbackup")
+            _ = try BackupArchiveV2.writeArchive(to: archive, atomic: false, modelContainer: container,
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0",
+                username: manifest.username, avatarData: media(manifest.avatarHash), iconData: media(manifest.iconHash),
+                bannerTitle: manifest.bannerTitle, bannerSubtitle: manifest.bannerSubtitle,
+                bannerBackgroundData: media(manifest.bannerBackgroundHash), preferences: manifest.preferences,
+                shouldCommit: { true })
+            return try ImportTransaction.stage(source: archive, requestAccess: false, in: backupDirectory)
+        }.value
     }
 
     /// 从用户文件导入（设置页「导入备份」与 AirDrop/打开方式两入口共用）：**流式**整库替换。
@@ -596,17 +650,24 @@ final class AutoBackup: ObservableObject {
     /// - Parameter requestAccess: 用户选择/AirDrop 打开的文件传 true（安全作用域）；
     ///   App 沙盒内的自动备份文件传 false。
     func importBackup(fromFile url: URL, into context: ModelContext, requestAccess: Bool,
-                      onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+                      selectedAutoBackup: EmptyRestoreInfo? = nil, onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
         guard !isImporting else { throw ImportError.alreadyImporting }
         guard recoveryFailure == nil else { throw ImportError.recoveryRequired }
         if let existing = try ImportTransaction.load(in: Self.backupDir), existing.phase == .applying {
             throw ImportError.recoveryRequired
         }
         isImporting = true
+        LibraryIOGate.shared.beginBackupRead()
+        defer { LibraryIOGate.shared.endBackupRead() }
         let id = UUID()
         activeImportID = id
         importProgress = 0
-        defer { isImporting = false; activeImportID = nil; importProgress = nil }
+        defer {
+            isImporting = false
+            activeImportID = nil
+            isReplacingLibrary = false
+            importProgress = nil
+        }
         let report: @MainActor (Double) -> Void = { [weak self] progress in
             guard let self, self.activeImportID == id else { return }
             self.importProgress = progress
@@ -615,12 +676,19 @@ final class AutoBackup: ObservableObject {
         // Pin an immutable APFS clone, so scan offsets cannot be invalidated by
         // an external editor, file provider or an old automatic backup task.
         let backupDirectory = Self.backupDir
-        let pinned = try await Task.detached(priority: .utility) {
-            try ImportTransaction.stage(source: url, requestAccess: requestAccess, in: backupDirectory)
-        }.value
+        let pinned: URL
+        if let selectedAutoBackup {
+            pinned = try await stageAutomaticBackup(selectedAutoBackup, in: backupDirectory, schema: context.container.schema)
+        } else {
+            pinned = try await Task.detached(priority: .utility) {
+                try ImportTransaction.stage(source: url, requestAccess: requestAccess, in: backupDirectory)
+            }.value
+        }
         var retainSource = false
         defer { if !retainSource { try? FileManager.default.removeItem(at: pinned.deletingLastPathComponent()) } }
         if BackupArchiveV2.isV2Archive(at: pinned) {
+            await LibraryIOGate.shared.acquire()
+            defer { LibraryIOGate.shared.release() }
             let v2Staging = AppTemporaryFiles.directory.appendingPathComponent("v2-stage-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: v2Staging, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: v2Staging) }
@@ -628,8 +696,6 @@ final class AutoBackup: ObservableObject {
             let staged = try await Task.detached(priority: .utility) {
                 try BackupArchiveV2.stageAndValidate(from: pinned, stagingDir: v2Staging)
             }.value
-            await LibraryIOGate.shared.acquire()
-            defer { LibraryIOGate.shared.release() }
             Persistence.invalidateQueuedEdits()
             Self.rescueRollingBackupIfNeeded(source: url)
             report(0.45)
@@ -642,6 +708,7 @@ final class AutoBackup: ObservableObject {
                 sourceDirectory: pinned.deletingLastPathComponent(), phase: .applying)
             try transaction.save(in: Self.backupDir)
             retainSource = true
+            isReplacingLibrary = true
             do {
                 let (dto, customization) = try await Task.detached(priority: .utility) {
                     _ = try BackupArchiveV2.commitStagedMedia(staged.mediaMap)
@@ -695,6 +762,7 @@ final class AutoBackup: ObservableObject {
             sourceDirectory: pinned.deletingLastPathComponent(), phase: .applying)
         try transaction.save(in: Self.backupDir)
         retainSource = true
+        isReplacingLibrary = true
         do {
             let (customization, preferences) = try await applyScan(scan, header: header, url: pinned,
                 requestAccess: false, into: context, report: report, coordinated: false)
@@ -759,7 +827,13 @@ final class AutoBackup: ObservableObject {
         let id = UUID()
         activeImportID = id
         importProgress = 0
-        defer { isImporting = false; activeImportID = nil; importProgress = nil }
+        isReplacingLibrary = true
+        defer {
+            isImporting = false
+            activeImportID = nil
+            isReplacingLibrary = false
+            importProgress = nil
+        }
         await LibraryIOGate.shared.acquire()
         defer { LibraryIOGate.shared.release() }
         Persistence.invalidateQueuedEdits()
@@ -972,6 +1046,7 @@ enum ImportError: Error {
     case rolledBack(underlying: String)
     /// 自动备份文件读不出（不存在/权限/损坏到连 Data 都读不出）。
     case backupUnreadable
+    case automaticBackupChanged
     /// 备份里一款游戏都没有：拒绝整库替换（空文件/结构损坏不能当「清空库」用）。
     case emptyBackup
     /// 读盘阶段失败（权限/磁盘/内存分配）。与解码/落库失败分开报，定位「无效或已损坏」误报。
@@ -1004,6 +1079,8 @@ func importFailMessageForUser(_ error: Error, lang: String) -> String {
         return L10n.tr("backup.importRolledBack", lang: lang)
     case ImportError.readFailed(let reason):
         return diagnose(L10n.tr("backup.importReadFailed", lang: lang), reason)
+    case ImportError.automaticBackupChanged:
+        return L10n.tr("backup.automaticBackupChanged", lang: lang)
     case ImportError.backupUnreadable:
         return L10n.tr("backup.importReadFailed", lang: lang)
     case ImportError.emptyBackup:
@@ -1041,7 +1118,7 @@ private func decodingFailReason(_ error: DecodingError) -> String {
     }
 }
 
-/// 整库替换锁定态环境键：根容器在导入锁定时置 true，下层 LibraryView 据此
+/// 整库替换锁定态环境键：根容器在替换或回滚时置 true，下层 LibraryView 据此
 /// 切静态占位分支（不持有任何 Game/Group，杜绝 detached 渲染崩溃 2026-09-08）。
 private struct LibraryReplacingKey: EnvironmentKey {
     static let defaultValue = false
@@ -1055,16 +1132,35 @@ extension EnvironmentValues {
 }
 
 /// 空库恢复询问的内容（供 .platformConfirmDialog presenting 识别）。
-struct EmptyRestoreInfo: Identifiable {
+struct EmptyRestoreInfo: Identifiable, Sendable {
     let id = UUID()
-    let gameCount: Int
-    /// 备份里是否带账号段。false = 该文件由「账号入备份」之前的版本写出，
-    /// 恢复只回游戏不回绑定 —— 必须当场说清，否则用户以为「都恢复了」却又找不到账号。
-    let carriesAccounts: Bool
+    let contents: BackupFileContents
+    let source: URL
+    let date: Date
+    let isSnapshot: Bool
 
-    init(contents: BackupFileContents) {
-        gameCount = contents.gameCount
-        carriesAccounts = contents.hasAccountsKey
+    func dateMessage(language: String) -> String {
+        let dateText = L10n.date(date, date: .abbreviated, time: .shortened, language: language)
+        return L10n.tr("backup.restoreDate", [dateText], lang: language)
+    }
+
+    static func modifiedDate(of url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    static func find(in directory: URL, legacyURL: URL) -> EmptyRestoreInfo? {
+        let snapshot = try? LocalSnapshotBackup.rolling(in: directory)
+        let snapshotInfo = snapshot.flatMap { rolling -> EmptyRestoreInfo? in
+            guard rolling.contents.hasContent else { return nil }
+            return EmptyRestoreInfo(contents: rolling.contents, source: rolling.store,
+                                    date: rolling.manifest.createdAt, isSnapshot: true)
+        }
+        guard let date = modifiedDate(of: legacyURL), snapshotInfo.map({ $0.date < date }) ?? true else {
+            return snapshotInfo
+        }
+        let contents = BackupWriter.countContents(at: legacyURL)
+        guard contents.hasContent, modifiedDate(of: legacyURL) == date else { return snapshotInfo }
+        return EmptyRestoreInfo(contents: contents, source: legacyURL, date: date, isSnapshot: false)
     }
 }
 
@@ -1096,11 +1192,12 @@ struct AutoBackupContainer<Content: View>: View {
     /// 2026-10-02 事故：空库恢复把 591 款游戏救回来了，账号绑定却静默全丢，
     /// 因为备份格式压根没覆盖那张表，而弹窗只说「恢复」。
     private var emptyRestoreMessage: String {
-        let count = backup.emptyRestoreInfo?.gameCount ?? 0
+        let count = backup.emptyRestoreInfo?.contents.gameCount ?? 0
         var text = count == 0
             ? L10n.tr("backup.emptyRestoreOtherData", lang: language)
             : L10n.tr("backup.emptyRestoreMessage", [count], lang: language)
-        if backup.emptyRestoreInfo?.carriesAccounts == false {
+        if let info = backup.emptyRestoreInfo { text += "\n" + info.dateMessage(language: language) }
+        if backup.emptyRestoreInfo?.contents.hasAccountsKey == false {
             text += "\n" + L10n.tr("backup.emptyRestoreNoAccounts", lang: language)
         }
         return text
@@ -1157,7 +1254,7 @@ struct AutoBackupContainer<Content: View>: View {
                     }
             }
         }
-            .environment(\.libraryReplacing, backup.importProgress != nil || backup.recoveryFailure != nil)
+            .environment(\.libraryReplacing, backup.isReplacingLibrary || backup.recoveryFailure != nil)
             .modifier(AppErrorPresenter())
             .platformConfirmDialog(
                 L10n.tr("backup.emptyRestoreTitle", lang: language),
@@ -1165,10 +1262,14 @@ struct AutoBackupContainer<Content: View>: View {
                 message: emptyRestoreMessage,
                 cancelTitle: L10n.tr("backup.keepEmpty", lang: language),
                 actions: [
-                    ConfirmAction(title: L10n.tr("backup.restoreNow", lang: language)) {
+                    ConfirmAction(title: L10n.tr("backup.restoreNow", lang: language)) { [selected = backup.emptyRestoreInfo] in
+                        guard let selected else { return }
                         let context = context
                         Task { @MainActor in
-                            do { try await AutoBackup.shared.restoreFromAutoBackup(context: context) { _ in } }
+                            do { try await backup.restoreFromAutoBackup(context: context, selected: selected) }
+                            catch ImportError.automaticBackupChanged {
+                                AppErrors.shared.report(ImportError.automaticBackupChanged, key: "backup.automaticBackupChanged")
+                            }
                             catch { AppErrors.shared.report(error, key: "backup.restoreFailed") }
                         }
                     }

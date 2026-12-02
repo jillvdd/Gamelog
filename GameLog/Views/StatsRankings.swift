@@ -38,14 +38,15 @@ enum Rankings {
     }
 
     static func byPlaytime(games: [Game], platform: String?) -> [RankingEntry] {
-        games.compactMap { game in
+        let platform = platform.map(Presets.canonicalPlatform)
+        return games.compactMap { game in
             let hours: Double? = {
                 if let platform {
-                    let comps = game.completions.filter { $0.isLive && $0.platform == platform }
+                    let comps = game.completions.filter { $0.isLive && Presets.canonicalPlatform($0.platform) == platform }
                     let logged = comps.compactMap(\.playtime).reduce(0, +)
                     if logged > 0 { return logged }
                     let extHours = game.externalRecords
-                        .filter { $0.isLive && $0.platform == platform }
+                        .filter { $0.isLive && Presets.canonicalPlatform($0.platform) == platform }
                         .compactMap(\.playedHours)
                         .reduce(0, +)
                     return extHours > 0 ? extHours : nil
@@ -253,7 +254,7 @@ enum ValueRankings {
         for game in games {
             for copy in game.copies where copy.isLive {
                 guard let v = copy.estValue(for: legacyLang) else { continue }
-                let platform = copy.platform.isEmpty ? game.platform : copy.platform
+                let platform = Presets.canonicalPlatform(copy.platform.isEmpty ? game.platform : copy.platform)
                 guard !platform.isEmpty else { continue }
                 byPlatform[platform, default: 0] += v
             }

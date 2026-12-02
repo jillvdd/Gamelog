@@ -20,6 +20,7 @@ func check(_ cond: Bool, _ msg: String) {
         exit(1)
     }
     passed += 1
+    print("PASS: \(msg)")
 }
 
 // 1. Magic-byte extension sniffing & SHA-256 deduplication
@@ -74,7 +75,37 @@ check(!MediaStore.exists(hOrphan), "GC deleted orphan file")
 let oldTmp = backupDir.appendingPathComponent(".autobackup-tmp-orphan.json")
 try Data("orphan".utf8).write(to: oldTmp)
 try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: oldTmp.path)
-let auditBefore = StorageMaintenance.collectActiveHashes(in: verifyContext, backupDir: backupDir)
-check(auditBefore.contains(h1) && auditBefore.contains(h2), "collectActiveHashes finds active media")
+let protectedHash = try MediaStore.put(Data("snapshot-only image".utf8))
+let expiredHash = try MediaStore.put(Data("unreferenced image".utf8))
+for hash in [protectedHash, expiredHash] {
+    let url = MediaStore.url(for: hash)!
+    try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: url.path)
+}
+let snapshot = LocalSnapshotBackup.rollingSnapshotURL(in: backupDir)
+try fm.createDirectory(at: snapshot, withIntermediateDirectories: true)
+let manifestURL = snapshot.appendingPathComponent("manifest.json")
+try Data("broken manifest".utf8).write(to: manifestURL)
+do {
+    _ = try await StorageMaintenance.cleanup(container: container, backupDir: backupDir)
+    check(false, "cleanup must stop when a snapshot cannot be read")
+} catch {
+    check(fm.fileExists(atPath: oldTmp.path) && MediaStore.exists(expiredHash),
+          "failed reference scan leaves temporary files and media untouched")
+}
+let manifest = LocalSnapshotBackup.Manifest(formatVersion: 2, createdAt: .now, gameCount: 1, accountCount: 0,
+    hasAccountsKey: true, mediaHashes: [protectedHash], username: nil, avatarHash: nil, iconHash: nil,
+    bannerTitle: nil, bannerSubtitle: nil, bannerBackgroundHash: nil, preferences: nil)
+try JSONEncoder().encode(manifest).write(to: manifestURL)
+LibraryIOGate.shared.beginBackupRead()
+do {
+    _ = try await StorageMaintenance.cleanup(container: container, backupDir: backupDir)
+    check(false, "cleanup must stop while a backup reads media")
+} catch { check(MediaStore.exists(expiredHash), "active backup prevents cleanup") }
+LibraryIOGate.shared.endBackupRead()
+_ = try await StorageMaintenance.cleanup(container: container, backupDir: backupDir)
+check(MediaStore.exists(h1) && MediaStore.exists(h2) && MediaStore.exists(protectedHash),
+      "cleanup keeps current library and snapshot-only media")
+check(!MediaStore.exists(expiredHash) && !fm.fileExists(atPath: oldTmp.path),
+      "cleanup still removes abandoned files when references are readable")
 
 print("MediaStoreTest: \(passed) PASS / 0 FAIL")

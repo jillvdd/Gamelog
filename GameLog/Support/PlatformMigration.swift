@@ -117,10 +117,7 @@ enum PlatformMigration {
     }
 
     /// 旧名 → 新名。
-    static let renames: [String: String] = [
-        "Switch": "Nintendo Switch",
-        "Switch 2": "Nintendo Switch 2",
-    ]
+    private static let renames = Presets.platformRenames
 
     /// 一次性迁移库内已存储的旧平台名 + Logo 垂直默认值。幂等，重复调用无害。
     ///

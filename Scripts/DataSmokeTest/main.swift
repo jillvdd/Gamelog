@@ -276,6 +276,9 @@ check("Switch 平台库显示分 9.0", multi.libraryScore(platform: "Nintendo Sw
 check("PS5 平台玩法均值 5.0", multi.dimensionAverage(for: .gameplay, platform: "PS5") == 5.0)
 check("Switch 平台玩法均值 9.0", multi.dimensionAverage(for: .gameplay, platform: "Nintendo Switch") == 9.0)
 check("无该平台记录 → nil", multi.libraryScore(platform: "Xbox One") == nil)
+multiSwitch.platform = "Switch"
+check("旧版 Switch 通关记录计入新版平台评分", multi.libraryScore(platform: "Nintendo Switch") == 9.0)
+check("使用旧平台名查询仍可取得对应维度评分", multi.dimensionAverage(for: .gameplay, platform: "Switch") == 9.0)
 
 // --- 11. 无日期/无时长记录（None） + 备份往返 ---
 let noDateGame = Game(name: "长线运营游戏", reviewTitle: "t")
@@ -387,6 +390,24 @@ mpC.game = multiP
 context.insert(mpC)
 try? context.save()
 check("平台：已通关合并游戏+记录平台", multiP.platformList == ["PS5", "Nintendo Switch"])
+
+let combinedXbox = Game(name: "跨代 Xbox 游戏", platform: "Xbox One, Xbox Series X|S", reviewTitle: "")
+let combinedSwitch = Game(name: "跨平台游戏", platform: "Nintendo Switch 2, Xbox Series X|S", reviewTitle: "")
+let customPlatform = Game(name: "自定义平台游戏", platform: "PC, Custom Arcade", reviewTitle: "")
+let combinedPlatforms = [combinedXbox, combinedSwitch, customPlatform]
+check("平台：逗号分隔的已知平台独立排序和去重",
+      LibraryStats.platformsInUse(combinedPlatforms) == ["Xbox Series X|S", "Nintendo Switch 2", "Xbox One", "PC, Custom Arcade"])
+check("平台：跨平台游戏分别计入各平台",
+      LibraryStats.platformCounts(combinedPlatforms) == ["Xbox Series X|S": 2, "Nintendo Switch 2": 1, "Xbox One": 1, "PC, Custom Arcade": 1])
+check("平台：按单个平台筛选可找到跨平台游戏",
+      LibraryQuery.filter(games: combinedPlatforms, platform: "Xbox Series X|S").count == 2)
+let legacyCombinedPlatform = Game(name: "旧平台名", platform: "Switch, Nintendo Switch, Switch 2", reviewTitle: "")
+check("平台：旧版与新版 Switch 名称合并为同一行",
+      LibraryStats.platformCounts([legacyCombinedPlatform]) == ["Nintendo Switch": 1, "Nintendo Switch 2": 1])
+check("平台：可以用新版 Switch 名称筛选旧版备份中的平台",
+      LibraryQuery.filter(games: [legacyCombinedPlatform], platform: "Nintendo Switch 2").count == 1)
+check("平台：旧版过滤值仍能匹配旧版备份中的平台",
+      LibraryQuery.filter(games: [legacyCombinedPlatform], platform: "Switch 2").count == 1)
 
 // 想玩 + 平台备份往返
 let plBackup = try BackupManager.encode(games: [backlogWithPlatform], groups: [])
@@ -1011,10 +1032,10 @@ do {
 
     // 平台聚合：未通关游戏的游戏级平台也计入；游戏 × 平台各计 1。
     let counts = LibraryStats.platformCounts(statGames)
-    check("LibraryStats: platformCounts 游戏级平台计入",
-          counts["PS5"] == 1 && counts["Switch"] == 1 && counts["PC"] == 1)
+    check("LibraryStats: 游戏级平台计入，旧名称归入现行平台",
+          counts == ["PS5": 1, "Nintendo Switch": 1, "PC": 1])
     check("LibraryStats: platformsInUse 排序含全部平台",
-          Set(LibraryStats.platformsInUse(statGames)) == ["PS5", "Switch", "PC"])
+          Set(LibraryStats.platformsInUse(statGames)) == ["PS5", "Nintendo Switch", "PC"])
 
     // 平级裁决固化：同数量平台按名称升序。
     let tie = LibraryStats.platformDistribution(statGames)

@@ -13,78 +13,72 @@ enum StorageMaintenance {
         }
     }
 
-    static func audit(container: ModelContainer, backupDir: URL) async -> Audit {
-        let context = ModelContext(container)
-        let activeHashes = collectActiveHashes(in: context, backupDir: backupDir)
-        let hasLegacyBlobs = storeHasLegacyBlobs(in: context)
-        let storeURL = container.configurations.first?.url
+    private enum CleanupError: Error { case backupInProgress }
 
-        return await Task.detached(priority: .utility) {
-            let tempBytes = abandonedTempSize(in: backupDir)
-            let mediaBytes = unreferencedMediaSize(keeping: activeHashes)
-            let externalBytes = hasLegacyBlobs ? 0 : externalDataSize(for: storeURL)
+    static func audit(container: ModelContainer, backupDir: URL) async -> Audit {
+        await Task.detached(priority: .utility) {
+            let storeURL = container.configurations.first?.url
+            let references = try? Self.references(in: ModelContext(container), backupDir: backupDir)
             return Audit(
-                abandonedTempBytes: tempBytes,
-                unreferencedMediaBytes: mediaBytes,
-                externalDataOrphanBytes: externalBytes
+                abandonedTempBytes: abandonedTempSize(in: backupDir),
+                unreferencedMediaBytes: references.flatMap { $0.sharedMedia }.map(unreferencedMediaSize(keeping:)) ?? 0,
+                externalDataOrphanBytes: references?.hasLegacyBlobs == false ? externalDataSize(for: storeURL) : 0
             )
         }.value
     }
 
     @discardableResult
-    static func cleanup(container: ModelContainer, backupDir: URL) async -> Int64 {
-        let context = ModelContext(container)
-        let activeHashes = collectActiveHashes(in: context, backupDir: backupDir)
-        let hasLegacyBlobs = storeHasLegacyBlobs(in: context)
-        let storeURL = container.configurations.first?.url
-
-        return await Task.detached(priority: .utility) {
-            var freed: Int64 = 0
+    static func cleanup(container: ModelContainer, backupDir: URL) async throws -> Int64 {
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        guard !LibraryIOGate.shared.hasBackupReaders else { throw CleanupError.backupInProgress }
+        return try await Task.detached(priority: .utility) {
+            let context = ModelContext(container)
+            let references = try Self.references(in: context, backupDir: backupDir)
             let beforeTemp = abandonedTempSize(in: backupDir)
             AutoBackup.sweepAbandonedTempArtifacts(in: backupDir, minAge: 60)
-            freed += max(0, beforeTemp - abandonedTempSize(in: backupDir))
+            var freed = max(0, beforeTemp - abandonedTempSize(in: backupDir))
 
-            let gcResult = MediaStore.gc(keeping: activeHashes, graceSeconds: 60)
-            freed += gcResult.freedBytes
-
-            if !hasLegacyBlobs, let storeURL {
+            if let hashes = references.sharedMedia {
+                freed += MediaStore.gc(keeping: hashes, graceSeconds: 60).freedBytes
+            }
+            if !references.hasLegacyBlobs, let storeURL = container.configurations.first?.url {
                 freed += purgeExternalDataDirectory(for: storeURL)
             }
             return freed
         }.value
     }
 
-    static func collectActiveHashes(in context: ModelContext, backupDir: URL) -> Set<String> {
-        var hashes = Set<String>()
-        if let games = try? context.fetch(FetchDescriptor<Game>()) {
-            for game in games {
-                for kind in ArtworkKind.allCases {
-                    if let h = game.artworkHash(kind) { hashes.insert(h) }
-                }
+    private static func references(in context: ModelContext, backupDir: URL) throws
+        -> (sharedMedia: Set<String>?, hasLegacyBlobs: Bool) {
+        var hashes = try LocalSnapshotBackup.referencedMediaHashes(in: backupDir)
+        var hasLegacyBlobs = false
+        for game in try context.fetch(FetchDescriptor<Game>()) {
+            for kind in ArtworkKind.allCases {
+                if let hash = game.artworkHash(kind) { hashes.insert(hash) }
+            }
+            if !hasLegacyBlobs {
+                hasLegacyBlobs = game.coverData != nil || game.squareData != nil || game.landscapeData != nil
+                    || game.heroData != nil || game.logoData != nil
             }
         }
-        if let copies = try? context.fetch(FetchDescriptor<PhysicalCopy>()) {
-            for copy in copies {
-                hashes.formUnion(copy.imageHashes)
-            }
+        for copy in try context.fetch(FetchDescriptor<PhysicalCopy>()) {
+            hashes.formUnion(copy.imageHashes)
+            if !hasLegacyBlobs { hasLegacyBlobs = !copy.images.isEmpty }
         }
-        hashes.formUnion(LocalSnapshotBackup.referencedMediaHashes(in: backupDir))
-        return hashes
+        // Startup recovery preserves previous databases. They share this media store
+        // and may still reference files absent from the current database.
+        return (try hasRecoveredWorkspaces() ? nil : hashes, hasLegacyBlobs)
     }
 
-    private static func storeHasLegacyBlobs(in context: ModelContext) -> Bool {
-        if let games = try? context.fetch(FetchDescriptor<Game>()) {
-            for g in games {
-                if g.coverData != nil || g.squareData != nil || g.landscapeData != nil
-                    || g.heroData != nil || g.logoData != nil {
-                    return true
-                }
-            }
+    private static func hasRecoveredWorkspaces() throws -> Bool {
+        do {
+            let workspaces = try FileManager.default.contentsOfDirectory(at: StoreLocation.recoveredLibrariesDirectory,
+                                                                        includingPropertiesForKeys: nil)
+            return workspaces.contains { UUID(uuidString: $0.lastPathComponent) != nil }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return false
         }
-        if let copies = try? context.fetch(FetchDescriptor<PhysicalCopy>()) {
-            if copies.contains(where: { !$0.images.isEmpty }) { return true }
-        }
-        return false
     }
 
     private static func abandonedTempSize(in backupDir: URL) -> Int64 {
@@ -151,12 +145,19 @@ enum StorageMaintenance {
     private static func purgeExternalDataDirectory(for storeURL: URL) -> Int64 {
         guard let dir = externalDataDirectory(for: storeURL),
               FileManager.default.fileExists(atPath: dir.path) else { return 0 }
-        let bytes = externalDataSize(for: storeURL)
-        if let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+        var freed: Int64 = 0
+        if let items = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        ) {
             for item in items {
-                try? FileManager.default.removeItem(at: item)
+                guard let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]),
+                      values.isRegularFile == true else { continue }
+                do {
+                    try FileManager.default.removeItem(at: item)
+                    freed += Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
+                } catch { continue }
             }
         }
-        return bytes
+        return freed
     }
 }

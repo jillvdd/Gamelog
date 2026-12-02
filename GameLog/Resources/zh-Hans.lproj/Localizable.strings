@@ -833,3 +833,7 @@
 "settings.storageCleanupConfirm" = "将清理中断的临时备份文件、未被引用的媒体文件及旧版外置残留，不会影响当前游戏库与有效备份。";
 "settings.storageCleaned" = "已释放 %@ 存储空间";
 "settings.storageCleanNone" = "没有可清理的冗余文件";
+
+"backup.restoreDate" = "此备份保存于 %@。";
+"settings.storageCleanDeferred" = "暂时无法安全核对所有文件，未删除任何内容。请稍后重试。";
+"backup.automaticBackupChanged" = "这份备份在显示后发生了变化。请到备份设置确认最新的一份，再尝试恢复。";

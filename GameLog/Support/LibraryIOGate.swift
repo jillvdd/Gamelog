@@ -7,6 +7,10 @@ final class LibraryIOGate: @unchecked Sendable {
     private let lock = NSLock()
     private var held = false
     private var epoch = 0
+    private var backupReaders = 0
+    var hasBackupReaders: Bool { lock.withLock { backupReaders > 0 } }
+    func beginBackupRead() { lock.withLock { backupReaders += 1 } }
+    func endBackupRead() { lock.withLock { backupReaders -= 1 } }
     var generation: Int { lock.withLock { epoch } }
     func invalidateQueuedWork() { lock.withLock { epoch &+= 1 } }
     private var waiters: [CheckedContinuation<Void, Never>] = []

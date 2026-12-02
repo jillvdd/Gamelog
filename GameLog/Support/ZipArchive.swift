@@ -52,7 +52,7 @@ final class ZipArchiveWriter {
         let uncompressedSize = UInt64(data.count)
         let payload: Data
         let method: UInt16
-        if compress && !data.isEmpty {
+        if compress && !data.isEmpty && uInt(exactly: data.count) != nil {
             let deflated = try Self.deflateRaw(data)
             if deflated.count < data.count {
                 payload = deflated
@@ -89,12 +89,15 @@ final class ZipArchiveWriter {
         // 先扫一遍计算 CRC32（大文件也只占 256 KiB 缓冲，避免回写 local header 时 seek）。
         var crc: uLong = zlib.crc32(0, nil, 0)
         while true {
-            let chunk = try reader.read(upToCount: 256 * 1024) ?? Data()
-            if chunk.isEmpty { break }
-            crc = chunk.withUnsafeBytes { raw in
-                guard let base = raw.bindMemory(to: Bytef.self).baseAddress else { return crc }
-                return zlib.crc32(crc, base, uInt(chunk.count))
+            let hasChunk = try autoreleasepool {
+                guard let chunk = try reader.read(upToCount: 256 * 1024), !chunk.isEmpty else { return false }
+                crc = chunk.withUnsafeBytes { raw in
+                    guard let base = raw.bindMemory(to: Bytef.self).baseAddress else { return crc }
+                    return zlib.crc32(crc, base, uInt(chunk.count))
+                }
+                return true
             }
+            if !hasChunk { break }
         }
         try reader.seek(toOffset: 0)
 
@@ -103,10 +106,13 @@ final class ZipArchiveWriter {
         try writeLocalHeader(name: name, method: 0, crc: crc32Val,
                                compressedSize: fileSize, uncompressedSize: fileSize)
         while true {
-            let chunk = try reader.read(upToCount: 256 * 1024) ?? Data()
-            if chunk.isEmpty { break }
-            try handle.write(contentsOf: chunk)
-            currentOffset += UInt64(chunk.count)
+            let hasChunk = try autoreleasepool {
+                guard let chunk = try reader.read(upToCount: 256 * 1024), !chunk.isEmpty else { return false }
+                try handle.write(contentsOf: chunk)
+                currentOffset += UInt64(chunk.count)
+                return true
+            }
+            if !hasChunk { break }
         }
         records.append(ZipCentralRecord(
             name: name, method: 0, crc32: crc32Val,
@@ -232,7 +238,7 @@ final class ZipArchiveWriter {
     static func crc32(of data: Data) -> UInt32 {
         let value = data.withUnsafeBytes { raw -> uLong in
             guard let base = raw.bindMemory(to: Bytef.self).baseAddress else { return 0 }
-            return zlib.crc32(0, base, uInt(data.count))
+            return zlib.crc32_z(0, base, data.count)
         }
         return UInt32(value & 0xFFFF_FFFF)
     }
@@ -275,6 +281,7 @@ final class ZipArchiveWriter {
 final class ZipArchiveReader {
     private let handle: FileHandle
     private var entries: [String: ZipCentralRecord] = [:]
+    private var centralDirectoryOffset: UInt64 = 0
     private(set) var entryNames: [String] = []
 
     init(url: URL) throws {
@@ -290,15 +297,21 @@ final class ZipArchiveReader {
 
     func readEntry(named name: String) throws -> Data {
         guard let rec = entries[name] else { throw ZipArchiveError.entryNotFound(name) }
+        guard let uncompressedSize = Int(exactly: rec.uncompressedSize) else {
+            throw ZipArchiveError.invalidArchive("invalid uncompressed size for \(name)")
+        }
         let compressed = try readCompressedBytes(for: rec)
         let data: Data
         switch rec.method {
         case 0:
             data = compressed
         case 8:
-            data = try Self.inflateRaw(compressed, expectedSize: Int(rec.uncompressedSize))
+            data = try Self.inflateRaw(compressed, expectedSize: uncompressedSize)
         default:
             throw ZipArchiveError.invalidArchive("unsupported method \(rec.method) for \(name)")
+        }
+        guard data.count == uncompressedSize else {
+            throw ZipArchiveError.invalidArchive("incorrect size for \(name)")
         }
         let actualCRC = ZipArchiveWriter.crc32(of: data)
         guard actualCRC == rec.crc32 else { throw ZipArchiveError.crcMismatch(name) }
@@ -306,6 +319,10 @@ final class ZipArchiveReader {
     }
 
     private func readCompressedBytes(for rec: ZipCentralRecord) throws -> Data {
+        guard rec.localHeaderOffset <= centralDirectoryOffset,
+              centralDirectoryOffset - rec.localHeaderOffset >= 30 else {
+            throw ZipArchiveError.invalidArchive("entry header is outside the archive")
+        }
         try handle.seek(toOffset: rec.localHeaderOffset)
         let localHeader = try handle.read(upToCount: 30) ?? Data()
         guard localHeader.count == 30, localHeader.readLE32(at: 0) == 0x0403_4B50 else {
@@ -313,9 +330,14 @@ final class ZipArchiveReader {
         }
         let nameLen = UInt64(localHeader.readLE16(at: 26))
         let extraLen = UInt64(localHeader.readLE16(at: 28))
-        let dataOffset = rec.localHeaderOffset + 30 + nameLen + extraLen
-        try handle.seek(toOffset: dataOffset)
-        let payload = try handle.read(upToCount: Int(rec.compressedSize)) ?? Data()
+        let headerLength = 30 + nameLen + extraLen
+        guard headerLength <= centralDirectoryOffset - rec.localHeaderOffset,
+              rec.compressedSize <= centralDirectoryOffset - rec.localHeaderOffset - headerLength,
+              let length = Int(exactly: rec.compressedSize) else {
+            throw ZipArchiveError.invalidArchive("entry data is outside the archive")
+        }
+        try handle.seek(toOffset: rec.localHeaderOffset + headerLength)
+        let payload = try handle.read(upToCount: length) ?? Data()
         guard UInt64(payload.count) == rec.compressedSize else {
             throw ZipArchiveError.invalidArchive("truncated entry \(rec.name)")
         }
@@ -350,29 +372,40 @@ final class ZipArchiveReader {
         var cdOffset = UInt64(tail.readLE32(at: eocdIdx + 16))
 
         let eocdFileOffset = searchStart + UInt64(eocdIdx)
+        var directoryLimit = eocdFileOffset
         if eocdFileOffset >= 20 {
             try handle.seek(toOffset: eocdFileOffset - 20)
             let locator = try handle.read(upToCount: 20) ?? Data()
             if locator.count == 20, locator.readLE32(at: 0) == 0x0706_4B50 {
                 let z64Offset = locator.readLE64(at: 8)
+                guard z64Offset <= eocdFileOffset - 20, eocdFileOffset - 20 - z64Offset >= 56 else {
+                    throw ZipArchiveError.invalidArchive("invalid ZIP64 directory location")
+                }
                 try handle.seek(toOffset: z64Offset)
                 let z64 = try handle.read(upToCount: 56) ?? Data()
-                if z64.count == 56, z64.readLE32(at: 0) == 0x0606_4B50 {
-                    cdSize = z64.readLE64(at: 40)
-                    cdOffset = z64.readLE64(at: 48)
+                guard z64.count == 56, z64.readLE32(at: 0) == 0x0606_4B50 else {
+                    throw ZipArchiveError.invalidArchive("missing ZIP64 directory")
                 }
+                cdSize = z64.readLE64(at: 40)
+                cdOffset = z64.readLE64(at: 48)
+                directoryLimit = z64Offset
             }
         }
 
+        guard cdOffset <= directoryLimit, cdSize <= directoryLimit - cdOffset,
+              let directoryLength = Int(exactly: cdSize) else {
+            throw ZipArchiveError.invalidArchive("central directory is outside the archive")
+        }
+        centralDirectoryOffset = cdOffset
         try handle.seek(toOffset: cdOffset)
-        let cdData = try handle.read(upToCount: Int(cdSize)) ?? Data()
+        let cdData = try handle.read(upToCount: directoryLength) ?? Data()
         guard UInt64(cdData.count) == cdSize else {
             throw ZipArchiveError.invalidArchive("truncated central directory")
         }
 
         var cursor = 0
-        while cursor + 46 <= cdData.count {
-            guard cdData.readLE32(at: cursor) == 0x0201_4B50 else {
+        while cursor < cdData.count {
+            guard cdData.count - cursor >= 46, cdData.readLE32(at: cursor) == 0x0201_4B50 else {
                 throw ZipArchiveError.invalidArchive("invalid central directory signature")
             }
             let method = cdData.readLE16(at: cursor + 10)
@@ -401,6 +434,9 @@ final class ZipArchiveReader {
                 compressedSize: compSize, uncompressedSize: uncompSize,
                 localHeaderOffset: localOffset
             )
+            guard entries[name] == nil else {
+                throw ZipArchiveError.invalidArchive("duplicate archive entry")
+            }
             entries[name] = rec
             entryNames.append(name)
             cursor = nextCursor
@@ -440,7 +476,9 @@ final class ZipArchiveReader {
         guard initStatus == Z_OK else { throw ZipArchiveError.compressionFailed(initStatus) }
         defer { inflateEnd(&stream) }
 
-        if input.isEmpty { return Data() }
+        guard expectedSize >= 0, !input.isEmpty, let inputCount = uInt(exactly: input.count) else {
+            throw ZipArchiveError.invalidArchive("invalid compressed entry size")
+        }
         var output = Data()
         if expectedSize > 0 && expectedSize < 64 * 1024 * 1024 {
             output.reserveCapacity(expectedSize)
@@ -450,17 +488,26 @@ final class ZipArchiveReader {
 
         return try input.withUnsafeBytes { rawInput in
             stream.next_in = UnsafeMutablePointer(mutating: rawInput.bindMemory(to: Bytef.self).baseAddress)
-            stream.avail_in = uInt(input.count)
+            stream.avail_in = inputCount
             while true {
+                let remainingInput = stream.avail_in
                 let status: Int32 = buffer.withUnsafeMutableBytes { rawOut in
                     stream.next_out = rawOut.bindMemory(to: Bytef.self).baseAddress
                     stream.avail_out = uInt(chunkSize)
                     return inflate(&stream, Z_NO_FLUSH)
                 }
                 let produced = chunkSize - Int(stream.avail_out)
+                guard produced <= expectedSize - output.count else {
+                    throw ZipArchiveError.invalidArchive("decompressed entry exceeds its recorded size")
+                }
                 if produced > 0 { output.append(contentsOf: buffer[0..<produced]) }
-                if status == Z_STREAM_END { break }
-                if status != Z_OK && status != Z_BUF_ERROR {
+                if status == Z_STREAM_END {
+                    guard stream.avail_in == 0 else {
+                        throw ZipArchiveError.invalidArchive("unexpected data after compressed entry")
+                    }
+                    break
+                }
+                guard status == Z_OK, produced > 0 || stream.avail_in < remainingInput else {
                     throw ZipArchiveError.compressionFailed(status)
                 }
             }

@@ -45,6 +45,16 @@ guard UserDefaults.standard.string(forKey: UserCustomization.usernameKey) == "Ba
       UserDefaults.standard.string(forKey: UserCustomization.bannerTitleKey) == "Backup banner" else { fatalError("ordinary import did not restore appearance") }
 UserCustomization.setUsername("Local name")
 UserCustomization.setBannerTitle("Local banner")
+let newest = root.appendingPathComponent("backup.gamelogbackup")
+_ = try await BackupArchiveV2.export(to: newest, context: ordinaryContext)
+let newestPrepared = try await StartupRecoveryImporter.prepare(source: newest, requestAccess: false, recovery: recovery)
+let newestGames = try ModelContext(newestPrepared.container).fetch(FetchDescriptor<Game>())
+guard newestGames.count == 1, newestGames[0].artwork(.poster) == cover,
+      newestGames[0].completions.count == 1, newestGames[0].copies.first?.priceZh == 12.5,
+      try recovery.active()?.store == old.appendingPathComponent("GameLog.store") else {
+    fatalError("v2 startup restore did not preserve the records and original store")
+}
+print("PASS v2 startup recovery restores artwork and records")
 // Historical version-1 backups predate account, record, and customization fields.
 var legacy = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as! [String: Any]
 for key in ["accounts", "records", "username", "avatarBase64", "iconBase64", "bannerTitle", "bannerSubtitle", "bannerBackgroundBase64"] { legacy.removeValue(forKey: key) }

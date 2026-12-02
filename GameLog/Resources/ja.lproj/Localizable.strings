@@ -832,3 +832,7 @@
 "settings.storageCleanupConfirm" = "中断された一時バックアップ、未参照のメディアファイル、旧形式の残留ファイルを削除します。現在のライブラリと有効なバックアップには影響しません。";
 "settings.storageCleaned" = "%@ の空き容量を確保しました";
 "settings.storageCleanNone" = "整理可能なファイルはありません";
+
+"backup.restoreDate" = "バックアップの保存日時：%@";
+"settings.storageCleanDeferred" = "ファイルの安全確認ができなかったため、削除は行いませんでした。しばらくしてからお試しください。";
+"backup.automaticBackupChanged" = "表示したバックアップが更新されました。バックアップ設定で最新の内容を確認してから再試行してください。";

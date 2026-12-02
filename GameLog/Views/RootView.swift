@@ -11,6 +11,25 @@ enum SidebarItem: Hashable {
     case stats
 }
 
+private struct SidebarRowHover: ViewModifier {
+    let isSelected: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onHover { isHovering = $0 }
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.primary.opacity(isHovering && !isSelected ? 0.10 : 0))
+                    .padding(.horizontal, 10)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovering)
+            )
+    }
+}
+
 /// 侧边栏折叠分区头的轻量悬停/按压样式（状态与环境放在内部 View 上）。
 private struct SidebarSectionHeaderButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -87,6 +106,7 @@ private struct SidebarSectionHeader: View {
 struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.libraryReplacing) private var libraryReplacing
     @Query(sort: \GameGroup.name) private var groups: [GameGroup]
     @Query(sort: \Game.createdAt) private var games: [Game]
     @AppStorage(UserCustomization.avatarFileKey) private var avatarFile = ""
@@ -104,13 +124,6 @@ struct RootView: View {
     @State private var showingIncomingImport = false
     @State private var incomingImportMessage: String?
 
-    /// 平台 → 去重游戏数 / 在用平台：唯一归属 LibraryStats。
-    ///
-    /// 先滤掉已销毁的游戏：整库替换 / 清空导入数据之后 `@Query` 会滞后一帧，而这两个
-    /// 统计读的是数组本身（不像卡片自带守卫）—— 读死模型就是 SwiftData fatal（见 `Game.isLive`）。
-    private var platformCounts: [String: Int] { LibraryStats.platformCounts(games.filter(\.isLive)) }
-    private var platformsInUse: [String] { LibraryStats.platformsInUse(games.filter(\.isLive)) }
-
     /// 还活着的分组。侧边栏每行都要读 `group.name`，死分组会直接崩（见 `Game.isLive`）。
     private var liveGroups: [GameGroup] { groups.filter(\.isLive) }
 
@@ -123,6 +136,24 @@ struct RootView: View {
     }
 
     var body: some View {
+        Group {
+            if libraryReplacing {
+                // SwiftData can still vend old relationships while the importer replaces their backing rows.
+                Color.clear.frame(minWidth: 980, minHeight: 600)
+            } else {
+                rootContent
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
+            selection = .all
+            renameGroup = nil
+            deleteGroup = nil
+            pickingGamesGroup = nil
+            showingNewGroup = false
+        }
+    }
+
+    private var rootContent: some View {
         mainRoot
             #if DEBUG && os(macOS)
             .modifier(MacPreviewScreens())
@@ -141,16 +172,20 @@ struct RootView: View {
     }
 
     private var mainRoot: some View {
-        NavigationSplitView {
+        let platformCounts = LibraryStats.platformCounts(games.filter(\.isLive))
+        let platformsInUse = Presets.ordered(Array(platformCounts.keys))
+        return NavigationSplitView {
             List(selection: $selection) {
                 Section {
                     Label(L10n.tr("library.all", lang: language), systemImage: "books.vertical")
+                        .modifier(SidebarRowHover(isSelected: selection == .all))
                         .tag(SidebarItem.all)
                 }
                 Section {
                     if statusExpanded {
                         ForEach(GameStatus.allCases) { status in
                             Label(L10n.tr(status.labelKey, lang: language), systemImage: status.statusIcon)
+                                .modifier(SidebarRowHover(isSelected: selection == .status(status)))
                                 .tag(SidebarItem.status(status))
                         }
                     }
@@ -170,8 +205,16 @@ struct RootView: View {
                                     Text(verbatim: Presets.display(platform, category: .platform, language: language))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
+                                    Spacer(minLength: 0)
+                                    // Keep the count inside the row's hover area.
+                                    Text((platformCounts[platform] ?? 0).formatted())
+                                        .font(.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize()
                                 }
-                                .badge(platformCounts[platform] ?? 0)
+                                .accessibilityElement(children: .combine)
+                                .modifier(SidebarRowHover(isSelected: selection == .platform(platform)))
                                 .tag(SidebarItem.platform(platform))
                             }
                         }
@@ -186,9 +229,11 @@ struct RootView: View {
                 Section {
                     if groupsExpanded {
                         Label(L10n.tr("game.favorites", lang: language), systemImage: "heart")
+                            .modifier(SidebarRowHover(isSelected: selection == .favorites))
                             .tag(SidebarItem.favorites)
                         ForEach(liveGroups) { group in
                             Label(group.name, systemImage: "folder")
+                                .modifier(SidebarRowHover(isSelected: selection == .group(group)))
                                 .tag(SidebarItem.group(group))
                                 .contextMenu {
                                     Button {
@@ -220,6 +265,7 @@ struct RootView: View {
                 }
                 Section {
                     Label(L10n.tr("library.stats", lang: language), systemImage: "chart.bar")
+                        .modifier(SidebarRowHover(isSelected: selection == .stats))
                         .tag(SidebarItem.stats)
                 }
             }
@@ -314,16 +360,6 @@ struct RootView: View {
                !newGroups.contains(where: { $0.persistentModelID == picking.persistentModelID }) {
                 pickingGamesGroup = nil
             }
-        }
-        // 整库替换（后台导入链在 DB 落盘后主线程广播）：onChange 的 ID 比对可能因
-        // SwiftData pk 复用而漏判，此处无条件重置选择 + 关掉三个持有旧 Group 的弹窗
-        // （rename/delete/picking），防悬空访问 detached 模型（2026-09-08）。
-        .onReceive(NotificationCenter.default.publisher(for: UserCustomization.libraryReplacedNotification)) { _ in
-            selection = .all
-            renameGroup = nil
-            deleteGroup = nil
-            pickingGamesGroup = nil
-            showingNewGroup = false
         }
         .sheet(isPresented: $showingNewGroup) {
             NewGroupSheet()

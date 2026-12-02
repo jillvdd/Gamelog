@@ -74,7 +74,7 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 - **Pure Local, Zero Third-Party Dependencies**: No custom backend or account server; built solely on Apple frameworks (`SwiftUI`, `SwiftData`, `CryptoKit`, `SQLite3`, `zlib`).
 - **Keychain-Isolated Secrets**: Account session tokens and SteamGridDB API keys stay strictly in the system Keychain and never enter databases, backups, or logs.
 - **Content-Addressed `MediaStore`**: Artwork and physical copy photos are stored losslessly by SHA-256 hash with automatic deduplication and one-click storage maintenance in Settings.
-- **`.gamelogbackup` v2 & Fast Local Snapshots**: ZIP64 lossless archives (`manifest.json` + `library.json` + deduplicated `media/`) with O(1) preview, AirDrop migration, and permanent read-only compatibility for legacy `.json` backups.
+- **`.gamelogbackup` v2 & Fast Local Snapshots**: ZIP64 lossless archives (`manifest.json` + `library.json` + deduplicated `media/`) with summary preview without unpacking images, AirDrop migration, and permanent read-only compatibility for legacy `.json` backups.
 
 ---
 
@@ -103,7 +103,7 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 ## What's New in `beta 3.10`
 
 - Added SHA-256 content-addressed lossless `MediaStore`, background migration, fast iOS SQLite snapshots, and Storage Maintenance cleanup in Settings.
-- Added `.gamelogbackup` v2 lossless ZIP64 archive (O(1) preview, media deduplication, and 19 business preference sync) while keeping permanent `.json` read-only import support.
+- Added `.gamelogbackup` v2 lossless ZIP64 archive (summary preview without unpacking images, media deduplication, and 19 business preference sync) while keeping permanent `.json` read-only import support.
 - Restored the single-sentence review to the info header, kept the long review section always visible, restored the sliding status bar on macOS & iOS, restored the 3-column date wheel, and fixed macOS hover & artwork menu button bezels.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.

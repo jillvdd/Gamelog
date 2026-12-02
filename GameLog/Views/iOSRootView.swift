@@ -8,6 +8,7 @@ import SwiftData
 struct iOSRootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
+    @Environment(\.libraryReplacing) private var libraryReplacing
     @State private var tab = Tab.library
     /// AirDrop / 打开方式 收到的备份文件 URL（确认后导入）。
     @State private var incomingBackupURL: URL?
@@ -19,12 +20,16 @@ struct iOSRootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            iOSLibraryTab()
+            Group {
+                if libraryReplacing { Color.clear } else { iOSLibraryTab() }
+            }
                 .tabItem {
                     Label(L10n.tr("tab.library", lang: language), systemImage: "books.vertical")
                 }
                 .tag(Tab.library)
-            StatsView()
+            Group {
+                if libraryReplacing { Color.clear } else { StatsView() }
+            }
                 .tabItem {
                     Label(L10n.tr("library.stats", lang: language), systemImage: "chart.bar")
                 }

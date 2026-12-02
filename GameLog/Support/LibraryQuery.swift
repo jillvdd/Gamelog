@@ -76,7 +76,8 @@ enum LibraryQuery {
             result = result.filter { $0.version == nil }
         }
         if let platform {
-            result = result.filter { $0.platformList.contains(platform) }
+            let canonical = Presets.canonicalPlatform(platform)
+            result = result.filter { $0.platformList.contains(canonical) }
         }
         if let status {
             result = result.filter { $0.statusValue == status }

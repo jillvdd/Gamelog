@@ -630,7 +630,7 @@ struct GameWideCardView: View {
     private var metaLabelFontSize: CGFloat { horizontalExpandedCard ? expandedMetaLabelFontSize : compactMetaLabelFontSize }
     private var metaSpacing: CGFloat { horizontalExpandedCard ? 4 : 3 }
 
-    /// 横版卡（iPhone 全部 + Duo/iPad 宽屏）：左方形封面随卡高自适应填满、右文字列保底 2 行标题不截断。
+    /// 横版卡（iPhone 全部 + Duo/iPad 宽屏）：左方形封面随卡高自适应填满、右列预留标题空间，单列小屏最多三行。
     private var horizontalCard: some View {
         HStack(alignment: .top, spacing: 0) {
             // 左列：占位定宽并随右列自然高度伸展，避免固定高度裁掉标题或底部元数据；
@@ -657,19 +657,19 @@ struct GameWideCardView: View {
                     }
                 }
 
-            // 右列：整块可显示文字区——标题+平台在顶端（layoutPriority 保证完整 2 行），元数据面板贴底。
+            // 右列：整块可显示文字区——标题+平台在顶端（标题优先布局），元数据面板贴底。
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: titleText)
                         .font(.system(size: titleFontSize, weight: .semibold))
-                        .lineLimit(2)
+                        .lineLimit(horizontalExpandedCard ? 2 : 3)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .layoutPriority(1)
                     GamePlatformIcons(platforms: game.platformList, maxCount: 5, iconSize: horizontalExpandedCard ? 15 : 12)
                 }
                 Spacer(minLength: 6)
-                metaBlock()
+                metaBlock(showsCredits: horizontalExpandedCard)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -689,38 +689,38 @@ struct GameWideCardView: View {
     private var coverEdge: CGFloat {
         guard viewWidth > 0 else { return cardMinHeight }
         let rowWidth = expandedLayout ? AdaptiveLayout.columnWidth(in: viewWidth) : viewWidth
-        return AdaptiveLayout.compactCoverEdge(in: rowWidth)
+        return AdaptiveLayout.compactCoverEdge(in: rowWidth) * (horizontalExpandedCard ? 1 : 0.88)
     }
 
     /// 竖卡以双列展示元数据；横卡保留单列，各缺项整组跳过。
     @ViewBuilder
-    private func metaBlock(twoColumn: Bool = false) -> some View {
+    private func metaBlock(twoColumn: Bool = false, showsCredits: Bool = true) -> some View {
         if twoColumn {
             LazyVGrid(columns: [
                 GridItem(.flexible(), spacing: 10, alignment: .topLeading),
                 GridItem(.flexible(), spacing: 10, alignment: .topLeading)
             ], alignment: .leading, spacing: 6) {
-                metaItems
+                metaItems(showsCredits: showsCredits)
             }
         } else {
             VStack(alignment: .leading, spacing: metaSpacing) {
-                metaItems
+                metaItems(showsCredits: showsCredits)
             }
         }
     }
 
     @ViewBuilder
-    private var metaItems: some View {
+    private func metaItems(showsCredits: Bool) -> some View {
         if let releaseDateText {
             metaItem(titleKey: "game.releaseDate", value: releaseDateText, valueLimit: 1)
         }
         if let clearDateValue {
             metaItem(titleKey: "card.clearedDate", value: clearDateValue, valueLimit: 1)
         }
-        if let developerText {
+        if showsCredits, let developerText {
             metaItem(titleKey: "game.developer", value: developerText, valueLimit: 2)
         }
-        if let publisherText {
+        if showsCredits, let publisherText {
             metaItem(titleKey: "game.publisher", value: publisherText, valueLimit: 2)
         }
         if let genreText {

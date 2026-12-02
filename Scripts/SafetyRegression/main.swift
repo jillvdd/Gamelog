@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 import SwiftData
 import SQLite3
 
@@ -69,6 +70,22 @@ check("Chinese UI dates use localized month", L10n.date(uiDate, date: .long, lan
 check("Japanese UI dates use localized month", L10n.date(uiDate, date: .long, language: "ja").contains("6月"))
 check("Activity cards follow app language", PlayActivity.dayText(uiDate, language: "zh-Hans").contains("月"))
 
+do {
+    let db = try memory()
+    let context = ModelContext(db)
+    let game = Game(name: "Cross-version Switch library", platform: "Switch")
+    context.insert(game)
+    for (platform, value) in [("Switch", 10.0), ("Nintendo Switch", 20.0), ("", 30.0)] {
+        let copy = PhysicalCopy(version: platform, platform: platform, estValueEn: value)
+        context.insert(copy)
+        copy.game = game
+    }
+    try context.save()
+    let ranks = ValueRankings.byPlatform(games: [game], language: "en")
+    check("collectible estimates on old and current Switch names share one ranking row",
+          ranks.count == 1 && ranks.first?.label == "Nintendo Switch" && ranks.first?.value == 60)
+}
+
 
 // Only app-owned abandoned sessions may be removed; active and foreign files survive.
 do {
@@ -126,10 +143,15 @@ for (label, text) in invalids {
     let db = try memory()
     let context = ModelContext(db)
     context.insert(Game(name: "KEEP")); try context.save()
+    let backup = AutoBackup()
+    var replacementStarted = false
+    let replacementObserver = backup.$isReplacingLibrary.sink { if $0 { replacementStarted = true } }
     var rejected = false
-    do { try await AutoBackup().importBackup(fromFile: input, into: context, requestAccess: false) }
+    do { try await backup.importBackup(fromFile: input, into: context, requestAccess: false) }
     catch { rejected = true }
+    replacementObserver.cancel()
     check("preflight rejects \(label)", rejected)
+    check("preflight failure never enters the replacement UI phase: \(label)", !replacementStarted && backup.importProgress == nil)
     check("bad input never changes original library: \(label)", try games(db).map(\.name) == ["KEEP"])
     check("bad input never creates a destructive transaction: \(label)", try ImportTransaction.load(in: AutoBackup.backupDir) == nil)
 }
@@ -179,7 +201,12 @@ do {
     check("holding edit updates recent-edit timestamp", game.lastEditedAt > old)
     let input = root.appendingPathComponent("dates.json")
     _ = try await BackupService.write(to: input, context: context)
-    try await AutoBackup().importBackup(fromFile: input, into: context, requestAccess: false)
+    let backup = AutoBackup()
+    var replacementStates: [Bool] = []
+    let replacementObserver = backup.$isReplacingLibrary.removeDuplicates().sink { replacementStates.append($0) }
+    try await backup.importBackup(fromFile: input, into: context, requestAccess: false)
+    replacementObserver.cancel()
+    check("successful import enters and leaves the replacement UI phase", replacementStates == [false, true, false])
     let restored = try games(db)[0]
     check("completion creation date survives restore", restored.completions[0].createdAt == old)
     check("holding creation date survives restore", restored.copies[0].createdAt == old)
@@ -575,6 +602,97 @@ do {
               && rec.game?.persistentModelID == target.persistentModelID
               && target.reviewTitle == "TargetTitle" && target.reviewBody.isEmpty)
     check("linked demo record isShownAsIgnored returns false", !rec.isShownAsIgnored)
+}
+
+// The startup prompt's selected snapshot must restore its own values, even
+// when an older rolling JSON backup contains exactly the same number of games.
+do {
+    let previousBackupDir = AutoBackup.recoveredBackupDirectory
+    let previousMediaRoot = MediaStore.overrideRoot
+    let backupDir = root.appendingPathComponent("fast-recovery-backups")
+    AutoBackup.recoveredBackupDirectory = backupDir
+    MediaStore.overrideRoot = root.appendingPathComponent("fast-recovery-media")
+    defer {
+        AutoBackup.recoveredBackupDirectory = previousBackupDir
+        MediaStore.overrideRoot = previousMediaRoot
+    }
+    let source = try disk("fast-recovery-source")
+    let sourceContext = ModelContext(source)
+    sourceContext.autosaveEnabled = false
+    let media = Data("sample artwork".utf8)
+    let game = Game(name: "Same game", reviewBody: "Friday review")
+    game.setArtwork(.poster, media)
+    sourceContext.insert(game)
+    try sourceContext.save()
+    let legacy = AutoBackup.backupFileURL
+    _ = try await BackupService.write(to: legacy, context: sourceContext)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)],
+                                          ofItemAtPath: legacy.path)
+    game.reviewBody = "Sunday review"
+    let completion = Completion(platform: "PC", date: .now, degree: "Complete", playtime: 20)
+    completion.game = game
+    sourceContext.insert(completion)
+    try sourceContext.save()
+
+    let snapshotURL = LocalSnapshotBackup.rollingSnapshotURL(in: backupDir)
+    _ = try await LocalSnapshotBackup.writeSnapshot(to: snapshotURL, container: source, context: sourceContext)
+    let selection = EmptyRestoreInfo.find(in: backupDir, legacyURL: legacy)!
+    check("empty-library prompt selects the latest SQLite snapshot", selection.isSnapshot && selection.contents.gameCount == 1)
+    let target = try disk("fast-recovery-target")
+    try await AutoBackup().restoreFromAutoBackup(context: ModelContext(target), selected: selection)
+    let restored = try games(target).first
+    check("restore uses the selected snapshot values and artwork",
+          restored?.reviewBody == "Sunday review" && restored?.completions.first?.playtime == 20
+          && restored?.artwork(.poster) == media)
+
+    game.reviewBody = "Monday review"
+    try sourceContext.save()
+    _ = try await LocalSnapshotBackup.writeSnapshot(to: snapshotURL, container: source, context: sourceContext)
+    let afterReplacement = EmptyRestoreInfo.find(in: backupDir, legacyURL: legacy)
+    check("a new snapshot atomically replaces the previous one", afterReplacement?.date != selection.date)
+    do {
+        try await AutoBackup().restoreFromAutoBackup(context: ModelContext(target), selected: selection)
+        check("superseded confirmation rejected", false)
+    } catch { check("superseded confirmation rejected", true) }
+    check("superseded confirmation leaves existing records alone", try games(target).first?.reviewBody == "Sunday review")
+
+    // iOS can request a fast snapshot on resigning active, independently of the
+    // regular backup's empty-library check.
+    try sourceContext.delete(model: Game.self)
+    try sourceContext.save()
+    let emptySnapshotBytes = try await LocalSnapshotBackup.writeSnapshot(
+        to: snapshotURL, container: source, context: sourceContext
+    )
+    let afterEmptyCapture = try LocalSnapshotBackup.rolling(in: backupDir)
+    check("empty fast snapshot preserves the newest restorable backup",
+          emptySnapshotBytes == 0 && afterEmptyCapture.manifest.gameCount == 1
+          && afterEmptyCapture.manifest.createdAt == afterReplacement?.date)
+
+    try FileManager.default.removeItem(at: snapshotURL)
+    let fallback = EmptyRestoreInfo.find(in: backupDir, legacyURL: legacy)!
+    check("legacy rolling backups remain selectable", !fallback.isSnapshot)
+    try await AutoBackup().restoreFromAutoBackup(context: ModelContext(target), selected: fallback)
+    check("legacy automatic restore uses the selected file", try games(target).first?.reviewBody == "Friday review")
+
+    sourceContext.insert(GameGroup(name: "Group without games"))
+    try sourceContext.save()
+    let groupSnapshotBytes = try await LocalSnapshotBackup.writeSnapshot(
+        to: snapshotURL, container: source, context: sourceContext
+    )
+    let groupSnapshot = try LocalSnapshotBackup.rolling(in: backupDir)
+    check("fast snapshot still accepts a library containing only groups",
+          groupSnapshotBytes > 0 && groupSnapshot.contents.hasContent && groupSnapshot.contents.groupCount == 1)
+
+    try sourceContext.delete(model: GameGroup.self)
+    sourceContext.insert(LinkedAccount(provider: .playstation, externalAccountId: "snapshot-account", displayName: "Snapshot"))
+    try sourceContext.save()
+    let accountSnapshotBytes = try await LocalSnapshotBackup.writeSnapshot(
+        to: snapshotURL, container: source, context: sourceContext
+    )
+    let accountSnapshot = try LocalSnapshotBackup.rolling(in: backupDir)
+    check("fast snapshot still accepts a library containing only accounts",
+          accountSnapshotBytes > 0 && accountSnapshot.contents.hasContent && accountSnapshot.contents.accountCount == 1
+          && accountSnapshot.contents.groupCount == 0 && accountSnapshot.contents.gameCount == 0)
 }
 
 // Reopen in separate processes, rather than pretending an ordinary thrown error

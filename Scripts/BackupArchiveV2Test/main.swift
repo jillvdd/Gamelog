@@ -38,7 +38,19 @@ check(reader.contains("library.json"), "ZIP reader contains library.json")
 check((try? reader.readEntry(named: "media/sample.png")) == storePayload, "STORE round-trip matches byte-for-byte")
 check((try? reader.readEntry(named: "library.json")) == deflatePayload, "DEFLATE round-trip matches byte-for-byte")
 
-// 2. BackupArchiveV2 export + O(1) inspect + dedup + import into isolated container
+let truncatedURL = tempRoot.appendingPathComponent("truncated.zip")
+try Data(Data(contentsOf: zipURL).dropLast(12)).write(to: truncatedURL)
+check((try? ZipArchiveReader(url: truncatedURL)) == nil, "incomplete archive is rejected")
+
+let duplicateURL = tempRoot.appendingPathComponent("duplicate.zip")
+let duplicateWriter = try ZipArchiveWriter(url: duplicateURL)
+try duplicateWriter.addData(storePayload, name: "media/sample.png", compress: false)
+try duplicateWriter.addData(storePayload, name: "media/sample.png", compress: false)
+try duplicateWriter.finish()
+check((try? ZipArchiveReader(url: duplicateURL)) == nil, "ambiguous duplicate archive entries are rejected")
+
+
+// 2. BackupArchiveV2 export + summary preview + dedup + import into isolated container
 let mediaRoot1 = tempRoot.appendingPathComponent("Media1", isDirectory: true)
 MediaStore.overrideRoot = mediaRoot1
 
@@ -90,7 +102,9 @@ let exportResult = try await Task { @MainActor in
 }.value
 check(exportResult.bytes > 0, "v2 export wrote non-empty archive")
 check(BackupArchiveV2.isV2Archive(at: archiveURL), "isV2Archive detects PK header")
-check(!BackupArchiveV2.isV2Archive(at: zipURL) || true, "isV2Archive runs safely")
+let nonArchiveURL = tempRoot.appendingPathComponent("not-an-archive.json")
+try Data("{}".utf8).write(to: nonArchiveURL)
+check(!BackupArchiveV2.isV2Archive(at: nonArchiveURL), "v2 detection excludes legacy JSON")
 
 let preview = try BackupArchiveV2.inspect(at: archiveURL)
 check(preview.manifest.formatVersion == 2, "manifest.formatVersion == 2")
@@ -140,6 +154,27 @@ try FileManager.default.createDirectory(at: staging2, withIntermediateDirectorie
 let staged2 = try BackupArchiveV2.stageAndValidate(from: archiveURL, stagingDir: staging2)
 check(staged2.reusedMediaCount == 2, "populated MediaStore reuses 2 media files")
 
+let damagedHash = MediaStore.sha256Hex(pngA)
+let damagedURL = MediaStore.url(for: damagedHash)!
+try Data("damaged local image".utf8).write(to: damagedURL)
+let stagingRepair = tempRoot.appendingPathComponent("repair", isDirectory: true)
+try FileManager.default.createDirectory(at: stagingRepair, withIntermediateDirectories: true)
+let stagedRepair = try BackupArchiveV2.stageAndValidate(from: archiveURL, stagingDir: stagingRepair)
+check(stagedRepair.reusedMediaCount == 1, "restore only reuses media with intact bytes")
+let repairedCount = try BackupArchiveV2.commitStagedMedia(stagedRepair.mediaMap)
+check(repairedCount == 1 && MediaStore.data(for: damagedHash) == pngA, "restore repairs the damaged local image from the archive")
+
+let oldArchive = try Data(contentsOf: archiveURL)
+try Data("damaged source image".utf8).write(to: damagedURL)
+do {
+    _ = try await BackupArchiveV2.export(to: archiveURL, context: ModelContext(targetContainer))
+    check(false, "export must reject damaged original media")
+} catch {
+    check((try? Data(contentsOf: archiveURL)) == oldArchive, "a failed export preserves the previous backup")
+}
+try pngA.write(to: damagedURL)
+
+
 // 3. v1 JSON compatibility check (encode -> decode -> applyDTO)
 let v1Data = try await MainActor.run {
     let ctx = ModelContext(sourceContainer)
@@ -155,6 +190,61 @@ await MainActor.run {
     let ctx = ModelContext(v1Container)
     let games = (try? ctx.fetch(FetchDescriptor<Game>())) ?? []
     check(games.count == 2, "v1 JSON compatibility imported 2 games")
+}
+
+// Optional I/O benchmark with 1 GiB of distinct synthetic media. Run the
+// compiled test with GAMELOG_TEST_LARGE_BACKUP=1 and an isolated test home.
+if ProcessInfo.processInfo.environment["GAMELOG_TEST_LARGE_BACKUP"] == "1" {
+    guard let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"],
+          home.contains("isolated-home"),
+          URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
+            == URL(fileURLWithPath: home).resolvingSymlinksInPath() else {
+        fatalError("large backup benchmark requires an isolated test home")
+    }
+    UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+    AutoBackup.recoveredBackupDirectory = tempRoot.appendingPathComponent("LargeBackups")
+    defer { AutoBackup.recoveredBackupDirectory = nil }
+    MediaStore.overrideRoot = tempRoot.appendingPathComponent("LargeMediaSource")
+    let largeSource = try ModelContainer(for: schema, configurations: [
+        ModelConfiguration(url: tempRoot.appendingPathComponent("LargeSource.store"))
+    ])
+    let largeSourceContext = ModelContext(largeSource)
+    let mediaCount = 64
+    let mediaSize = 16 * 1024 * 1024
+    var expectedHashes = Set<String>()
+    for index in 0..<mediaCount {
+        try autoreleasepool {
+            let game = Game(name: "Synthetic game \(index)", reviewBody: "Review \(index)")
+            let bytes = Data(repeating: UInt8(index), count: mediaSize)
+            let hash = try MediaStore.put(bytes)
+            game.coverHash = hash
+            largeSourceContext.insert(game)
+            expectedHashes.insert(hash)
+        }
+    }
+    try largeSourceContext.save()
+    let largeArchive = tempRoot.appendingPathComponent("Large.gamelogbackup")
+    let start = ContinuousClock.now
+    let result = try await BackupArchiveV2.export(to: largeArchive, context: largeSourceContext)
+    let exported = ContinuousClock.now
+    MediaStore.overrideRoot = tempRoot.appendingPathComponent("LargeMediaTarget")
+    let largeTarget = try ModelContainer(for: schema, configurations: [
+        ModelConfiguration(url: tempRoot.appendingPathComponent("LargeTarget.store"))
+    ])
+    try await AutoBackup().importBackup(fromFile: largeArchive, into: ModelContext(largeTarget), requestAccess: false)
+    let restored = ContinuousClock.now
+    let restoredGames = try ModelContext(largeTarget).fetch(FetchDescriptor<Game>())
+    let restoredHashes = Set(restoredGames.compactMap(\.coverHash))
+    check(restoredGames.count == mediaCount && restoredHashes == expectedHashes
+          && restoredGames.allSatisfy { $0.reviewBody.hasPrefix("Review ") },
+          "large archive restores all games, reviews and media references")
+    for hash in expectedHashes {
+        let intact = autoreleasepool {
+            MediaStore.data(for: hash).map { MediaStore.sha256Hex($0) == hash } ?? false
+        }
+        check(intact, "large archive restores bytes for \(hash.prefix(12))")
+    }
+    print("Large archive bytes: \(result.bytes); export: \(start.duration(to: exported)); restore: \(exported.duration(to: restored))")
 }
 
 print("BackupArchiveV2Test: \(passed) PASS / \(failed) FAIL")

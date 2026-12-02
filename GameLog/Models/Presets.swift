@@ -28,6 +28,21 @@ enum Presets {
         "其他"
     ]
 
+    static let platformRenames = ["Switch": "Nintendo Switch", "Switch 2": "Nintendo Switch 2"]
+    private static let knownPlatformNames = Set(platforms + Array(platformRenames.keys) + ["手机", "掌机"])
+
+    static func canonicalPlatform(_ value: String) -> String { platformRenames[value] ?? value }
+
+    /// 游戏主平台允许自定义名称。仅当逗号分隔的每一项都是已知平台时，才作为多平台处理。
+    static func gamePlatforms(from value: String) -> [String] {
+        guard !value.isEmpty else { return [] }
+        let names = value.components(separatedBy: ",").map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard names.count > 1, names.allSatisfy(knownPlatformNames.contains) else { return [value] }
+        return names
+    }
+
     static let degrees = [
         "主线通关", "全支线", "全结局", "全收集/白金", "多周目", "速通", "其他"
     ]
@@ -40,14 +55,11 @@ enum Presets {
 
     /// 仅收录需要翻译的词条；语言中性的预设（PC、Nintendo Switch、FC/NES 等）不在表里，直接原样显示。
     /// 「手机」「掌机」已从预设选项移除，但保留词条用于翻译历史数据，且自动化测试断言依赖它们。
-    /// Switch 旧名兜底：2026-08-13 平台改名（Switch → Nintendo Switch）后，历史数据/旧备份存的是旧名，仍映射成新名显示。
     private static let localized: [PresetCategory: [String: LocalizedPreset]] = [
         .platform: [
             "手机": .init(zh: "手机", ja: "スマホ", en: "Mobile"),
             "掌机": .init(zh: "掌机", ja: "携帯機", en: "Handheld"),
             "其他": .init(zh: "其他", ja: "その他", en: "Other"),
-            "Switch": .init(zh: "Nintendo Switch", ja: "Nintendo Switch", en: "Nintendo Switch"),
-            "Switch 2": .init(zh: "Nintendo Switch 2", ja: "Nintendo Switch 2", en: "Nintendo Switch 2"),
         ],
         .degree: [
             "主线通关": .init(zh: "主线通关", ja: "メインクリア", en: "Main Story"),
@@ -61,12 +73,12 @@ enum Presets {
     ]
 
     /// 平台展示排序唯一源：预设按世代倒序（即 `platforms` 数组顺序），预设外的自定义值按 canonical 字典序排在最后。
-    /// 传入去重后的原始字符串集合即可；空值被过滤。
+    /// 旧平台名先归入现行平台，再过滤空值和去重。
     static func ordered(_ platforms: [String]) -> [String] {
         let order = Dictionary(
             uniqueKeysWithValues: Self.platforms.enumerated().map { ($0.element, $0.offset) }
         )
-        let unique = Set(platforms.filter { !$0.isEmpty })
+        let unique = Set(platforms.filter { !$0.isEmpty }.map(canonicalPlatform))
         return unique.sorted { a, b in
             switch (order[a], order[b]) {
             case (nil, nil): return a < b
@@ -79,7 +91,8 @@ enum Presets {
 
     /// 展示本地化：预设值返回当前语言文案；自定义值原样返回。
     static func display(_ value: String, category: PresetCategory, language: String) -> String {
-        guard let entry = localized[category]?[value] else { return value }
+        let name = category == .platform ? canonicalPlatform(value) : value
+        guard let entry = localized[category]?[name] else { return name }
         switch language {
         case "ja": return entry.ja
         case "en": return entry.en

@@ -6,6 +6,26 @@ import AppKit
 #endif
 
 @main
+private enum GameLogLaunch {
+    @MainActor
+    static func main() {
+        #if DEBUG && os(macOS)
+        // A test root redirects files and credentials, but UserDefaults follows the bundle ID.
+        if StoreLocation.hasTestRootArgument {
+            guard let bundleID = Bundle.main.bundleIdentifier, bundleID != "com.abcleg.GameLog" else {
+                fputs("GameLog: --gamelog-test-root requires a separate PRODUCT_BUNDLE_IDENTIFIER, such as com.abcleg.GameLog.mac-review.\n", stderr)
+                exit(EXIT_FAILURE)
+            }
+            guard StoreLocation.testRootDirectory != nil else {
+                fputs("GameLog: --gamelog-test-root requires a directory path.\n", stderr)
+                exit(EXIT_FAILURE)
+            }
+        }
+        #endif
+        GameLogApp.main()
+    }
+}
+
 struct GameLogApp: App {
     @AppStorage("appLanguage") private var languageCode = AppLanguage.chinese.localeCode
     #if os(macOS)
@@ -168,9 +188,7 @@ struct GameLogApp: App {
 
 private extension StartupRecoveryStore {
     static var appStore: StartupRecoveryStore {
-        StartupRecoveryStore(root: StoreLocation.appSupportDirectory
-            .appendingPathComponent("GameLog", isDirectory: true)
-            .appendingPathComponent("RecoveredLibraries", isDirectory: true))
+        StartupRecoveryStore(root: StoreLocation.recoveredLibrariesDirectory)
     }
 }
 
@@ -364,11 +382,11 @@ private struct StartupContainerView<Content: View>: View {
     private func chooseBackup() {
         #if os(macOS)
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes = [.gamelogBackup, .json]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url { startup.restore(from: url) }
         #else
-        DocumentPicker.present(types: [.json], onPicked: { startup.restore(from: $0) })
+        DocumentPicker.present(types: [.gamelogBackup, .json], onPicked: { startup.restore(from: $0) })
         #endif
     }
 

@@ -919,7 +919,13 @@ struct SettingsView: View {
         let dir = AutoBackup.backupDir
         let lang = language
         Task { @MainActor in
-            let freed = await StorageMaintenance.cleanup(container: container, backupDir: dir)
+            let freed: Int64
+            do {
+                freed = try await StorageMaintenance.cleanup(container: container, backupDir: dir)
+            } catch {
+                storageCleanupMessage = L10n.tr("settings.storageCleanDeferred", lang: lang)
+                return
+            }
             let audit = await StorageMaintenance.audit(container: container, backupDir: dir)
             reclaimableStorageBytes = audit.totalReclaimableBytes
             cacheSizeBytes = CacheCleaner.diskSize()

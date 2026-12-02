@@ -88,6 +88,8 @@ struct LinkSettingsView: View {
     @State private var isExporting = false
     /// 是否显示「从自动备份恢复」确认。
     @State private var showingAutoRestoreConfirm = false
+    @State private var autoRestoreSelection: EmptyRestoreInfo?
+    @State private var isCheckingAutoBackup = false
 
     var body: some View {
         NavigationStack {
@@ -183,10 +185,12 @@ struct LinkSettingsView: View {
         .platformConfirmDialog(
             L10n.tr("backup.restoreTitle", lang: language),
             isPresented: $showingAutoRestoreConfirm,
-            message: L10n.tr("backup.autobackupRestoreConfirm", lang: language),
+            message: automaticRestoreMessage,
             cancelTitle: L10n.tr("common.cancel", lang: language),
             actions: [
-                ConfirmAction(title: L10n.tr("backup.restoreAction", lang: language), isDestructive: true) { restoreFromAutoBackup() }
+                ConfirmAction(title: L10n.tr("backup.restoreAction", lang: language), isDestructive: true) { [selected = autoRestoreSelection] in
+                    if let selected { restoreFromAutoBackup(selected) }
+                }
             ]
         )
     }
@@ -397,7 +401,8 @@ struct LinkSettingsView: View {
             WrappingLayout(spacing: 8, lineSpacing: 8) {
                 Button(L10n.tr("backup.backupNow", lang: language)) { backupNow() }
                     .appStandardButton()
-                Button(L10n.tr("backup.autobackupRestore", lang: language)) { showingAutoRestoreConfirm = true }
+                Button(L10n.tr("backup.autobackupRestore", lang: language)) { promptForAutomaticRestore() }
+                .disabled(isCheckingAutoBackup)
                     .appStandardButton()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -423,7 +428,8 @@ struct LinkSettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #else
             Button(L10n.tr("backup.backupNow", lang: language)) { backupNow() }
-            Button(L10n.tr("backup.autobackupRestore", lang: language)) { showingAutoRestoreConfirm = true }
+            Button(L10n.tr("backup.autobackupRestore", lang: language)) { promptForAutomaticRestore() }
+                .disabled(isCheckingAutoBackup)
             // iOS：导出分享单由 prepareBackupShare 直接以 UIKit 呈现（不走 SwiftUI sheet，
             // 规避 sheet 首次弹出为空白、需先弹其他窗「预热」的问题）。
             Button(L10n.tr("backup.export", lang: language)) { prepareBackupShare() }
@@ -558,14 +564,8 @@ struct LinkSettingsView: View {
         return "GameLog-backup-\(formatter.string(from: Date())).gamelogbackup"
     }
 
-    /// 导出统一路径：v2 `.gamelogbackup` ZIP64 归档（manifest + library.json + SHA-256 去重无损原图）。
-    /// `atomic`=false 供 NSSavePanel 目标直写：powerbox 只授权选定文件本身，同目录临时件会被拒。
-    private func streamExportBackup(to url: URL, atomic: Bool = true) async throws {
-        _ = try await BackupArchiveV2.export(to: url, context: context, atomic: atomic)
-    }
-
     /// 起后台导出任务：期间按钮禁用 + 「正在导出」状态，完成/失败回填文案。
-    private func startStreamingExport(to url: URL, atomic: Bool = true,
+    private func startStreamingExport(to url: URL,
                                       onDone: @escaping @MainActor () -> Void = {}) {
         isExporting = true
         statusMessage = L10n.tr("backup.exporting", lang: language)
@@ -573,7 +573,7 @@ struct LinkSettingsView: View {
         Task { @MainActor in
             defer { isExporting = false }
             do {
-                try await streamExportBackup(to: url, atomic: atomic)
+                _ = try await BackupArchiveV2.export(to: url, context: context)
                 onDone()
             } catch {
                 NSLog("GameLog export failed: %@", String(describing: error))
@@ -591,7 +591,7 @@ struct LinkSettingsView: View {
         panel.nameFieldStringValue = backupFileName()
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        startStreamingExport(to: url, atomic: false) {
+        startStreamingExport(to: url) {
             statusMessage = L10n.tr("backup.exportDone", lang: language)
         }
     }
@@ -699,14 +699,36 @@ struct LinkSettingsView: View {
         }
     }
 
-    private func restoreFromAutoBackup() {
+    private var automaticRestoreMessage: String {
+        let prompt = L10n.tr("backup.autobackupRestoreConfirm", lang: language)
+        guard let autoRestoreSelection else { return prompt }
+        return prompt + "\n" + autoRestoreSelection.dateMessage(language: language)
+    }
+
+    private func promptForAutomaticRestore() {
+        guard !isCheckingAutoBackup else { return }
+        isCheckingAutoBackup = true
+        Task { @MainActor in
+            defer { isCheckingAutoBackup = false }
+            guard let selected = await AutoBackup.findAutomaticBackup() else {
+                statusMessage = L10n.tr("backup.noBackupYet", lang: language)
+                return
+            }
+            autoRestoreSelection = selected
+            showingAutoRestoreConfirm = true
+        }
+    }
+
+    private func restoreFromAutoBackup(_ selected: EmptyRestoreInfo) {
         // 统一入口是 async：包 Task，后台重建期间主线程不卡，完成后回填状态。
         // 进度遮罩由根容器按 importProgress 自动呈现。
         let context = context
         Task { @MainActor in
             do {
-                try await AutoBackup.shared.restoreFromAutoBackup(context: context) { _ in }
+                try await AutoBackup.shared.restoreFromAutoBackup(context: context, selected: selected)
                 statusMessage = L10n.tr("backup.restoreDone", lang: language)
+            } catch ImportError.automaticBackupChanged {
+                statusMessage = L10n.tr("backup.automaticBackupChanged", lang: language)
             } catch {
                 statusMessage = L10n.tr("backup.restoreFailed", lang: language)
             }

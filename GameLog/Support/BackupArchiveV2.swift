@@ -77,7 +77,9 @@ enum BackupArchiveV2 {
         let reader = try ZipArchiveReader(url: url)
         let manifestData = try reader.readEntry(named: "manifest.json")
         let manifest = try JSONDecoder().decode(Manifest.self, from: manifestData)
-        guard manifest.formatVersion == formatVersion else {
+        guard manifest.formatVersion == formatVersion, manifest.gameCount >= 0, manifest.groupCount >= 0,
+              manifest.accountCount >= 0, manifest.recordCount >= 0,
+              manifest.mediaCount >= 0, manifest.totalMediaBytes >= 0 else {
             throw BackupValidation.fail("manifest.formatVersion")
         }
         return ArchivePreview(manifest: manifest, fileSize: fileSize)
@@ -89,6 +91,8 @@ enum BackupArchiveV2 {
                        canCapture: @MainActor () -> Bool = { true }) async throws -> BackupService.Result {
         let container = context.container
         if !alreadyLocked { await LibraryIOGate.shared.acquire() }
+        LibraryIOGate.shared.beginBackupRead()
+        defer { LibraryIOGate.shared.endBackupRead() }
         let capturedGeneration = LibraryIOGate.shared.generation
         let customization = UserCustomization.rawCustomizationSnapshot()
         let preferences = UserCustomization.capturePreferences()
@@ -160,6 +164,12 @@ enum BackupArchiveV2 {
 
         let libraryData = try reader.readEntry(named: "library.json")
         let payload = try JSONDecoder().decode(LibraryPayloadV2.self, from: libraryData)
+        guard payload.version == formatVersion, payload.exportedAt == manifest.exportedAt,
+              payload.games.count == manifest.gameCount, payload.groups.count == manifest.groupCount,
+              (payload.accounts?.count ?? 0) == manifest.accountCount,
+              (payload.records?.count ?? 0) == manifest.recordCount else {
+            throw BackupValidation.fail("backup summary does not match library")
+        }
         guard BackupValidation.hasContent(games: payload.games.count, groups: payload.groups,
                                           accounts: payload.accounts, records: payload.records) else {
             throw ImportError.emptyBackup
@@ -189,13 +199,22 @@ enum BackupArchiveV2 {
         for entry in reader.entryNames where entry.hasPrefix("media/") {
             let fileName = String(entry.dropFirst("media/".count))
             let hash = (fileName as NSString).deletingPathExtension
-            if !hash.isEmpty { entryByHash[hash] = entry }
+            guard MediaStore.isValidHash(hash), !fileName.contains("/"), entryByHash[hash] == nil else {
+                throw BackupValidation.fail("invalid or duplicate media entry")
+            }
+            entryByHash[hash] = entry
+        }
+
+        // Older writers could include extra images beyond the six-photo limit.
+        guard requiredHashes.isSubset(of: entryByHash.keys), manifest.mediaCount == entryByHash.count else {
+            throw BackupValidation.fail("backup media list does not match library")
         }
 
         var mediaMap: [String: URL] = [:]
         var reusedCount = 0
         for hash in requiredHashes {
-            if let existing = MediaStore.url(for: hash) {
+            if let existing = MediaStore.url(for: hash),
+               (try? MediaStore.matchesHash(at: existing, hash: hash)) == true {
                 mediaMap[hash] = existing
                 reusedCount += 1
                 continue
@@ -203,15 +222,16 @@ enum BackupArchiveV2 {
             guard let entryName = entryByHash[hash] else {
                 throw BackupValidation.fail("missing media \(hash)")
             }
-            let data = try reader.readEntry(named: entryName)
-            let actualHash = MediaStore.sha256Hex(data)
-            guard actualHash == hash else {
-                throw BackupValidation.fail("sha256 mismatch for \(hash)")
+            mediaMap[hash] = try autoreleasepool {
+                let data = try reader.readEntry(named: entryName)
+                guard MediaStore.sha256Hex(data) == hash else {
+                    throw BackupValidation.fail("sha256 mismatch for \(hash)")
+                }
+                let ext = MediaStore.imageExtension(for: data)
+                let stagedURL = stagingDir.appendingPathComponent("\(hash).\(ext)")
+                try data.write(to: stagedURL, options: .atomic)
+                return stagedURL
             }
-            let ext = MediaStore.imageExtension(for: data)
-            let stagedURL = stagingDir.appendingPathComponent("\(hash).\(ext)")
-            try data.write(to: stagedURL, options: .atomic)
-            mediaMap[hash] = stagedURL
         }
 
         return StagedImport(payload: payload, mediaMap: mediaMap, reusedMediaCount: reusedCount)
@@ -221,9 +241,11 @@ enum BackupArchiveV2 {
     static func commitStagedMedia(_ mediaMap: [String: URL]) throws -> Int {
         var imported = 0
         for (hash, stagedURL) in mediaMap {
-            if MediaStore.exists(hash) { continue }
-            let data = try Data(contentsOf: stagedURL)
-            _ = try MediaStore.put(data)
+            if MediaStore.url(for: hash) == stagedURL { continue }
+            try autoreleasepool {
+                let data = try Data(contentsOf: stagedURL)
+                try MediaStore.installArchiveMedia(data, expectedHash: hash)
+            }
             imported += 1
         }
         return imported
@@ -270,11 +292,11 @@ enum BackupArchiveV2 {
 
     // MARK: - 内部写入
 
-    private static func writeArchive(to url: URL, atomic: Bool, modelContainer: ModelContainer,
+    static func writeArchive(to url: URL, atomic: Bool, modelContainer: ModelContainer,
                                      appVersion: String,
                                      username: String?, avatarData: Data?, iconData: Data?,
                                      bannerTitle: String?, bannerSubtitle: String?, bannerBackgroundData: Data?,
-                                     preferences: BackupPreferences,
+                                     preferences: BackupPreferences?,
                                      shouldCommit: () -> Bool) throws -> Int {
         let context = ModelContext(modelContainer)
         var mediaQueue: [(entryName: String, source: MediaSource)] = []
@@ -292,15 +314,20 @@ enum BackupArchiveV2 {
             return hash
         }
 
-        func registerStored(hash: String?, legacyData: Data?) -> String? {
-            if let hash, !hash.isEmpty, let fileURL = MediaStore.url(for: hash) {
-                if queuedHashes.insert(hash).inserted {
-                    totalMediaBytes += MediaStore.size(for: hash)
-                    mediaQueue.append(("media/\(hash).\(fileURL.pathExtension)", .file(fileURL)))
-                }
+        func registerStored(hash: String?, legacyData: Data?) throws -> String? {
+            guard let hash, !hash.isEmpty else { return registerMemory(legacyData) }
+            if queuedHashes.contains(hash) { return hash }
+            if let fileURL = MediaStore.url(for: hash),
+               (try? MediaStore.matchesHash(at: fileURL, hash: hash)) == true {
+                queuedHashes.insert(hash)
+                totalMediaBytes += MediaStore.size(for: hash)
+                mediaQueue.append(("media/\(hash).\(fileURL.pathExtension)", .file(fileURL)))
                 return hash
             }
-            return registerMemory(legacyData)
+            if let legacyData, MediaStore.sha256Hex(legacyData) == hash {
+                return registerMemory(legacyData)
+            }
+            throw BackupValidation.fail("missing or damaged media \(hash)")
         }
 
         let customizationDTO = CustomizationV2DTO(
@@ -325,11 +352,11 @@ enum BackupArchiveV2 {
         gameDTOs.reserveCapacity(games.count)
 
         for game in games {
-            let copyDTOs: [CopyDTO] = game.copies.map { copy in
+            let copyDTOs: [CopyDTO] = try game.copies.map { copy in
                 var hashes: [String] = []
                 if !copy.imageHashes.isEmpty {
                     for h in copy.imageHashes {
-                        if let resolved = registerStored(hash: h, legacyData: nil) {
+                        if let resolved = try registerStored(hash: h, legacyData: nil) {
                             hashes.append(resolved)
                         }
                     }
@@ -395,11 +422,11 @@ enum BackupArchiveV2 {
                 localId: game.localId,
                 isAutoCreated: game.isAutoCreated,
                 versionTypeRaw: game.versionTypeRaw,
-                coverHash: registerStored(hash: game.coverHash, legacyData: game.coverData),
-                squareHash: registerStored(hash: game.squareHash, legacyData: game.squareData),
-                landscapeHash: registerStored(hash: game.landscapeHash, legacyData: game.landscapeData),
-                heroHash: registerStored(hash: game.heroHash, legacyData: game.heroData),
-                logoHash: registerStored(hash: game.logoHash, legacyData: game.logoData)
+                coverHash: try registerStored(hash: game.coverHash, legacyData: game.coverData),
+                squareHash: try registerStored(hash: game.squareHash, legacyData: game.squareData),
+                landscapeHash: try registerStored(hash: game.landscapeHash, legacyData: game.landscapeData),
+                heroHash: try registerStored(hash: game.heroHash, legacyData: game.heroData),
+                logoHash: try registerStored(hash: game.logoHash, legacyData: game.logoData)
             ))
         }
 
@@ -467,7 +494,7 @@ enum BackupArchiveV2 {
                 throw CancellationError()
             }
             if let tempURL {
-                _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
+                try AtomicFile.commit(tempURL, to: url)
             }
         } catch {
             if let tempURL { try? FileManager.default.removeItem(at: tempURL) }

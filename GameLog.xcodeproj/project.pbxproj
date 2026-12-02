@@ -18,12 +18,12 @@
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
         200000000000000000000001 = {
             isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-            membershipExceptions = ("Resources/Info-iOS.plist");
+            membershipExceptions = ("Resources/Info-iOS.plist", "Resources/Info-macOS.plist");
             target = 100000000000000000000004;
         };
         200000000000000000000002 = {
             isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-            membershipExceptions = ("Resources/Info-iOS.plist");
+            membershipExceptions = ("Resources/Info-iOS.plist", "Resources/Info-macOS.plist");
             target = 100000000000000000000014;
         };
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */

@@ -1,8 +1,9 @@
+import Darwin
 import Foundation
 import SwiftData
 
 /// Fast local SQLite snapshot backups sharing immutable `MediaStore` files.
-/// Writes metadata snapshots in ~15–40 ms instead of re-encoding 1.3 GB JSON on every edit.
+/// Copies the committed SQLite store and records the shared media it needs.
 enum LocalSnapshotBackup {
     struct Manifest: Codable, Sendable {
         let formatVersion: Int
@@ -10,6 +11,9 @@ enum LocalSnapshotBackup {
         let gameCount: Int
         let accountCount: Int
         let hasAccountsKey: Bool
+        var groupCount: Int? = nil
+        var recordCount: Int? = nil
+        var storeFilename: String? = nil
         let mediaHashes: [String]
         let username: String?
         let avatarHash: String?
@@ -28,54 +32,91 @@ enum LocalSnapshotBackup {
         snapshotsRoot(in: backupDir).appendingPathComponent("rolling", isDirectory: true)
     }
 
-    static func latestRollingContents(in backupDir: URL) -> BackupFileContents? {
-        let manifestURL = rollingSnapshotURL(in: backupDir).appendingPathComponent("manifest.json")
-        guard let data = try? Data(contentsOf: manifestURL),
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else {
-            return nil
+    struct Rolling: Sendable {
+        let store: URL
+        let manifest: Manifest
+
+        var contents: BackupFileContents {
+            BackupFileContents(gameCount: manifest.gameCount, accountCount: manifest.accountCount,
+                               hasAccountsKey: manifest.hasAccountsKey, groupCount: manifest.groupCount ?? 0,
+                               recordCount: manifest.recordCount ?? 0)
         }
-        return BackupFileContents(
-            gameCount: manifest.gameCount,
-            accountCount: manifest.accountCount,
-            hasAccountsKey: manifest.hasAccountsKey
-        )
     }
 
-    static func referencedMediaHashes(in backupDir: URL) -> Set<String> {
+    static func rolling(in backupDir: URL) throws -> Rolling {
+        let directory = rollingSnapshotURL(in: backupDir)
+        let manifest = try readManifest(in: directory)
+        let stores = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        let candidates = try stores.filter { url in
+            let matches = manifest.storeFilename.map { $0 == url.lastPathComponent } ?? (url.pathExtension == "store")
+            guard matches else { return false }
+            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        }
+        guard candidates.count == 1 else { throw ImportError.backupUnreadable }
+        return Rolling(store: candidates[0], manifest: manifest)
+    }
+
+    private static func readManifest(in directory: URL) throws -> Manifest {
+        let data = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        guard manifest.formatVersion == 2,
+              manifest.gameCount >= 0, manifest.accountCount >= 0,
+              (manifest.groupCount ?? 0) >= 0, (manifest.recordCount ?? 0) >= 0 else {
+            throw ImportError.backupUnreadable
+        }
+        return manifest
+    }
+
+    static func referencedMediaHashes(in backupDir: URL) throws -> Set<String> {
         let root = snapshotsRoot(in: backupDir)
-        guard let dirs = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else {
+        let directories: [URL]
+        do {
+            directories = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                                                                       options: [.skipsHiddenFiles])
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return []
         }
         var result = Set<String>()
-        let decoder = JSONDecoder()
-        for dir in dirs {
-            let manifestURL = dir.appendingPathComponent("manifest.json")
-            guard let data = try? Data(contentsOf: manifestURL),
-                  let manifest = try? decoder.decode(Manifest.self, from: data) else { continue }
+        for directory in directories where try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+            let manifest = try readManifest(in: directory)
             result.formUnion(manifest.mediaHashes)
-            if let h = manifest.avatarHash { result.insert(h) }
-            if let h = manifest.iconHash { result.insert(h) }
-            if let h = manifest.bannerBackgroundHash { result.insert(h) }
+            result.formUnion([manifest.avatarHash, manifest.iconHash, manifest.bannerBackgroundHash].compactMap { $0 })
         }
         return result
     }
 
     @MainActor
-    static func writeSnapshot(to targetDir: URL, container: ModelContainer, context: ModelContext) async throws -> Int {
+    static func writeSnapshot(to targetDir: URL, container: ModelContainer, context: ModelContext,
+                              canCapture: @MainActor () -> Bool = { true }) async throws -> Int {
+        await LibraryIOGate.shared.acquire()
+        defer { LibraryIOGate.shared.release() }
+        guard canCapture() else { throw CancellationError() }
+        guard let config = container.configurations.first, !config.isStoredInMemoryOnly else { return 0 }
+        let storeURL = config.url
+        if context.hasChanges { BackupDirty.mark(); try context.save() }
+        let games = try context.fetch(FetchDescriptor<Game>())
+        let contents = BackupFileContents(
+            gameCount: games.count,
+            accountCount: try context.fetchCount(FetchDescriptor<LinkedAccount>()),
+            hasAccountsKey: true,
+            groupCount: try context.fetchCount(FetchDescriptor<GameGroup>()),
+            recordCount: try context.fetchCount(FetchDescriptor<ExternalGameRecord>())
+        )
+        // The iOS background capture also reaches this path without the regular backup's empty-library guard.
+        guard contents.hasContent else { return 0 }
+
         let fm = FileManager.default
         try fm.createDirectory(at: targetDir.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         let rawCustom = UserCustomization.rawCustomizationSnapshot()
         let prefs = UserCustomization.capturePreferences()
-        let games = try context.fetch(FetchDescriptor<Game>())
-        let accountsCount = try context.fetchCount(FetchDescriptor<LinkedAccount>())
         var mediaHashes = Set<String>()
         for g in games {
             for kind in ArtworkKind.allCases {
                 if let h = g.artworkHash(kind) { mediaHashes.insert(h) }
             }
-            for c in g.copies { mediaHashes.formUnion(c.imageHashes) }
         }
+        for copy in try context.fetch(FetchDescriptor<PhysicalCopy>()) { mediaHashes.formUnion(copy.imageHashes) }
         let avatarHash = try rawCustom.avatarData.map { try MediaStore.put($0) }
         let iconHash = try rawCustom.iconData.map { try MediaStore.put($0) }
         let bannerHash = try rawCustom.bannerBackgroundData.map { try MediaStore.put($0) }
@@ -83,9 +124,12 @@ enum LocalSnapshotBackup {
         let manifest = Manifest(
             formatVersion: 2,
             createdAt: .now,
-            gameCount: games.count,
-            accountCount: accountsCount,
-            hasAccountsKey: true,
+            gameCount: contents.gameCount,
+            accountCount: contents.accountCount,
+            hasAccountsKey: contents.hasAccountsKey,
+            groupCount: contents.groupCount,
+            recordCount: contents.recordCount,
+            storeFilename: storeURL.lastPathComponent,
             mediaHashes: Array(mediaHashes).sorted(),
             username: rawCustom.username,
             avatarHash: avatarHash,
@@ -96,10 +140,6 @@ enum LocalSnapshotBackup {
             preferences: prefs
         )
 
-        guard let storeURL = container.configurations.first?.url,
-              !container.configurations.first!.isStoredInMemoryOnly else {
-            return 0
-        }
         let tempDir = targetDir.deletingLastPathComponent()
             .appendingPathComponent(".snap-tmp-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -113,9 +153,12 @@ enum LocalSnapshotBackup {
         }.value
 
         if fm.fileExists(atPath: targetDir.path) {
-            try fm.removeItem(at: targetDir)
+            guard renameatx_np(AT_FDCWD, snap.directory.path, AT_FDCWD, targetDir.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } else {
+            try fm.moveItem(at: snap.directory, to: targetDir)
         }
-        try fm.moveItem(at: snap.directory, to: targetDir)
         let storeBytes = (try? targetDir.appendingPathComponent(storeURL.lastPathComponent)
             .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         return storeBytes

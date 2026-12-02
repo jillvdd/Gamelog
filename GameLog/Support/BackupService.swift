@@ -9,6 +9,8 @@ enum BackupService {
     static func write(to url: URL, context: ModelContext, alreadyLocked: Bool = false, canCapture: @MainActor () -> Bool = { true }) async throws -> Result {
         let container = context.container
         if !alreadyLocked { await LibraryIOGate.shared.acquire() }
+        LibraryIOGate.shared.beginBackupRead()
+        defer { LibraryIOGate.shared.endBackupRead() }
         let capturedGeneration = LibraryIOGate.shared.generation
         let customization = UserCustomization.rawCustomizationSnapshot()
         let preferences = UserCustomization.capturePreferences()

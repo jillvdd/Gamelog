@@ -14,15 +14,36 @@ import AppKit
 /// iOS 是沙盒应用，默认路径本来就专属，保持不动（`Prepare` 不参与 iOS 启动链）。
 enum StoreLocation {
 
+    #if DEBUG
+    private static var testRootArgumentIndex: Int? {
+        ProcessInfo.processInfo.arguments.firstIndex {
+            $0 == "--gamelog-test-root" || $0 == "-gamelog-test-root"
+        }
+    }
+
+    static var hasTestRootArgument: Bool { testRootArgumentIndex != nil }
+
+    static var testRootDirectory: URL? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = testRootArgumentIndex, index + 1 < arguments.count else { return nil }
+        let path = arguments[index + 1]
+        guard !path.isEmpty, !path.hasPrefix("-") else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+    #endif
+
     static var appSupportDirectory: URL {
         #if DEBUG
-        let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(where: { $0 == "--gamelog-test-root" || $0 == "-gamelog-test-root" }), index + 1 < arguments.count {
-            return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
-                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        if let testRootDirectory {
+            return testRootDirectory.appendingPathComponent("Library/Application Support", isDirectory: true)
         }
         #endif
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
+    static var recoveredLibrariesDirectory: URL {
+        appSupportDirectory.appendingPathComponent("GameLog", isDirectory: true)
+            .appendingPathComponent("RecoveredLibraries", isDirectory: true)
     }
 
     /// 旧版全局默认库（macOS 迁移来源）。
