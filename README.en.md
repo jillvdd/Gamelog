@@ -11,7 +11,7 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 <p>
   <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
-  <img src="https://img.shields.io/badge/Release-beta_3.10-0A84FF?style=flat-square" alt="beta 3.10" />
+  <img src="https://img.shields.io/badge/Release-beta_3.11-0A84FF?style=flat-square" alt="beta 3.11" />
   <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
@@ -81,8 +81,8 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 ## Install & Quick Start
 
 1. **Install the App**
-   - **macOS**: Download `GameLog-beta-3.10.dmg` from [Releases](https://github.com/jillvdd/Gamelog/releases) and drag `GameLog.app` to `Applications`.
-   - **iOS / iPadOS (Unsigned IPA)**: Download `GameLog-beta-3.10.ipa` (`arm64`) and sideload/re-sign with your own certificate or tool (TrollStore, SideStore, AltStore, etc.).
+   - **macOS**: Download `GameLog-beta-3.11.dmg` from [Releases](https://github.com/jillvdd/Gamelog/releases) and drag `GameLog.app` to `Applications`.
+   - **iOS / iPadOS (Unsigned IPA)**: Download `GameLog-beta-3.11.ipa` (`arm64`) and sideload/re-sign with your own certificate or tool (TrollStore, SideStore, AltStore, etc.).
 2. **Try the Demo Library**
    Import [GameLog-demo-backup.json](GameLog-demo-backup.json) (50 trilingual games, 105 completions, scores, and groups) via **Link Settings** (`⌘⇧,` on macOS) → **Import Backup**.
 3. **Enable SteamGridDB Artwork Search**
@@ -100,11 +100,9 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 
 ---
 
-## What's New in `beta 3.10`
+## What's New in `beta 3.11`
 
-- Added SHA-256 content-addressed lossless `MediaStore`, background migration, fast iOS SQLite snapshots, and Storage Maintenance cleanup in Settings.
-- Added `.gamelogbackup` v2 lossless ZIP64 archive (summary preview without unpacking images, media deduplication, and 19 business preference sync) while keeping permanent `.json` read-only import support.
-- Restored the single-sentence review to the info header, kept the long review section always visible, restored the sliding status bar on macOS & iOS, restored the 3-column date wheel, and fixed macOS hover & artwork menu button bezels.
+- Improved backup validation and interrupted-import recovery. Storage cleanup now protects images referenced by snapshots, and library replacement resets the selection to avoid accessing stale records.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 

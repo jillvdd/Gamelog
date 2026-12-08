@@ -1,8 +1,12 @@
 # 更新日志 / Changelog
 
-All notable releases of **My Gamelog (我的游戏簿)** from `beta 1.x` through `beta 3.10`.
+All notable releases of **My Gamelog (我的游戏簿)** from `beta 1.x` through `beta 3.11`.
 
 ---
+
+## beta 3.11
+
+- 加强备份归档校验与中断恢复，清理媒体时保护快照引用的图片；整库替换时重置界面选择，避免访问旧记录。
 
 ## beta 3.10
 

@@ -11,7 +11,7 @@ macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・�
 <p>
   <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
-  <img src="https://img.shields.io/badge/Release-beta_3.10-0A84FF?style=flat-square" alt="beta 3.10" />
+  <img src="https://img.shields.io/badge/Release-beta_3.11-0A84FF?style=flat-square" alt="beta 3.11" />
   <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
@@ -81,8 +81,8 @@ macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・�
 ## インストールとクイックスタート
 
 1. **インストール**
-   - **macOS**：[Releases](https://github.com/jillvdd/Gamelog/releases) から `GameLog-beta-3.10.dmg` をダウンロードし、`GameLog.app` を `Applications` にドラッグします。
-   - **iOS / iPadOS（未署名 IPA）**：`GameLog-beta-3.10.ipa`（arm64）を取得し、ご自身の証明書または署名ツール（TrollStore、SideStore、AltStore 等）でインストールしてください。
+   - **macOS**：[Releases](https://github.com/jillvdd/Gamelog/releases) から `GameLog-beta-3.11.dmg` をダウンロードし、`GameLog.app` を `Applications` にドラッグします。
+   - **iOS / iPadOS（未署名 IPA）**：`GameLog-beta-3.11.ipa`（arm64）を取得し、ご自身の証明書または署名ツール（TrollStore、SideStore、AltStore 等）でインストールしてください。
 2. **デモデータのインポート**
    50作品（3言語タイトル）・105件のクリア記録を含む [GameLog-demo-backup.json](GameLog-demo-backup.json) を同梱しています。アプリ内の「連携設定」（macOS は `⌘⇧,`）→「バックアップを読み込む」から選択してすぐ試せます。
 3. **SteamGridDB アートワーク検索**
@@ -100,11 +100,9 @@ macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・�
 
 ---
 
-## 最新版 `beta 3.10` のハイライト
+## 最新版 `beta 3.11` のハイライト
 
-- SHA-256 コンテンツアドレス型ロスレス `MediaStore`、バックグラウンド移行、iOS 高速 SQLite スナップショット、設定画面のストレージメンテナンスを追加。
-- `.gamelogbackup` v2 ロスレス ZIP64 アーカイブ（画像を展開せずに概要をプレビュー、メディア重複排除、19項目の環境設定同期）を導入し、旧 `.json` バックアップの読み取り互換も維持。
-- 詳細画面の一言コメントをゲーム情報ヘッダーへ戻し、長文レビュー欄を常時表示化。ステータススライダー、3列日付ホイール、macOS ホバー挙動、画像変更ボタンの枠表示を修正。
+- バックアップの検証と中断したインポートの復旧を改善しました。ストレージ整理時にスナップショットが参照する画像を保護し、ライブラリ置換時には選択状態をリセットします。
 
 全バージョンの履歴は [CHANGELOG.md](CHANGELOG.md) をご覧ください。
 
