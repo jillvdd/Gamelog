@@ -66,18 +66,8 @@ enum BackupService {
         return result
     }
 
-    private static func repairLocalIDs(in context: ModelContext) throws {
-        var fetch = FetchDescriptor<Game>()
-        fetch.propertiesToFetch = [\.localId]
-        var seen = Set<UUID>()
-        var changed = false
-        for game in try context.fetch(fetch) {
-            if let id = game.localId, seen.insert(id).inserted { continue }
-            let id = UUID()
-            game.localId = id
-            seen.insert(id)
-            changed = true
-        }
-        if changed { BackupDirty.mark(); try context.save() }
+    static func repairLocalIDs(in context: ModelContext) throws {
+        try TransferIdentity.assignStoreIDs(in: context)
+        if context.hasChanges { BackupDirty.mark(); try context.save() }
     }
 }

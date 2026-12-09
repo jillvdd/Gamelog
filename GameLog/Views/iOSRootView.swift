@@ -6,15 +6,9 @@ import SwiftData
 /// Native tabs keep one navigation hierarchy as the window resizes.
 /// With the iOS 27.1 SDK, the system places bars along the Duo display's edge.
 struct iOSRootView: View {
-    @Environment(\.modelContext) private var context
     @Environment(\.appLanguageCode) private var language
     @Environment(\.libraryReplacing) private var libraryReplacing
     @State private var tab = Tab.library
-    /// AirDrop / 打开方式 收到的备份文件 URL（确认后导入）。
-    @State private var incomingBackupURL: URL?
-    @State private var showingIncomingImport = false
-    /// 导入失败的分型提示（旧版静默吞错，用户只能看到「无效或已损坏」误报）。
-    @State private var incomingImportMessage: String?
 
     private enum Tab: Hashable { case library, stats, links, settings }
 
@@ -62,52 +56,6 @@ struct iOSRootView: View {
             }
         }
         #endif
-        .onOpenURL { url in
-            // AirDrop 备份 JSON：弹确认后导入（会替换当前数据）。
-            incomingBackupURL = url
-            showingIncomingImport = true
-        }
-        .alert(L10n.tr("backup.importTitle", lang: language), isPresented: .init(
-            get: { incomingImportMessage != nil }, set: { if !$0 { incomingImportMessage = nil } })) {
-            Button(L10n.tr("common.ok", lang: language), role: .cancel) {}
-        } message: {
-            Text(verbatim: incomingImportMessage ?? "")
-        }
-        .platformConfirmDialog(
-            L10n.tr("backup.importTitle", lang: language),
-            isPresented: $showingIncomingImport,
-            message: L10n.tr("backup.importConfirm", lang: language),
-            cancelTitle: L10n.tr("common.cancel", lang: language),
-            actions: [
-                ConfirmAction(
-                    title: L10n.tr("backup.importAction", lang: language),
-                    isDestructive: true
-                ) {
-                    importIncomingBackup()
-                }
-            ]
-        )
-    }
-
-    /// 导入 AirDrop/打开方式收到的备份：走 AutoBackup.importBackup(fromFile:)（后台读盘 +
-    /// 快照→后台重建→定制回写→广播→补备份），与设置页导入同一实现。
-    /// 旧实现在主线程同步 `Data(contentsOf:)` 读 GB 级备份且 `try?` 吞错（2026-09-23 修复）。
-    private func importIncomingBackup() {
-        guard let url = incomingBackupURL else { return }
-        incomingBackupURL = nil
-        let context = context
-        let language = language
-        Task { @MainActor in
-            do {
-                // 「文件」App 打开方式发来的 URL 是 security-scoped；AirDrop 路径系统已拷入沙盒，
-                // 无条件 start 对后者是 no-op。
-                try await AutoBackup.shared.importBackup(fromFile: url, into: context,
-                                                         requestAccess: true) { _ in }
-            } catch {
-                NSLog("GameLog onOpenURL import failed: %@", String(describing: error))
-                incomingImportMessage = importFailMessageForUser(error, lang: language)
-            }
-        }
     }
 }
 

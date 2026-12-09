@@ -74,7 +74,6 @@ struct SettingsView: View {
     @State private var storageCleanupMessage: String?
     @State private var cacheSizeBytes: Int64 = 0
     @State private var cacheMessage: String?
-    @State private var backupRefreshToken = 0
 
     #if os(macOS)
     @State private var cropSession: CropSession?
@@ -134,12 +133,20 @@ struct SettingsView: View {
         !artworkCredentials.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var lastBackupText: String {
-        _ = backupRefreshToken
-        if let date = AutoBackup.lastBackupDate {
-            return L10n.date(date, date: .abbreviated, time: .shortened, language: language)
+    private var backupDisclosureLabel: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                LText("settings.dataBackups")
+                    .foregroundStyle(.primary)
+                BackupFreshnessView(showSize: false)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
-        return L10n.tr("backup.noBackupYet", lang: language)
+        .contentShape(Rectangle())
     }
 
     private var appVersion: String {
@@ -168,7 +175,6 @@ struct SettingsView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UserCustomization.backupDataChangedNotification)) { _ in
                 iconImage = UserCustomization.iconImage()
-                backupRefreshToken &+= 1
             }
             .sheet(isPresented: $showingBackups) {
                 AutoBackupContainer { LinkSettingsView(backupOnly: true) }
@@ -250,9 +256,6 @@ struct SettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UserCustomization.userImagesChangedNotification)) { _ in
             reloadUserImages()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UserCustomization.backupDataChangedNotification)) { _ in
-            backupRefreshToken &+= 1
         }
         .sheet(isPresented: $showingBackups) {
             LinkSettingsView(backupOnly: true)
@@ -367,20 +370,7 @@ struct SettingsView: View {
                 Button {
                     showingBackups = true
                 } label: {
-                    HStack(spacing: 8) {
-                        LText("settings.dataBackups")
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Text(verbatim: lastBackupText)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
+                    backupDisclosureLabel
                 }
                 .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
 
@@ -669,7 +659,7 @@ struct SettingsView: View {
                 Button {
                     showingBackups = true
                 } label: {
-                    iOSDisclosureRow(titleKey: "settings.dataBackups", value: lastBackupText)
+                    backupDisclosureLabel
                 }
 
                 LabeledContent(L10n.tr("settings.tempCache", lang: language)) {
@@ -905,7 +895,6 @@ struct SettingsView: View {
 
     private func refreshStorageInfo() {
         cacheSizeBytes = CacheCleaner.diskSize()
-        backupRefreshToken &+= 1
         let container = context.container
         let dir = AutoBackup.backupDir
         Task { @MainActor in

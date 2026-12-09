@@ -69,14 +69,16 @@ enum MediaStore {
     @discardableResult
     static func put(_ data: Data) throws -> String {
         let hash = sha256Hex(data)
-        if exists(hash) { return hash }
-        let ext = imageExtension(for: data)
-        let subdir = rootDirectory.appendingPathComponent(String(hash.prefix(2)), isDirectory: true)
-        try FileManager.default.createDirectory(at: subdir, withIntermediateDirectories: true)
-        let target = subdir.appendingPathComponent("\(hash).\(ext)")
-        if !FileManager.default.fileExists(atPath: target.path) {
-            try AtomicFile.write(data, to: target)
+        if let existing = url(for: hash) {
+            // Migration can discard its legacy BLOB after this call returns.
+            if try !matchesHash(at: existing, hash: hash) {
+                try AtomicFile.write(data, to: existing)
+            }
+            return hash
         }
+        let target = rootDirectory.appendingPathComponent(String(hash.prefix(2)), isDirectory: true)
+            .appendingPathComponent("\(hash).\(imageExtension(for: data))")
+        try AtomicFile.write(data, to: target)
         return hash
     }
 

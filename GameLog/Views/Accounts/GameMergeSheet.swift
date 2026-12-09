@@ -6,8 +6,7 @@ import SwiftData
 /// 出现的场景几乎全是导入带来的：用户库里早有「艾尔登法环」，同步 PSN 时又自动建了一个
 /// 「ELDEN RING」——两条各有一半信息，用户想要的是「合成一条」。
 ///
-/// 取舍只有一条：**target 优先，source 补空**（详见 `GameMerger.merge`）。
-/// 界面上把这条讲清楚，是因为它决定了用户该选哪一边 —— 用户对两条的期待往往不一样。
+/// Review choices stay in the sheet until the user confirms the merge.
 struct GameMergeSheet: View {
     @State private var isSaving = false
 
@@ -28,6 +27,7 @@ struct GameMergeSheet: View {
     @State private var search = ""
     /// 保留哪一个（同样只存 ID，理由见上）。nil = 用户还没选。
     @State private var targetID: PersistentIdentifier?
+    @State private var reviewDraft: ReviewMergeDraft?
     @State private var isMerging = false
     @State private var showingConfirm = false
 
@@ -78,7 +78,7 @@ struct GameMergeSheet: View {
                     ConfirmAction(
                         title: L10n.tr("account.merge.confirm", lang: language),
                         isDestructive: true
-                    ) { merge(source) }
+                    ) { merge() }
                 ]
             )
     }
@@ -108,44 +108,50 @@ struct GameMergeSheet: View {
                     LabeledContent(L10n.tr("account.merge.target", lang: language)) {
                         Text(verbatim: target.displayName(for: language))
                     }
+                    Button(L10n.tr("mergeReview.changeTarget", lang: language)) {
+                        targetID = nil
+                        reviewDraft = nil
+                    }
                 }
             } footer: {
-                LText("account.merge.explain")
+                LText("mergeReview.explain")
             }
 
-            Section(L10n.tr("account.merge.choose", lang: language)) {
-                #if os(macOS)
-                BorderedTextField(text: $search,
-                                  placeholder: L10n.tr("account.merge.search", lang: language))
-                    .autocorrectionDisabled()
-                #else
-                TextField(L10n.tr("account.merge.search", lang: language), text: $search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                #endif
-                if candidates(source).isEmpty {
-                    LText("account.link.noMatch")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(candidates(source).prefix(50)) { game in
-                        let isSelected = targetID == game.persistentModelID
-                        Button { targetID = game.persistentModelID } label: {
-                            HStack {
+            if let target, let draft = Binding($reviewDraft) {
+                ReviewConflictEditor(draft: draft,
+                                     existingLabel: L10n.tr("account.merge.target", lang: language) + " · " + target.displayName(for: language),
+                                     incomingLabel: L10n.tr("account.merge.source", lang: language) + " · " + source.displayName(for: language))
+            }
+
+            if target == nil {
+                Section(L10n.tr("account.merge.choose", lang: language)) {
+                    #if os(macOS)
+                    BorderedTextField(text: $search,
+                                      placeholder: L10n.tr("account.merge.search", lang: language))
+                        .autocorrectionDisabled()
+                    #else
+                    TextField(L10n.tr("account.merge.search", lang: language), text: $search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    #endif
+                    if candidates(source).isEmpty {
+                        LText("account.link.noMatch")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(candidates(source).prefix(50)) { game in
+                            Button {
+                                targetID = game.persistentModelID
+                                reviewDraft = ReviewMergeDraft(source: source, target: game)
+                            } label: {
                                 GameChoiceRow(game: game, trailing: counts(of: game))
-                                Spacer(minLength: 8)
-                                if isSelected {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
-                                        .accessibilityHidden(true)
-                                }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            #if os(macOS)
+                            .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
+                            #endif
                         }
-                        #if os(macOS)
-                        .buttonStyle(PressFeedbackButtonStyle(allowsScaling: false))
-                        #endif
-                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                     }
                 }
             }
@@ -157,7 +163,7 @@ struct GameMergeSheet: View {
                 #if os(macOS)
                 .appStandardButton()
                 #endif
-                .disabled(target == nil)
+                .disabled(target == nil || reviewDraft?.isResolved != true)
             } footer: {
                 LText("account.merge.confirmHint")
             }
@@ -177,7 +183,7 @@ struct GameMergeSheet: View {
                 Button(L10n.tr("account.merge.confirm", lang: language), role: .destructive) {
                     showingConfirm = true
                 }
-                .disabled(target == nil || isSaving)
+                .disabled(target == nil || reviewDraft?.isResolved != true || isSaving)
             }
         }
     }
@@ -198,15 +204,34 @@ struct GameMergeSheet: View {
 
     /// 合并。`merge` 会**删掉 source**，所以先把本页切到不碰它的空态，避免 SwiftUI
     /// 在同一个更新周期里再去读一个已删除对象。
-    private func merge(_ source: Game) {
-        guard !isSaving else { return }
+    private func merge() {
+        guard !isSaving, let targetID, let reviewDraft, reviewDraft.isResolved else { return }
         isSaving = true
         Persistence.perform {
             defer { isSaving = false }
-            guard source.isLive, let target, target.isLive else { return }
-            isMerging = true
-            GameMerger.merge(source, into: target, in: context)
-            guard Persistence.commit(context) else { isMerging = false; return }
+            let transaction = ModelContext(context.container)
+            transaction.autosaveEnabled = false
+            do {
+                let games = try transaction.fetch(FetchDescriptor<Game>())
+                guard let source = games.first(where: { $0.persistentModelID == sourceID }),
+                      let target = games.first(where: { $0.persistentModelID == targetID }) else {
+                    dismiss()
+                    return
+                }
+                guard reviewDraft.matches(source: source, target: target) else {
+                    self.reviewDraft = ReviewMergeDraft(source: source, target: target)
+                    AppErrors.shared.report(GameMerger.ReviewError.changed, key: "mergeReview.changed")
+                    return
+                }
+                isMerging = true
+                try GameMerger.merge(source, into: target, in: transaction, reviews: reviewDraft)
+                guard Persistence.commit(transaction) else { isMerging = false; return }
+            } catch {
+                transaction.rollback()
+                isMerging = false
+                AppErrors.shared.report(error)
+                return
+            }
             ImageDecodeCache.bump()
             NotificationCenter.default.post(name: UserCustomization.libraryReplacedNotification,
                                             object: nil)
@@ -215,6 +240,72 @@ struct GameMergeSheet: View {
         } onCancelled: {
             isSaving = false
             isMerging = false
+        }
+    }
+}
+
+/// Embed inside a Form. Callers own the draft and decide when to commit its results.
+struct ReviewConflictEditor: View {
+    @Binding var draft: ReviewMergeDraft
+    let existingLabel: String
+    let incomingLabel: String
+    @Environment(\.appLanguageCode) private var language
+
+    var body: some View {
+        field($draft.short, title: "mergeReview.short")
+        field($draft.long, title: "mergeReview.long")
+    }
+
+    @ViewBuilder
+    private func field(_ binding: Binding<ReviewMergeDraft.Field>, title: String) -> some View {
+        let value = binding.wrappedValue
+        if value.hasConflict {
+            ReviewTextConflictEditor(field: binding, title: L10n.tr(title, lang: language),
+                                     existingLabel: existingLabel, incomingLabel: incomingLabel)
+        } else if let result = value.result, !result.isEmpty {
+            DisclosureGroup(L10n.tr(title, lang: language)) {
+                Text(verbatim: result).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+}
+
+/// Single-field editor for a transfer plan that has already identified a conflict.
+/// Bind a Field initialized with both originals, then read its choice and chosenText.
+struct ReviewTextConflictEditor: View {
+    @Binding var field: ReviewMergeDraft.Field
+    let title: String
+    let existingLabel: String
+    let incomingLabel: String
+    @Environment(\.appLanguageCode) private var language
+
+    var body: some View {
+        Section(title) {
+            original(field.existing, label: existingLabel)
+            original(field.incoming, label: incomingLabel)
+            Picker(L10n.tr("mergeReview.choice", lang: language), selection: $field.choice) {
+                LText("mergeReview.undecided").tag(ReviewMergeDraft.Choice.undecided)
+                Text(verbatim: existingLabel).tag(ReviewMergeDraft.Choice.existing)
+                Text(verbatim: incomingLabel).tag(ReviewMergeDraft.Choice.incoming)
+                LText("mergeReview.both").tag(ReviewMergeDraft.Choice.both)
+                LText("mergeReview.edit").tag(ReviewMergeDraft.Choice.edit)
+            }
+            .pickerStyle(.menu)
+            if field.choice == .edit {
+                BorderedTextEditor(text: $field.edited, minHeight: 96)
+                    .accessibilityLabel(title)
+            }
+        }
+    }
+
+    private func original(_ text: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: label).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: text)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 }

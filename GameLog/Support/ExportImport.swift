@@ -1,9 +1,11 @@
+import CryptoKit
 import Foundation
 import SwiftData
 
 // MARK: - 备份 DTO
 
 struct BackupDTO: Codable {
+    var history: TransferHistory? = nil
     var version: Int
     var exportedAt: Date
     var groups: [GroupDTO]
@@ -37,6 +39,7 @@ struct BackupDTO: Codable {
 }
 
 struct GroupDTO: Codable, Sendable {
+    var localId: UUID? = nil
     var name: String
     /// 分组评价。旧版备份缺字段 → nil，导入时保持现状。
     var review: String?
@@ -134,6 +137,7 @@ struct GameDTO: Codable {
     var logoHorizontalRaw: String?
     var reviewTitle: String
     var reviewBody: String
+    var groupLocalIds: [UUID]? = nil
     var groupNames: [String]
     var completions: [CompletionDTO]
     /// 持有记录（收藏家模式；旧版备份缺字段 → nil，导入保持现状）。
@@ -165,9 +169,10 @@ struct GameDTO: Codable {
     var logoHash: String? = nil
 }
 
-/// 一条持有记录（版本 + 数量 + 最多 6 张照片 base64 + 藏品档案全字段）。
+/// 一条持有记录（版本 + 数量 + 按原顺序保存的照片 base64 + 藏品档案全字段）。
 /// 旧版备份缺字段 → 全部 Optional，导入时用默认值兜底，不覆盖现状（§24 不变量）。
 struct CopyDTO: Codable {
+    var localId: UUID? = nil
     var version: String
     var count: Int
     var images: [String]
@@ -191,6 +196,7 @@ struct CopyDTO: Codable {
 }
 
 struct CompletionDTO: Codable {
+    var localId: UUID? = nil
     var platform: String
     /// 通关日期。nil = 无（None）。旧版备份有日期，照常兼容。
     var date: Date?
@@ -218,12 +224,15 @@ enum BackupManager {
                        accounts: [LinkedAccount] = [],
                        records: [ExternalGameRecord] = []) throws -> Data {
         let customization = UserCustomization.encodedCustomization()
+        let context = games.first?.modelContext ?? groups.first?.modelContext
+            ?? accounts.first?.modelContext ?? records.first?.modelContext
         let dto = BackupDTO(
+            history: try context.flatMap { try TransferHistory.load(in: $0) },
             version: 1,
             exportedAt: .now,
-            groups: groups.map { GroupDTO(name: $0.name, review: $0.review, createdAt: $0.createdAt) },
+            groups: groups.map { GroupDTO(localId: $0.localId, name: $0.name, review: $0.review, createdAt: $0.createdAt) },
             accounts: accounts.map { LinkedAccountDTO(from: $0) },
-            games: games.map { GameDTO(from: $0) },
+            games: try games.map { try GameDTO(from: $0) },
             records: records.map { ExternalRecordDTO(from: $0) },
             username: customization.username,
             avatarBase64: customization.avatarBase64,
@@ -269,9 +278,12 @@ enum BackupManager {
     static func decode(_ data: Data) throws -> BackupDTO {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let dto = try decoder.decode(BackupDTO.self, from: data)
+        var dto = try decoder.decode(BackupDTO.self, from: data)
         guard dto.version == 1 else { throw BackupValidation.fail("version") }
         for game in dto.games { try BackupValidation.game(game) }
+        var identities = TransferIdentity(scope: MediaStore.sha256Hex(data))
+        identities.normalize(&dto.groups)
+        for i in dto.games.indices { try identities.normalize(&dto.games[i]) }
         return dto
     }
 
@@ -282,7 +294,7 @@ enum BackupManager {
     ///   - onProgress: 已处理游戏数/总数回调（约每 50 个游戏一次 + 末尾一次），nil = 不上报。
     static func apply(_ dto: BackupDTO, into context: ModelContext,
                       onProgress: ((Int, Int) -> Void)? = nil) throws {
-        let session = try beginReplace(groups: dto.groups, into: context, batching: false)
+        let session = try beginReplace(groups: dto.groups, into: context, batching: false, history: dto.history)
         try session.applyAccounts(dto.accounts)
         let total = dto.games.count
         for (index, gameDTO) in dto.games.enumerated() {
@@ -300,7 +312,8 @@ enum BackupManager {
     /// `batching` = 流式路径专用：每 25 款 save + reset，压住驻留内存
     /// （externalStorage 的图字节被上下文持有，不清会随库体积线性膨胀）。
     static func beginReplace(groups: [GroupDTO], into context: ModelContext,
-                             batching: Bool) throws -> BackupApplySession {
+                             batching: Bool, history: TransferHistory? = nil, archiveScope: String? = nil) throws -> BackupApplySession {
+        try TransferHistory.replace(history, in: context)
         BackupDirty.mark()
         // 再清空现有（删除游戏会级联删除通关记录与持有记录；以下重建均不抛错，不会中途失败）
         do {
@@ -311,7 +324,7 @@ enum BackupManager {
             let existingGroups = try context.fetch(FetchDescriptor<GameGroup>())
             existingGroups.forEach { context.delete($0) }
         }
-        return try BackupApplySession(context: context, groups: groups, batching: batching)
+        return try BackupApplySession(context: context, groups: groups, batching: batching, archiveScope: archiveScope)
     }
 }
 
@@ -321,6 +334,8 @@ final class BackupApplySession {
     private let container: ModelContainer
     private let batching: Bool
     private var createdGroups = 0
+    private var legacyIdentities: TransferIdentity
+    private var groupNameById: [UUID: String] = [:]
     private var pendingGroups: [String: GameGroup] = [:]
     private var groupIDs: [String: PersistentIdentifier] = [:]
     private var processed = 0
@@ -340,7 +355,8 @@ final class BackupApplySession {
     var appliedRecordsCount: Int { appliedRecordCount }
     var createdGroupCount: Int { createdGroups }
 
-    fileprivate init(context: ModelContext, groups: [GroupDTO], batching: Bool) throws {
+    fileprivate init(context: ModelContext, groups: [GroupDTO], batching: Bool, archiveScope: String?) throws {
+        self.legacyIdentities = TransferIdentity(scope: archiveScope ?? UUID().uuidString)
         self.context = context
         self.container = context.container
         self.batching = batching
@@ -352,6 +368,8 @@ final class BackupApplySession {
             // 重名只建第一个（手工编辑过的备份可能出现重复名，否则会产生重复的孤儿分组）。
             guard pendingGroups[groupName] == nil else { continue }
             let group = GameGroup(name: groupName, createdAt: groupDTO.createdAt ?? .now)
+            group.localId = groupDTO.localId ?? legacyIdentities.group(named: groupName)
+            if let id = group.localId { groupNameById[id] = groupName }
             // 旧版备份缺 review → 保持现状（默认空串）
             if let review = groupDTO.review {
                 group.review = review
@@ -394,11 +412,17 @@ final class BackupApplySession {
     ///（`applyRecords` 在游戏段之后重建，账号段替换过的照样按来源侧键解析回来）。
     /// ⚠️ 这里**绝不**碰 Keychain：`AccountCredentialStore.deleteAll` 只属于用户显式解绑
     /// （见 `ExternalAccountBinder.unbind`）。整库替换保留 `localId`，凭证原地续用。
-    func applyAccounts(_ dtos: [LinkedAccountDTO]?) throws {
+    func applyAccounts(_ dtos: [LinkedAccountDTO]?, preserveDeviceAccounts: Bool = false) throws {
         guard let dtos else { return }
-        do {
-            let existing = try context.fetch(FetchDescriptor<LinkedAccount>())
-            existing.forEach { context.delete($0) }
+        let existing = try context.fetch(FetchDescriptor<LinkedAccount>())
+        var retained: [UUID: LinkedAccount] = [:]
+        let ids = Set(dtos.map(\.localId))
+        for account in existing {
+            if preserveDeviceAccounts && ids.contains(account.localId), retained[account.localId] == nil {
+                retained[account.localId] = account
+            } else {
+                context.delete(account)
+            }
         }
         var seenLocalIds: Set<UUID> = []
         for accountDTO in dtos {
@@ -406,6 +430,19 @@ final class BackupApplySession {
             guard let provider = AccountProvider(rawValue: accountDTO.providerRaw) else { continue }
             // 同 localId 只建第一个：手工编辑过的备份可能重复，否则一个凭证会挂出两个账号行。
             guard seenLocalIds.insert(accountDTO.localId).inserted else { continue }
+            if let account = retained[accountDTO.localId] {
+                guard account.providerRaw == provider.rawValue,
+                      account.externalAccountId == accountDTO.externalAccountId else {
+                    throw CocoaError(.coderReadCorrupt)
+                }
+                account.displayName = accountDTO.displayName
+                account.avatarURLString = accountDTO.avatarURLString
+                account.sourceLocale = accountDTO.sourceLocale ?? ""
+                account.titleLocaleRaw = accountDTO.titleLocaleRaw ?? ""
+                account.autoSyncEnabled = accountDTO.autoSyncEnabled ?? false
+                appliedAccountCount += 1
+                continue
+            }
             let account = LinkedAccount(
                 localId: accountDTO.localId,
                 provider: provider,
@@ -423,7 +460,9 @@ final class BackupApplySession {
     }
 
     /// 单款游戏重建（与整库替换共用：通关记录 / 持有记录 / 分组关系）。
-    func applyGame(_ gameDTO: GameDTO) throws {
+    func applyGame(_ original: GameDTO) throws {
+        var gameDTO = original
+        try legacyIdentities.normalize(&gameDTO)
         // base64 解码/枚举解析拆出局部变量：Game init 参数 20+，全内联会超出编译器
         // 类型检查预算（2026-09-05 实测 unable to type-check in reasonable time）。
         let logoSize = gameDTO.logoSizeRaw.flatMap(LogoBannerSize.init(rawValue:)) ?? LogoBannerSize.medium
@@ -481,7 +520,8 @@ final class BackupApplySession {
         if let resolved = game.localId {
             pendingGames[resolved] = game
         }
-        game.groups = gameDTO.groupNames.compactMap { resolveGroup(named: $0.trimmingCharacters(in: .whitespaces)) }
+        let membershipNames = gameDTO.groupLocalIds?.compactMap { groupNameById[$0] } ?? gameDTO.groupNames
+        game.groups = membershipNames.compactMap { resolveGroup(named: $0.trimmingCharacters(in: .whitespaces)) }
         context.insert(game)
 
         for completionDTO in gameDTO.completions {
@@ -499,6 +539,7 @@ final class BackupApplySession {
                 scorePerformance: completionDTO.scorePerformance,
                 createdAt: completionDTO.createdAt ?? .now
             )
+            completion.localId = completionDTO.localId ?? completion.localId
             completion.game = game
             context.insert(completion)
         }
@@ -513,18 +554,12 @@ final class BackupApplySession {
                 )
                 if let hashes = copyDTO.imageHashes {
                     var seen = Set<String>()
-                    let validHashes = hashes.filter { MediaStore.exists($0) && seen.insert($0).inserted }
-                    copy.imageHashes = Array(validHashes.prefix(6))
+                    copy.imageHashes = hashes.filter { MediaStore.exists($0) && seen.insert($0).inserted }
                     copy.images = []
                 } else {
-                    var dedupedImages: [Data] = []
-                    for raw in copyDTO.images {
-                        guard let decoded = Data(base64Encoded: raw), !dedupedImages.contains(decoded) else { continue }
-                        dedupedImages.append(decoded)
-                        if dedupedImages.count >= 6 { break }
-                    }
-                    batchImageBytes += dedupedImages.reduce(0) { $0 + $1.count }
-                    copy.setImages(dedupedImages)
+                    let decodedImages = copyDTO.images.compactMap { Data(base64Encoded: $0) }
+                    batchImageBytes += decodedImages.reduce(0) { $0 + $1.count }
+                    copy.setImages(decodedImages)
                 }
                 copy.media = CopyMedia.migrate(copyDTO.mediaRaw ?? "")
                 copy.regional = CopyRegional.migrate(copyDTO.regionalRaw ?? "")
@@ -539,6 +574,7 @@ final class BackupApplySession {
                 copy.estValueEn = copyDTO.estValueEn
                 copy.purchaseDate = copyDTO.purchaseDate
                 copy.notes = copyDTO.notes ?? ""
+                copy.localId = copyDTO.localId ?? copy.localId
                 copy.game = game
                 context.insert(copy)
             }
@@ -619,5 +655,73 @@ final class BackupApplySession {
     /// 收尾。流式路径 `save: true` 原子落盘最后一批；bulk 路径由调用方 save（历史语义）。
     func finish(save: Bool) throws {
         if save { try context.save() }
+    }
+}
+
+/// Identify historical rows by their position within one immutable archive.
+struct TransferIdentity {
+    let scope: String
+    private var gameIndex = 0
+
+    init(scope: String) { self.scope = scope }
+
+    static func uuid(_ text: String) -> UUID {
+        var bytes = Array(SHA256.hash(data: Data(text.utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+
+    func group(named name: String) -> UUID {
+        Self.uuid("gamelog/legacy/" + scope + "/group/" + name.trimmingCharacters(in: .whitespaces))
+    }
+
+    func normalize(_ groups: inout [GroupDTO]) {
+        for i in groups.indices where groups[i].localId == nil {
+            groups[i].localId = group(named: groups[i].name)
+        }
+    }
+
+    mutating func normalize(_ game: inout GameDTO) throws {
+        // An ordinal identifies one row only within the exact immutable source.
+        let path = "gamelog/legacy/" + scope + "/game/" + String(gameIndex)
+        gameIndex += 1
+        if game.localId == nil { game.localId = Self.uuid(path) }
+        for i in game.completions.indices where game.completions[i].localId == nil {
+            game.completions[i].localId = Self.uuid(path + "/completion/" + String(i))
+        }
+        if var copies = game.copies {
+            for i in copies.indices where copies[i].localId == nil {
+                copies[i].localId = Self.uuid(path + "/copy/" + String(i))
+            }
+            game.copies = copies
+        }
+    }
+
+}
+
+extension TransferIdentity {
+    /// The same legacy SQLite row gets the same ID when projected from a read
+    /// snapshot or repaired later in its live store. New rows already have UUIDs.
+    static func assignStoreIDs(in context: ModelContext) throws {
+        func assign<T: PersistentModel>(_ key: ReferenceWritableKeyPath<T, UUID?>) throws {
+            var descriptor = FetchDescriptor<T>()
+            descriptor.propertiesToFetch = [key]
+            var seen = Set<UUID>()
+            for row in try context.fetch(descriptor) {
+                if let existing = row[keyPath: key], seen.insert(existing).inserted { continue }
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .sortedKeys
+                let encoded = try encoder.encode(row.persistentModelID)
+                let id = uuid("gamelog/store/" + encoded.base64EncodedString())
+                row[keyPath: key] = id
+                seen.insert(id)
+            }
+        }
+        try assign(\Game.localId)
+        try assign(\GameGroup.localId)
+        try assign(\Completion.localId)
+        try assign(\PhysicalCopy.localId)
     }
 }

@@ -11,7 +11,7 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 <p>
   <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
-  <img src="https://img.shields.io/badge/Release-beta_3.11-0A84FF?style=flat-square" alt="beta 3.11" />
+  <img src="https://img.shields.io/badge/Release-beta_3.12-0A84FF?style=flat-square" alt="beta 3.12" />
   <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
@@ -81,8 +81,8 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 ## Install & Quick Start
 
 1. **Install the App**
-   - **macOS**: Download `GameLog-beta-3.11.dmg` from [Releases](https://github.com/jillvdd/Gamelog/releases) and drag `GameLog.app` to `Applications`.
-   - **iOS / iPadOS (Unsigned IPA)**: Download `GameLog-beta-3.11.ipa` (`arm64`) and sideload/re-sign with your own certificate or tool (TrollStore, SideStore, AltStore, etc.).
+   - **macOS**: Download `GameLog-beta-3.12.dmg` from [Releases](https://github.com/jillvdd/Gamelog/releases) and drag `GameLog.app` to `Applications`.
+   - **iOS / iPadOS (Unsigned IPA)**: Download `GameLog-beta-3.12.ipa` (`arm64`) and sideload/re-sign with your own certificate or tool (TrollStore, SideStore, AltStore, etc.).
 2. **Try the Demo Library**
    Import [GameLog-demo-backup.json](GameLog-demo-backup.json) (50 trilingual games, 105 completions, scores, and groups) via **Link Settings** (`⌘⇧,` on macOS) → **Import Backup**.
 3. **Enable SteamGridDB Artwork Search**
@@ -100,9 +100,9 @@ A native macOS, iOS, and iPadOS personal game library, completion log, and physi
 
 ---
 
-## What's New in `beta 3.11`
+## What's New in `beta 3.12`
 
-- Improved backup validation and interrupted-import recovery. Storage cleanup now protects images referenced by snapshots, and library replacement resets the selection to avoid accessing stale records.
+- Preview differences and merge edits when exchanging backups between Mac and iPhone. Choose short and long reviews independently when merging duplicate games. Partial account syncs preserve unseen records and can be retried.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 

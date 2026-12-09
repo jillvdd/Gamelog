@@ -5,6 +5,7 @@ import SwiftData
 /// 六维评分整体可选：首条记录必填，之后可跳过；跳过时六个分全部为 nil。
 @Model
 final class Completion {
+    var localId: UUID? = nil
     var platform: String
     /// 通关日期。nil = 无（不记得/长线运营无固定通关，界面显示 None）。
     var date: Date?
@@ -24,6 +25,7 @@ final class Completion {
          notes: String = "", scoreGameplay: Double? = nil, scoreDesign: Double? = nil,
          scoreStory: Double? = nil, scoreArt: Double? = nil, scoreMusic: Double? = nil,
          scorePerformance: Double? = nil, createdAt: Date = .now) {
+        self.localId = UUID()
         self.platform = platform
         self.date = date
         self.degree = degree

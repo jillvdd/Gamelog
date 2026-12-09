@@ -1,8 +1,15 @@
 # 更新日志 / Changelog
 
-All notable releases of **My Gamelog (我的游戏簿)** from `beta 1.x` through `beta 3.11`.
+All notable releases of **My Gamelog (我的游戏簿)** from `beta 1.x` through `beta 3.12`.
 
 ---
+
+## beta 3.12
+
+- Mac 与 iPhone 交换备份时可预览差异、逐项解决冲突，再合并两个资料库。重复导入同一文件会保留已有条目。
+- 手动合并重复游戏时可分别处理短评与长评，保留任一版本、两段全文或自行编辑的文本。
+- 账号同步区分完整、部分、跳过与失败。平台分页中断或奖杯来源暂不可用时保留已有记录，并可按账号重试。
+- 加强恢复前快照、媒体引用保护与导入回滚。
 
 ## beta 3.11
 

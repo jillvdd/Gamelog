@@ -45,12 +45,14 @@ enum BackupArchiveV2 {
     struct LibraryPayloadV2: Codable {
         let version: Int
         let exportedAt: Date
-        let groups: [GroupDTO]
+        var groups: [GroupDTO]
         let accounts: [LinkedAccountDTO]?
-        let games: [GameDTO]
+        var games: [GameDTO]
         let records: [ExternalRecordDTO]?
         let customization: CustomizationV2DTO
         let preferences: BackupPreferences?
+        var history: TransferHistory? = nil
+        var legacySourceDigest: String? = nil
     }
 
     struct StagedImport {
@@ -88,6 +90,7 @@ enum BackupArchiveV2 {
     @MainActor
     static func export(to url: URL, context: ModelContext, atomic: Bool = true,
                        alreadyLocked: Bool = false,
+                       recordTransferCheckpoint: Bool = true,
                        canCapture: @MainActor () -> Bool = { true }) async throws -> BackupService.Result {
         let container = context.container
         if !alreadyLocked { await LibraryIOGate.shared.acquire() }
@@ -100,8 +103,12 @@ enum BackupArchiveV2 {
         let snapshot: DatabaseSnapshot?
         do {
             guard canCapture() else { throw BackupValidation.fail("library is recovering") }
-            if context.hasChanges { BackupDirty.mark(); try context.save() }
-            try repairLocalIDs(in: context)
+            if recordTransferCheckpoint {
+                if context.hasChanges { BackupDirty.mark(); try context.save() }
+                try BackupService.repairLocalIDs(in: context)
+            } else if context.hasChanges {
+                throw BackupValidation.fail("save pending library edits before preview")
+            }
             revision = BackupDirty.revision
             if let config = container.configurations.first, !config.isStoredInMemoryOnly {
                 snapshot = try await Task.detached(priority: .utility) {
@@ -127,15 +134,18 @@ enum BackupArchiveV2 {
         let schema = container.schema
         let capturedRevision = revision
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let bytes = try await Task.detached(priority: .utility) {
+        let pending = url.deletingLastPathComponent().appendingPathComponent(".transfer-\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: pending) }
+        let (bytes, history) = try await Task.detached(priority: .utility) {
             let source: ModelContainer
             if let snapshot {
                 source = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: snapshot.store)])
             } else {
                 source = container
             }
-            return try writeArchive(
-                to: url, atomic: atomic, modelContainer: source,
+            var history: TransferHistory?
+            let size = try writeArchive(
+                to: pending, atomic: false, modelContainer: source,
                 appVersion: appVersion,
                 username: customization.username,
                 avatarData: customization.avatarData,
@@ -144,17 +154,32 @@ enum BackupArchiveV2 {
                 bannerSubtitle: customization.bannerSubtitle,
                 bannerBackgroundData: customization.bannerBackgroundData,
                 preferences: preferences,
+                recordTransferCheckpoint: recordTransferCheckpoint,
+                onHistory: { history = $0 },
                 shouldCommit: { LibraryIOGate.shared.generation == capturedGeneration }
             )
+            return (size, history)
         }.value
 
+        if snapshot != nil, !alreadyLocked { await LibraryIOGate.shared.acquire() }
+        defer { if snapshot != nil, !alreadyLocked { LibraryIOGate.shared.release() } }
         guard canCapture(), LibraryIOGate.shared.generation == capturedGeneration else {
             throw CancellationError()
         }
+        if recordTransferCheckpoint, let history {
+            let writeContext = ModelContext(container)
+            let stored = try TransferHistory.load(in: writeContext) ?? TransferHistory()
+            let joined = stored.joined(with: history)
+            if joined.checkpoints != stored.checkpoints {
+                try TransferHistory.replace(joined, in: writeContext)
+                try writeContext.save()
+            }
+        }
+        try AtomicFile.commit(pending, to: url)
         return BackupService.Result(bytes: bytes, revision: capturedRevision)
     }
 
-    static func stageAndValidate(from url: URL, stagingDir: URL) throws -> StagedImport {
+    static func stageAndValidate(from url: URL, stagingDir: URL, allowEmpty: Bool = false) throws -> StagedImport {
         let reader = try ZipArchiveReader(url: url)
         let manifestData = try reader.readEntry(named: "manifest.json")
         let manifest = try JSONDecoder().decode(Manifest.self, from: manifestData)
@@ -163,14 +188,15 @@ enum BackupArchiveV2 {
         }
 
         let libraryData = try reader.readEntry(named: "library.json")
-        let payload = try JSONDecoder().decode(LibraryPayloadV2.self, from: libraryData)
+        var payload = try JSONDecoder().decode(LibraryPayloadV2.self, from: libraryData)
+        payload.legacySourceDigest = MediaStore.sha256Hex(libraryData)
         guard payload.version == formatVersion, payload.exportedAt == manifest.exportedAt,
               payload.games.count == manifest.gameCount, payload.groups.count == manifest.groupCount,
               (payload.accounts?.count ?? 0) == manifest.accountCount,
               (payload.records?.count ?? 0) == manifest.recordCount else {
             throw BackupValidation.fail("backup summary does not match library")
         }
-        guard BackupValidation.hasContent(games: payload.games.count, groups: payload.groups,
+        guard allowEmpty || BackupValidation.hasContent(games: payload.games.count, groups: payload.groups,
                                           accounts: payload.accounts, records: payload.records) else {
             throw ImportError.emptyBackup
         }
@@ -272,7 +298,10 @@ enum BackupArchiveV2 {
             bannerSubtitle: payload.customization.bannerSubtitle,
             bannerBackgroundBase64: bannerB64
         )
+        var payload = payload
+        try TransferIdentity.normalizeLegacy(&payload)
         let dto = BackupDTO(
+            history: payload.history,
             version: 1,
             exportedAt: payload.exportedAt,
             groups: payload.groups,
@@ -297,8 +326,12 @@ enum BackupArchiveV2 {
                                      username: String?, avatarData: Data?, iconData: Data?,
                                      bannerTitle: String?, bannerSubtitle: String?, bannerBackgroundData: Data?,
                                      preferences: BackupPreferences?,
+                                     recordTransferCheckpoint: Bool = false,
+                                     onHistory: (TransferHistory?) -> Void = { _ in },
                                      shouldCommit: () -> Bool) throws -> Int {
         let context = ModelContext(modelContainer)
+        context.autosaveEnabled = false
+        try TransferIdentity.assignStoreIDs(in: context)
         var mediaQueue: [(entryName: String, source: MediaSource)] = []
         var queuedHashes = Set<String>()
         var totalMediaBytes: Int64 = 0
@@ -340,7 +373,7 @@ enum BackupArchiveV2 {
         )
 
         let groups = try context.fetch(FetchDescriptor<GameGroup>(sortBy: [SortDescriptor(\GameGroup.createdAt)]))
-        let groupDTOs = groups.map { GroupDTO(name: $0.name, review: $0.review, createdAt: $0.createdAt) }
+        let groupDTOs = groups.map { GroupDTO(localId: $0.localId, name: $0.name, review: $0.review, createdAt: $0.createdAt) }
 
         let accounts = try context.fetch(FetchDescriptor<LinkedAccount>(sortBy: [SortDescriptor(\.linkedAt)]))
         let accountDTOs = accounts.map(LinkedAccountDTO.init)
@@ -368,8 +401,9 @@ enum BackupArchiveV2 {
                     }
                 }
                 var seenCopy = Set<String>()
-                let deduped = Array(hashes.filter { seenCopy.insert($0).inserted }.prefix(6))
+                let deduped = hashes.filter { seenCopy.insert($0).inserted }
                 return CopyDTO(
+                    localId: copy.localId,
                     version: copy.version,
                     count: copy.count,
                     images: [],
@@ -412,7 +446,8 @@ enum BackupArchiveV2 {
                 logoHorizontalRaw: game.logoHorizontal,
                 reviewTitle: game.reviewTitle,
                 reviewBody: game.reviewBody,
-                groupNames: game.groups.map(\.name),
+                groupLocalIds: game.groups.compactMap(\.localId).sorted { $0.uuidString < $1.uuidString },
+                groupNames: game.groups.map(\.name).sorted(),
                 completions: completionsDTO,
                 copies: copyDTOs,
                 status: game.status,
@@ -445,7 +480,7 @@ enum BackupArchiveV2 {
             bannerTitle: bannerTitle,
             bannerSubtitle: bannerSubtitle
         )
-        let payload = LibraryPayloadV2(
+        var payload = LibraryPayloadV2(
             version: formatVersion,
             exportedAt: now,
             groups: groupDTOs,
@@ -453,8 +488,15 @@ enum BackupArchiveV2 {
             games: gameDTOs,
             records: recordDTOs,
             customization: customizationDTO,
-            preferences: preferences
+            preferences: preferences,
+            history: try TransferHistory.load(in: context)
         )
+        if recordTransferCheckpoint {
+            var history = payload.history ?? TransferHistory()
+            history.record(try TransferMerge.fieldDigests(payload))
+            payload.history = history
+        }
+        onHistory(payload.history)
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
@@ -505,19 +547,37 @@ enum BackupArchiveV2 {
         return (attrs[.size] as? NSNumber)?.intValue ?? 0
     }
 
-    @MainActor
-    private static func repairLocalIDs(in context: ModelContext) throws {
-        var fetch = FetchDescriptor<Game>()
-        fetch.propertiesToFetch = [\.localId]
-        var seen = Set<UUID>()
-        var changed = false
-        for game in try context.fetch(fetch) {
-            if let id = game.localId, seen.insert(id).inserted { continue }
-            let id = UUID()
-            game.localId = id
-            seen.insert(id)
-            changed = true
+}
+
+extension TransferIdentity {
+    static func normalizeLegacy(_ payload: inout BackupArchiveV2.LibraryPayloadV2) throws {
+        let scope: String
+        if let digest = payload.legacySourceDigest {
+            scope = digest
+        } else {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            scope = try MediaStore.sha256Hex(encoder.encode(payload))
         }
-        if changed { BackupDirty.mark(); try context.save() }
+        var identities = Self(scope: scope)
+        var byName: [String: UUID] = [:]
+        for index in payload.groups.indices {
+            let name = payload.groups[index].name.trimmingCharacters(in: .whitespaces)
+            let id = payload.groups[index].localId ?? identities.group(named: name)
+            payload.groups[index].localId = id
+            byName[name] = id
+        }
+        for i in payload.games.indices {
+            try identities.normalize(&payload.games[i])
+            if payload.games[i].groupLocalIds == nil {
+                payload.games[i].groupLocalIds = payload.games[i].groupNames.compactMap {
+                    byName[$0.trimmingCharacters(in: .whitespaces)]
+                }.sorted { $0.uuidString < $1.uuidString }
+            }
+        }
+        payload.legacySourceDigest = nil
+        if payload.history == nil {
+            payload.history = try TransferHistory.legacyRoot(TransferMerge.fieldDigests(payload))
+        }
     }
 }

@@ -159,6 +159,38 @@ final class AutoBackup: ObservableObject {
         UserDefaults.standard.integer(forKey: metadataKey(lastBackupSizeKey))
     }
 
+    @Published private(set) var backupStatusRevision = 0
+
+    static var snapshotCaptureError: String? {
+        UserDefaults.standard.string(forKey: metadataKey("backup.snapshotCaptureError"))
+    }
+
+    /// The manifest is the durable success record. A failed attempt leaves that point available.
+    @discardableResult
+    func captureRollingSnapshot(in directory: URL, container: ModelContainer) async -> Bool {
+        guard directory == Self.backupDir else { return false }
+        let errorKey = Self.metadataKey("backup.snapshotCaptureError")
+        do {
+            let bytes = try await LocalSnapshotBackup.writeSnapshot(
+                to: LocalSnapshotBackup.rollingSnapshotURL(in: directory),
+                container: container, context: container.mainContext
+            ) {
+                !self.isImporting && self.recoveryFailure == nil && self.backupSuppression == 0 &&
+                    directory == Self.backupDir
+            }
+            guard bytes > 0 else { return false }
+            UserDefaults.standard.removeObject(forKey: errorKey)
+        } catch is CancellationError {
+            return false
+        } catch {
+            UserDefaults.standard.set(error.localizedDescription, forKey: errorKey)
+            backupStatusRevision &+= 1
+            return false
+        }
+        backupStatusRevision &+= 1
+        return true
+    }
+
     // MARK: - 生命周期接入
 
     /// 注册监听（幂等）：挂 ModelContext.didSave（每次保存触发防抖备份）。
@@ -215,7 +247,7 @@ final class AutoBackup: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, Self.isEnabled, !self.isImporting,
-                      (self.needsWrite || Self.pendingFlag),
+                      (self.needsWrite || Self.pendingFlag || Self.snapshotCaptureError != nil),
                       let container = self.container else { return }
                 var bgTask: UIBackgroundTaskIdentifier = .invalid
                 bgTask = UIApplication.shared.beginBackgroundTask(withName: "GameLogFastSnapshot") {
@@ -224,10 +256,7 @@ final class AutoBackup: ObservableObject {
                         bgTask = .invalid
                     }
                 }
-                let snapURL = LocalSnapshotBackup.rollingSnapshotURL(in: Self.backupDir)
-                _ = try? await LocalSnapshotBackup.writeSnapshot(to: snapURL, container: container, context: container.mainContext) {
-                    !self.isImporting && self.recoveryFailure == nil
-                }
+                await self.captureRollingSnapshot(in: Self.backupDir, container: container)
                 if bgTask != .invalid {
                     UIApplication.shared.endBackgroundTask(bgTask)
                 }
@@ -288,11 +317,11 @@ final class AutoBackup: ObservableObject {
     /// 闸门开启后的启动备份冲账：先补版本升级 pre- 快照拷贝（大文件，后台做），
     /// 再修剪旧快照、写滚动备份。逻辑与原 performStartupCheck 内联版一致，
     /// 只是整体推迟到首帧之后。
-    private func flushLaunchBackupIfNeeded(allowWhenDisabled: Bool = false, completion: ((Bool) -> Void)? = nil) {
+    private func flushLaunchBackupIfNeeded(allowWhenDisabled: Bool = false, completion: ((ManualWriteResult) -> Void)? = nil) {
         guard (Self.isEnabled || allowWhenDisabled), !isPreparingVersionSnapshot, !isImporting, recoveryFailure == nil else {
-            completion?(false); return
+            completion?(.failed); return
         }
-        guard needsWrite || Self.pendingFlag else { completion?(false); return }
+        guard needsWrite || Self.pendingFlag else { completion?(.failed); return }
         guard let snapshotVersion = pendingSnapshotVersion else {
             performWrite(allowWhenDisabled: allowWhenDisabled, completion: completion); return
         }
@@ -319,7 +348,7 @@ final class AutoBackup: ObservableObject {
             } catch {
                 self?.isPreparingVersionSnapshot = false
                 Self.setPendingFlag(true)
-                completion?(false)
+                completion?(.failed)
             }
         }
     }
@@ -344,7 +373,7 @@ final class AutoBackup: ObservableObject {
         }
     }
 
-    enum ManualWriteResult: Equatable { case saved, busy, failed }
+    enum ManualWriteResult: Equatable { case saved, jsonOnly, busy, failed }
 
     /// Temporary contention is reported before changing pending-write state.
     func writeNowWithStatus(completion: @escaping (ManualWriteResult) -> Void) {
@@ -357,14 +386,12 @@ final class AutoBackup: ObservableObject {
         Self.setPendingFlag(true)
         debounceTask?.cancel()
         debounceTask = nil
-        performWrite(allowWhenDisabled: true) { ok in
-            completion(ok ? .saved : .failed)
-        }
+        performWrite(allowWhenDisabled: true, completion: completion)
     }
 
     /// Compatibility for callers that only need to know whether a file was saved.
     func writeNowAsync(completion: ((Bool) -> Void)? = nil) {
-        writeNowWithStatus { result in completion?(result == .saved) }
+        writeNowWithStatus { result in completion?(result == .saved || result == .jsonOnly) }
     }
 
     /// 退出兜底（macOS willTerminate）：只持久化「有待写」标记。
@@ -401,10 +428,10 @@ final class AutoBackup: ObservableObject {
     }
 
     /// 后台流式写滚动备份。completion 回主线程；ok = 是否成功写盘。
-    private func performWrite(allowWhenDisabled: Bool = false, completion: ((Bool) -> Void)? = nil) {
+    private func performWrite(allowWhenDisabled: Bool = false, completion: ((ManualWriteResult) -> Void)? = nil) {
         guard (Self.isEnabled || allowWhenDisabled), writeGateOpen, !isImporting, recoveryFailure == nil,
-              backupSuppression == 0, let container else { completion?(false); return }
-        guard !isWriting else { completion?(false); return }
+              backupSuppression == 0, let container else { completion?(.failed); return }
+        guard !isWriting else { completion?(.failed); return }
         if pendingSnapshotVersion != nil {
             needsWrite = true
             flushLaunchBackupIfNeeded(allowWhenDisabled: allowWhenDisabled, completion: completion)
@@ -412,36 +439,36 @@ final class AutoBackup: ObservableObject {
         }
         switch backupGateState() {
         case .nonEmpty: break
-        case .empty: needsWrite = false; completion?(false); return
-        case .unreadable: completion?(false); return
+        case .empty: needsWrite = false; completion?(.failed); return
+        case .unreadable: completion?(.failed); return
         }
         isWriting = true
         needsWrite = false
+        let directory = Self.backupDir
         let url = Self.backupFileURL
+        let dateKey = Self.metadataKey(Self.lastBackupDateKey)
+        let sizeKey = Self.metadataKey(Self.lastBackupSizeKey)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let ok: Bool
+            let outcome: ManualWriteResult
             do {
                 let result = try await BackupService.write(to: url, context: container.mainContext,
                     canCapture: { !self.isImporting && self.recoveryFailure == nil })
-                _ = try? await LocalSnapshotBackup.writeSnapshot(
-                    to: LocalSnapshotBackup.rollingSnapshotURL(in: Self.backupDir),
-                    container: container,
-                    context: container.mainContext
-                ) { !self.isImporting && self.recoveryFailure == nil }
-                UserDefaults.standard.set(Date(), forKey: Self.metadataKey(Self.lastBackupDateKey))
-                UserDefaults.standard.set(result.bytes, forKey: Self.metadataKey(Self.lastBackupSizeKey))
+                UserDefaults.standard.set(EmptyRestoreInfo.modifiedDate(of: url) ?? Date(), forKey: dateKey)
+                UserDefaults.standard.set(result.bytes, forKey: sizeKey)
+                self.backupStatusRevision &+= 1
+                let captured = await self.captureRollingSnapshot(in: directory, container: container)
                 BackupDirty.clear(ifRevision: result.revision)
-                ok = true
+                outcome = captured ? .saved : .jsonOnly
             } catch is CancellationError {
-                ok = false
+                outcome = .failed
             } catch {
                 Self.setPendingFlag(true)
-                ok = false
+                outcome = .failed
             }
             self.isWriting = false
-            if ok && (self.needsWrite || BackupDirty.isPending) { self.scheduleWrite() }
-            completion?(ok)
+            if outcome != .failed && (self.needsWrite || BackupDirty.isPending) { self.scheduleWrite() }
+            completion?(outcome)
         }
     }
 
@@ -463,7 +490,7 @@ final class AutoBackup: ObservableObject {
         checkedVersion = currentVersion
         if versionChanged { pendingSnapshotVersion = lastVersion }
         if lastVersion == nil { UserDefaults.standard.set(currentVersion, forKey: Self.lastVersionKey) }
-        if Self.isEnabled, versionChanged || Self.pendingFlag {
+        if Self.isEnabled, versionChanged || Self.pendingFlag || Self.snapshotCaptureError != nil {
             needsWrite = true
         }
 
@@ -650,7 +677,9 @@ final class AutoBackup: ObservableObject {
     /// - Parameter requestAccess: 用户选择/AirDrop 打开的文件传 true（安全作用域）；
     ///   App 沙盒内的自动备份文件传 false。
     func importBackup(fromFile url: URL, into context: ModelContext, requestAccess: Bool,
-                      selectedAutoBackup: EmptyRestoreInfo? = nil, onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+                      selectedAutoBackup: EmptyRestoreInfo? = nil,
+                      validateTransfer: (@MainActor () throws -> Void)? = nil, mergingTransfer: Bool = false,
+                      onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
         guard !isImporting else { throw ImportError.alreadyImporting }
         guard recoveryFailure == nil else { throw ImportError.recoveryRequired }
         if let existing = try ImportTransaction.load(in: Self.backupDir), existing.phase == .applying {
@@ -694,8 +723,9 @@ final class AutoBackup: ObservableObject {
             defer { try? FileManager.default.removeItem(at: v2Staging) }
             report(0.15)
             let staged = try await Task.detached(priority: .utility) {
-                try BackupArchiveV2.stageAndValidate(from: pinned, stagingDir: v2Staging)
+                try BackupArchiveV2.stageAndValidate(from: pinned, stagingDir: v2Staging, allowEmpty: mergingTransfer)
             }.value
+            try validateTransfer?()
             Persistence.invalidateQueuedEdits()
             Self.rescueRollingBackupIfNeeded(source: url)
             report(0.45)
@@ -722,7 +752,7 @@ final class AutoBackup: ObservableObject {
                         let fraction = 0.6 + 0.32 * (Double(completed) / Double(total))
                         Task { @MainActor in report(fraction) }
                     },
-                    coordinated: false
+                    coordinated: false, allowEmpty: mergingTransfer, preserveDeviceAccounts: mergingTransfer
                 )
                 report(0.93)
                 try applyCustomization(customization)
@@ -750,6 +780,7 @@ final class AutoBackup: ObservableObject {
                                           accounts: header.accounts, records: header.records) else { throw ImportError.emptyBackup }
         await LibraryIOGate.shared.acquire()
         defer { LibraryIOGate.shared.release() }
+        try validateTransfer?()
         Persistence.invalidateQueuedEdits()
         Self.rescueRollingBackupIfNeeded(source: url)
         report(0.5)
@@ -1140,8 +1171,8 @@ struct EmptyRestoreInfo: Identifiable, Sendable {
     let isSnapshot: Bool
 
     func dateMessage(language: String) -> String {
-        let dateText = L10n.date(date, date: .abbreviated, time: .shortened, language: language)
-        return L10n.tr("backup.restoreDate", [dateText], lang: language)
+        let dateText = L10n.date(date, date: .abbreviated, time: .standard, language: language)
+        return L10n.tr(isSnapshot ? "backup.sqliteRestoreDate" : "backup.jsonRestoreDate", [dateText], lang: language)
     }
 
     static func modifiedDate(of url: URL) -> Date? {

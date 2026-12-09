@@ -121,6 +121,9 @@ struct ExternalAccountRowContent: View {
         if let error = account.lastSyncError {
             return "\(brand) · \(L10n.tr(error.labelKey, lang: language))"
         }
+        if account.lastSyncPartial {
+            return "\(brand) · \(L10n.tr("account.partial", lang: language))"
+        }
         guard let last = account.lastSyncAt else {
             return "\(brand) · \(L10n.tr("account.neverSynced", lang: language))"
         }
@@ -483,5 +486,25 @@ struct ExternalRecordRow: View {
         .padding(.horizontal, 6)
         .padding(.vertical, isAX ? 5 : 2.5)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+    }
+}
+
+extension ExternalSyncResult {
+    func message(name: String, language: String) -> String {
+        let detail: String
+        if let error {
+            detail = L10n.tr(error.messageKey, lang: language)
+        } else if skipped {
+            detail = L10n.tr(skippedBecauseInFlight ? "account.syncBusy" : "account.skipped", lang: language)
+        } else if partial {
+            var parts = [L10n.tr("account.partial", lang: language)]
+            if titlesIncomplete { parts.append(L10n.tr("account.titlesIncomplete", lang: language)) }
+            if trophyUnavailable { parts.append(L10n.tr("account.detail.trophyUnavailable", lang: language)) }
+            if playtimeUnavailable { parts.append(L10n.tr("account.detail.playtimeUnavailable", lang: language)) }
+            detail = parts.joined(separator: " · ")
+        } else {
+            return L10n.tr("account.syncDone", [name, summary.processed], lang: language)
+        }
+        return "\(name) · \(detail)"
     }
 }

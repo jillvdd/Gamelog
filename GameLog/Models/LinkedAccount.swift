@@ -220,6 +220,13 @@ final class LinkedAccount {
 
     var linkedAt: Date
     var lastSyncAt: Date?
+    var lastTitlesSyncAt: Date?
+    var lastTrophySyncAt: Date?
+    var lastPlaytimeSyncAt: Date?
+    var lastTitlesIncomplete: Bool = false
+    var lastTrophiesIncomplete: Bool = false
+    var lastPlaytimeIncomplete: Bool = false
+    var lastSyncPartial: Bool { lastTitlesIncomplete || lastTrophiesIncomplete || lastPlaytimeIncomplete }
     /// 上次同步成功处理的记录条数（用于「最近同步 3 分钟前 · 128 条」）。
     var lastSyncRecordCount: Int = 0
     /// 上次同步失败原因分类（nil = 上次成功）。

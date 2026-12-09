@@ -112,10 +112,16 @@ actor BackupWriter {
         try write(try encoder.encode(Date.now))
         try write(Data(",".utf8))
 
+        if let history = try TransferHistory.load(in: modelContext) {
+            try write(Data("\"history\":".utf8))
+            try write(try encoder.encode(history))
+            try write(Data(",".utf8))
+        }
+
         // groups（小，一次编）
         let groups = try modelContext.fetch(FetchDescriptor<GameGroup>(sortBy: [SortDescriptor(\.name)]))
         let groupDTOs: [GroupDTO] = groups.map { g in
-            GroupDTO(name: g.name, review: g.review, createdAt: g.createdAt)
+            GroupDTO(localId: g.localId, name: g.name, review: g.review, createdAt: g.createdAt)
         }
         try write(Data("\"groups\":".utf8))
         try write(try encoder.encode(groupDTOs))

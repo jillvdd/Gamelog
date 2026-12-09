@@ -36,6 +36,7 @@ struct XboxGameService {
     /// 一次取数的结果。
     struct Fetched {
         var records: [ExternalGameRecordDTO]
+        var titlesComplete: Bool
         /// **时长那一路没取到**（游玩记录本身是拿到的）。
         ///
         /// 单独立一个标志而不是让整次同步失败，与 PSN 侧对奖杯的处理同一条理由：
@@ -56,19 +57,25 @@ struct XboxGameService {
         // 空字典 = 一条时长都没有，界面显示「—」—— 与「来源不提供」长得一样，
         // 所以那个标志必须一路传到回执里。
         var minutes: [String: Int] = [:]
-        var playtimeUnavailable = false
-        do {
-            minutes = try await fetchMinutes(titleIds: titleIds, apiKey: apiKey)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            playtimeUnavailable = true
+        var checked = Set<String>()
+        for start in stride(from: 0, to: titleIds.count, by: XboxAPI.statsBatchSize) {
+            let batch = Array(titleIds[start..<min(start + XboxAPI.statsBatchSize, titleIds.count)])
+            do {
+                minutes.merge(try await fetchMinutes(titleIds: batch, apiKey: apiKey)) { _, new in new }
+                checked.formUnion(batch)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                break
+            }
         }
+        let playtimeUnavailable = !Set(titleIds).isSubset(of: checked)
 
         return Fetched(
             records: Self.records(from: titles, minutes: minutes,
                                   fallbackPlatform: AccountProvider.xbox.fallbackPlatform,
-                                  playtimeFetched: !playtimeUnavailable),
+                                  playtimeFetched: !playtimeUnavailable, checkedTitleIds: checked),
+            titlesComplete: titleIds.count == titles.count,
             playtimeUnavailable: playtimeUnavailable)
     }
 
@@ -78,7 +85,8 @@ struct XboxGameService {
             url: try XboxAPI.url(XboxAPI.titlesEndpoint),
             headers: XboxAPI.headers(apiKey: apiKey, acceptLanguage: acceptLanguage))
         let content = try XboxAPI.decode(XboxAPI.TitlesResponse.self, from: response.data)
-        return content.titles ?? []
+        guard let titles = content.titles else { throw ExternalAPIError.apiChanged("missing titles") }
+        return titles
     }
 
     // MARK: - 游玩时长（批量）
@@ -90,39 +98,33 @@ struct XboxGameService {
     /// 所以不是响应条数上限）。落进字典之外 = 那条记录的 `playedSeconds` 是 nil，
     /// **不补 0** —— 「没玩过」与「来源不提供」在界面上必须长得不一样。
     private func fetchMinutes(titleIds: [String], apiKey: String) async throws -> [String: Int] {
-        guard !titleIds.isEmpty else { return [:] }
-
         var out: [String: Int] = [:]
-        var index = 0
-        while index < titleIds.count {
-            let chunk = Array(titleIds[index..<min(index + XboxAPI.statsBatchSize, titleIds.count)])
-            index += XboxAPI.statsBatchSize
+        let body = XboxAPI.PlayerStatsRequest(
+            xuids: [xuid],
+            stats: titleIds.map { .init(name: Self.minutesPlayedStat, titleId: $0) })
+        let encoded: Data
+        do {
+            encoded = try JSONEncoder().encode(body)
+        } catch {
+            throw ExternalAPIError.internalFailure("failed to encode xbl stats request")
+        }
 
-            let body = XboxAPI.PlayerStatsRequest(
-                xuids: [xuid],
-                stats: chunk.map { .init(name: Self.minutesPlayedStat, titleId: $0) })
-            let encoded: Data
-            do {
-                encoded = try JSONEncoder().encode(body)
-            } catch {
-                throw ExternalAPIError.internalFailure("failed to encode xbl stats request")
-            }
+        let response = try await http.send(
+            method: "POST",
+            url: try XboxAPI.url(XboxAPI.playerStatsEndpoint),
+            headers: XboxAPI.headers(apiKey: apiKey),
+            body: encoded,
+            contentType: "application/json")
+        let content = try XboxAPI.decode(XboxAPI.PlayerStatsResponse.self, from: response.data)
 
-            let response = try await http.send(
-                method: "POST",
-                url: try XboxAPI.url(XboxAPI.playerStatsEndpoint),
-                headers: XboxAPI.headers(apiKey: apiKey),
-                body: encoded,
-                contentType: "application/json")
-            let content = try XboxAPI.decode(XboxAPI.PlayerStatsResponse.self, from: response.data)
-
-            for collection in content.statlistscollection ?? [] {
-                for stat in collection.stats ?? [] {
-                    guard stat.name == Self.minutesPlayedStat,
-                          let titleId = stat.titleid,
-                          let minutes = stat.value?.value else { continue }
-                    out[titleId] = minutes
-                }
+        guard let collections = content.statlistscollection else { throw ExternalAPIError.apiChanged("missing statlistscollection") }
+        for collection in collections {
+            guard let stats = collection.stats else { throw ExternalAPIError.apiChanged("missing stats") }
+            for stat in stats {
+                guard stat.name == Self.minutesPlayedStat,
+                      let titleId = stat.titleid,
+                      let minutes = stat.value?.value else { continue }
+                out[titleId] = minutes
             }
         }
         return out
@@ -165,7 +167,7 @@ struct XboxGameService {
     static func records(from titles: [XboxAPI.TitleEntry],
                         minutes: [String: Int],
                         fallbackPlatform: String,
-                        playtimeFetched: Bool) -> [ExternalGameRecordDTO] {
+                        playtimeFetched: Bool, checkedTitleIds: Set<String> = []) -> [ExternalGameRecordDTO] {
         let records = titles.compactMap { entry -> ExternalGameRecordDTO? in
             guard let titleId = Self.usableTitleId(entry),
                   let titleName = entry.name?
@@ -185,7 +187,7 @@ struct XboxGameService {
             // 三条判据合完是**三态**：取数失败 → `.unknown`（库里已有的判决一个字不动），
             // 取数成功 → `.decided(原因或 nil)`。
             let playedMinutes = minutes[titleId] ?? 0
-            let skipVerdict: ExternalSkipVerdict = playtimeFetched
+            let skipVerdict: ExternalSkipVerdict = (playtimeFetched || checkedTitleIds.contains(titleId))
                 ? .decided(playedMinutes == 0 && XboxAPI.isPCOnly(devices: entry.devices)
                            ? .xboxPCWithoutPlaytime : nil)
                 : .unknown

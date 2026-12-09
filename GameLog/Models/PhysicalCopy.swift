@@ -117,14 +117,15 @@ enum CopyAcquisition: String, CaseIterable, Identifiable, LabelKeyed {
     }
 }
 
-/// 持有记录（收藏家模式）：一个版本 + 数量 + 最多 6 张收藏照片 + 藏品档案。
+/// 持有记录（收藏家模式）：一个版本 + 数量 + 收藏照片 + 藏品档案。
 @Model
 final class PhysicalCopy {
+    var localId: UUID? = nil
     /// 版本名（必填，如「日版初版」「美版」）。
     var version: String
     /// 该版本持有数量（≥1）。
     var count: Int
-    /// 收藏照片（最多 6 张）。「保存原图」关时存压缩 JPEG，开时存原图数据。
+    /// 收藏照片（界面最多新增至 6 张；备份保留全部历史照片）。「保存原图」关时存压缩 JPEG，开时存原图数据。
     /// .externalStorage 同 Game 五类图——照片是持有页 BLOB 大头，内联会拖垮整表查询。
     @Attribute(.externalStorage) var images: [Data]
     /// 内容寻址藏品照片哈希列表（优先于旧版内联 Data 数组）。
@@ -190,7 +191,7 @@ final class PhysicalCopy {
         return images.first
     }
 
-    /// 统一写入藏品照片：去重限 6 张 → 写入 MediaStore → 清空旧版内联数组。
+    /// 统一写入藏品照片：按原顺序去重 → 写入 MediaStore → 清空旧版内联数组。
     func setImages(_ datas: [Data]) {
         let deduped = Self.deduplicated(datas)
         var hashes: [String] = []
@@ -223,6 +224,7 @@ final class PhysicalCopy {
          priceZh: Double? = nil, priceJa: Double? = nil, priceEn: Double? = nil,
          estValueZh: Double? = nil, estValueJa: Double? = nil, estValueEn: Double? = nil,
          purchaseDate: Date? = nil, notes: String = "") {
+        self.localId = UUID()
         self.version = version
         self.count = count
         self.images = Self.deduplicated(images)

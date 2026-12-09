@@ -11,7 +11,7 @@ macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・�
 <p>
   <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
-  <img src="https://img.shields.io/badge/Release-beta_3.11-0A84FF?style=flat-square" alt="beta 3.11" />
+  <img src="https://img.shields.io/badge/Release-beta_3.12-0A84FF?style=flat-square" alt="beta 3.12" />
   <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
@@ -81,8 +81,8 @@ macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・�
 ## インストールとクイックスタート
 
 1. **インストール**
-   - **macOS**：[Releases](https://github.com/jillvdd/Gamelog/releases) から `GameLog-beta-3.11.dmg` をダウンロードし、`GameLog.app` を `Applications` にドラッグします。
-   - **iOS / iPadOS（未署名 IPA）**：`GameLog-beta-3.11.ipa`（arm64）を取得し、ご自身の証明書または署名ツール（TrollStore、SideStore、AltStore 等）でインストールしてください。
+   - **macOS**：[Releases](https://github.com/jillvdd/Gamelog/releases) から `GameLog-beta-3.12.dmg` をダウンロードし、`GameLog.app` を `Applications` にドラッグします。
+   - **iOS / iPadOS（未署名 IPA）**：`GameLog-beta-3.12.ipa`（arm64）を取得し、ご自身の証明書または署名ツール（TrollStore、SideStore、AltStore 等）でインストールしてください。
 2. **デモデータのインポート**
    50作品（3言語タイトル）・105件のクリア記録を含む [GameLog-demo-backup.json](GameLog-demo-backup.json) を同梱しています。アプリ内の「連携設定」（macOS は `⌘⇧,`）→「バックアップを読み込む」から選択してすぐ試せます。
 3. **SteamGridDB アートワーク検索**
@@ -100,9 +100,9 @@ macOS / iOS / iPadOS 向けのローカル完結型ゲームライブラリ・�
 
 ---
 
-## 最新版 `beta 3.11` のハイライト
+## 最新版 `beta 3.12` のハイライト
 
-- バックアップの検証と中断したインポートの復旧を改善しました。ストレージ整理時にスナップショットが参照する画像を保護し、ライブラリ置換時には選択状態をリセットします。
+- Mac と iPhone でバックアップを交換する際、差分を確認して両端末の編集を統合できます。重複ゲームの短評と長文レビューは個別に選択できます。アカウントの同期が途中で止まっても、取得できなかった履歴は保持され、再試行できます。
 
 全バージョンの履歴は [CHANGELOG.md](CHANGELOG.md) をご覧ください。
 

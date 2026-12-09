@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // MARK: - 流式备份读取器
@@ -25,6 +26,7 @@ struct BackupScanResult: Sendable {
     let fileSize: Int
     /// `games` 键是否出现（缺失 = 非法备份，与 bulk 解码同口径报 keyNotFound）。
     var hasGamesKey = false
+    var archiveDigest: String?
     var gameRanges: [BackupByteRange] = []
     /// `accounts` 键的区间；nil = 旧版备份不含账号段（与 bulk 解码的 Optional 同口径）。
     var accountsRange: BackupByteRange?
@@ -39,6 +41,7 @@ struct BackupScanResult: Sendable {
     var bannerTitleRange: BackupByteRange?
     var bannerSubtitleRange: BackupByteRange?
     var bannerBackgroundRange: BackupByteRange?
+    var historyRange: BackupByteRange?
     var preferencesRange: BackupByteRange?
 }
 
@@ -61,6 +64,7 @@ struct BackupHeaderData: Sendable {
     var records: [ExternalRecordDTO]?
     var customization: BackupCustomization
     var preferences: BackupPreferences? = nil
+    var history: TransferHistory? = nil
 }
 
 
@@ -155,8 +159,11 @@ enum StreamingBackupReader {
         } else {
             preferences = nil
         }
+        let history = try scan.historyRange.map {
+            try decoder.decode(TransferHistory.self, from: read(fh, $0))
+        }
         return BackupHeaderData(groups: groups, accounts: accounts, records: records,
-                                customization: customization, preferences: preferences)
+                                customization: customization, preferences: preferences, history: history)
     }
 
     /// 单个游戏区间 → `GameDTO`（复用同一 FileHandle，按序 seek 读）。
@@ -199,6 +206,7 @@ private struct ScanCursor {
     private var filled = 0      // buf 内有效字节数
     private var idx = 0         // buf[pos] 的绝对文件偏移（单调递增，供区间记录）
     private var eof = false
+    private var digest = SHA256()
 
     fileprivate init(fd: Int32, fileSize: Int) {
         self.fd = fd
@@ -228,6 +236,7 @@ private struct ScanCursor {
 
         if status < 0 { throw ImportError.backupUnreadable }
         if status == 0 { eof = true; return }
+        buf.withUnsafeBytes { digest.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0.prefix(status))) }
         filled = status
     }
 
@@ -385,6 +394,7 @@ private struct ScanCursor {
                     case "bannerTitle": result.bannerTitleRange = range
                     case "bannerSubtitle": result.bannerSubtitleRange = range
                     case "bannerBackgroundBase64": result.bannerBackgroundRange = range
+                    case "history": result.historyRange = range
                     case "preferences": result.preferencesRange = range
                     default: break
                     }
@@ -398,6 +408,7 @@ private struct ScanCursor {
         guard try cur() == nil else { throw StreamingBackupReader.corrupted("trailing content") }
         guard result.hasGamesKey else { throw StreamingBackupReader.corrupted("missing games") }
         onBytes?(fileSize)
+        result.archiveDigest = digest.finalize().map { String(format: "%02x", $0) }.joined()
         return result
     }
 }

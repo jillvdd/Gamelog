@@ -56,6 +56,17 @@ enum LocalSnapshotBackup {
         return Rolling(store: candidates[0], manifest: manifest)
     }
 
+    static func rollingDate(in backupDir: URL) throws -> Date? {
+        let directory = rollingSnapshotURL(in: backupDir)
+        do {
+            _ = try directory.resourceValues(forKeys: [.isDirectoryKey])
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+        let point = try rolling(in: backupDir)
+        return point.contents.hasContent ? point.manifest.createdAt : nil
+    }
+
     private static func readManifest(in directory: URL) throws -> Manifest {
         let data = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
@@ -152,6 +163,9 @@ enum LocalSnapshotBackup {
             return captured
         }.value
 
+        let storeBytes = try snap.store.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard storeBytes > 0 else { throw ImportError.backupUnreadable }
+        guard canCapture() else { throw CancellationError() }
         if fm.fileExists(atPath: targetDir.path) {
             guard renameatx_np(AT_FDCWD, snap.directory.path, AT_FDCWD, targetDir.path, UInt32(RENAME_SWAP)) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
@@ -159,8 +173,6 @@ enum LocalSnapshotBackup {
         } else {
             try fm.moveItem(at: snap.directory, to: targetDir)
         }
-        let storeBytes = (try? targetDir.appendingPathComponent(storeURL.lastPathComponent)
-            .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         return storeBytes
     }
 }

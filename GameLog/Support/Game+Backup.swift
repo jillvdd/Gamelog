@@ -1,5 +1,29 @@
 import Foundation
 
+private struct BackupMediaError: LocalizedError, CustomStringConvertible {
+    let description: String
+    var errorDescription: String? { description }
+}
+
+private func verifiedMedia(hash: String, field: String, legacyMatch: () -> Data?) throws -> Data {
+    if let bytes = MediaStore.data(for: hash), MediaStore.sha256Hex(bytes) == hash {
+        return bytes
+    }
+    if let bytes = legacyMatch() { return bytes }
+    throw BackupMediaError(description: "Missing or damaged media for \(field) (SHA-256: \(hash)).")
+}
+
+private extension Game {
+    func backupArtwork(_ kind: ArtworkKind, legacy: @autoclosure () -> Data?) throws -> String? {
+        guard let hash = artworkHash(kind) else { return legacy()?.base64EncodedString() }
+        let bytes = try verifiedMedia(hash: hash, field: "\(name) / \(kind.rawValue)") {
+            guard let bytes = legacy(), MediaStore.sha256Hex(bytes) == hash else { return nil }
+            return bytes
+        }
+        return bytes.base64EncodedString()
+    }
+}
+
 // MARK: - Game↔DTO 单一映射（2026-08-29 深化）
 
 /// Game / Completion / PhysicalCopy / LinkedAccount 与备份 DTO 之间的**唯一**字段映射。
@@ -9,7 +33,7 @@ import Foundation
 /// 「手动导出与自动备份输出一致」断言守住两条路径永不漂移。
 extension GameDTO {
     /// 从模型构建 DTO（导出路径唯一入口）。
-    init(from game: Game) {
+    init(from game: Game) throws {
         self.init(
             name: game.name,
             nameZh: game.nameZh,
@@ -20,19 +44,21 @@ extension GameDTO {
             developer: game.developer,
             publisher: game.publisher,
             genre: game.genre,
-            coverBase64: game.artwork(.poster)?.base64EncodedString(),
-            squareBase64: game.artwork(.square)?.base64EncodedString(),
-            landscapeBase64: game.artwork(.landscape)?.base64EncodedString(),
-            heroBase64: game.artwork(.hero)?.base64EncodedString(),
-            logoBase64: game.artwork(.logo)?.base64EncodedString(),
+            coverBase64: try game.backupArtwork(.poster, legacy: game.coverData),
+            squareBase64: try game.backupArtwork(.square, legacy: game.squareData),
+            landscapeBase64: try game.backupArtwork(.landscape, legacy: game.landscapeData),
+            heroBase64: try game.backupArtwork(.hero, legacy: game.heroData),
+            logoBase64: try game.backupArtwork(.logo, legacy: game.logoData),
             logoSizeRaw: game.logoSize,
             logoVerticalRaw: game.logoVertical,
             logoHorizontalRaw: game.logoHorizontal,
             reviewTitle: game.reviewTitle,
             reviewBody: game.reviewBody,
-            groupNames: game.groups.map(\.name),
+            groupLocalIds: game.groups.allSatisfy { $0.localId != nil }
+                ? game.groups.compactMap(\.localId).sorted { $0.uuidString < $1.uuidString } : nil,
+            groupNames: game.groups.map(\.name).sorted(),
             completions: game.sortedCompletions.map { CompletionDTO(from: $0) },
-            copies: game.copies.map { CopyDTO(from: $0) },
+            copies: try game.copies.map { try CopyDTO(from: $0, gameName: game.name) },
             status: game.status,
             isFavorite: game.isFavorite,
             createdAt: game.createdAt,
@@ -79,6 +105,7 @@ extension CompletionDTO {
     /// 从模型构建 DTO（导出路径唯一入口）。
     init(from completion: Completion) {
         self.init(
+            localId: completion.localId,
             platform: completion.platform,
             date: completion.date,
             degree: completion.degree,
@@ -98,11 +125,24 @@ extension CompletionDTO {
 extension CopyDTO {
     /// 从模型构建 DTO（导出路径唯一入口）。
     /// 归一化约定（与历史 encode 一致）：空平台/空备注写 nil，备份文件里不落空串。
-    init(from copy: PhysicalCopy) {
+    init(from copy: PhysicalCopy, gameName: String) throws {
+        let photos: [String]
+        if copy.imageHashes.isEmpty {
+            photos = copy.images.map { $0.base64EncodedString() }
+        } else {
+            photos = try copy.imageHashes.enumerated().map { index, hash in
+                let field = "\(gameName) / \(copy.version) / photo \(index + 1)"
+                let bytes = try verifiedMedia(hash: hash, field: field) {
+                    copy.images.first { MediaStore.sha256Hex($0) == hash }
+                }
+                return bytes.base64EncodedString()
+            }
+        }
         self.init(
+            localId: copy.localId,
             version: copy.version,
             count: copy.count,
-            images: copy.resolvedImages.map { $0.base64EncodedString() },
+            images: photos,
             mediaRaw: copy.mediaRaw,
             regionalRaw: copy.regionalRaw,
             conditionRaw: copy.conditionRaw,

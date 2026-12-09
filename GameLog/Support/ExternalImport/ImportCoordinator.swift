@@ -85,6 +85,7 @@ actor ImportCoordinator {
                        autoCreateGames: Bool = true,
                        artworkFetcher: ArtworkFetcher? = nil,
                        forceArtworkRefresh: Bool = false,
+                       titlesComplete: Bool = true, trophiesComplete: Bool = true,
                        now: Date = .now, expectedGeneration: Int? = nil) async throws -> ImportSummary {
         let generation = expectedGeneration ?? LibraryIOGate.shared.generation
         await LibraryIOGate.shared.acquire()
@@ -279,6 +280,9 @@ actor ImportCoordinator {
             var seen = Set<String>()
             for dto in dtos { seen.insert(dto.titleId.trimmingCharacters(in: .whitespacesAndNewlines)) }
             for record in existing.values where !seen.contains(record.titleId) {
+                let trophyOnly = provider == .playstation && (record.titleId.uppercased().hasPrefix("NPWR")
+                    || PSNTrophyService.isLegacyPlatform(record.platform))
+                guard (trophyOnly ? trophiesComplete : titlesComplete), record.presentInLastSync else { continue }
                 record.presentInLastSync = false
                 summary.absent += 1
             }

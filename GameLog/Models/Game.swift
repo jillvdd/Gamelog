@@ -168,6 +168,8 @@ final class Game {
     ///
     /// ⚠️ **不加 `@Attribute(.unique)`**：唯一约束在「先删后插、逐批 save」的导入路径上
     /// 会变成隐式 upsert 甚至崩溃；重号一律在导入路径用内存集合去重（见 `applyGame`）。
+    // Registers the independent library metadata entity in every schema rooted at Game.
+    var transferHistoryRecord: TransferHistoryRecord?
     var localId: UUID? = nil
 
     var version: GameVersion? {

@@ -24,7 +24,8 @@ SUITES = {"score": "ScoreMathSelftest", "rich": "RichReviewTest", "data": "DataS
           "layout": "AdaptiveLayoutTest", "artwork": "ArtworkDownloadTest",
           "currency": "CollectorCurrencyTest", "recovery-store": "StartupRecoveryStoreTest",
           "recovery-import": "StartupRecoveryImporterTest", "media": "MediaStoreTest",
-          "archive-v2": "BackupArchiveV2Test"}
+          "archive-v2": "BackupArchiveV2Test", "transfer": "CrossDeviceTransferTest",
+          "transfer-merge": "TransferMergeTest"}
 
 
 def main():
@@ -88,7 +89,7 @@ def main():
             sources = [ROOT / "GameLog/Support/AtomicFile.swift", ROOT / "GameLog/Support/StartupRecoveryStore.swift", entry]
         elif key in ("keychain", "keychain-faults"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift", ROOT / "GameLog/Support/KeychainStore.swift"]
-        elif key in ("safety", "recovery-import", "media", "archive-v2"):
+        elif key in ("safety", "recovery-import", "media", "archive-v2", "transfer", "transfer-merge"):
             sources = [entry, ROOT / "Scripts/Support/MemorySecurity.swift"] + sorted(p for p in (ROOT / "GameLog").rglob("*.swift") if p.name != "GameLogApp.swift")
         else:
             content = entry.read_text()
@@ -101,7 +102,7 @@ def main():
         binary = out / suite
         command = [str(swift), "-sdk", str(sdk), "-plugin-path", str(plugins),
                    "-module-cache-path", str(out / "module-cache"), "-o", str(binary)]
-        if key in ("safety", "recovery-import", "media", "archive-v2"):
+        if key in ("safety", "recovery-import", "media", "archive-v2", "transfer", "transfer-merge"):
             command.append("-lz")
         if key == "recovery-import":
             command.append("-DDEBUG")
@@ -111,15 +112,19 @@ def main():
         suite_home = Path(tempfile.mkdtemp(prefix=suite + "-", dir=home))
         env["CFFIXED_USER_HOME"] = str(suite_home)
         run_command = [str(binary)]
-        if key == "recovery-import":
+        if key in ("recovery-import", "safety"):
+            # CFFIXED_USER_HOME isolates files, but cfprefsd uses the application ID.
             bundle = out / (suite + ".app") / "Contents"
             executable = bundle / "MacOS" / suite
             executable.parent.mkdir(parents=True, exist_ok=True)
             binary.replace(executable)
-            bundle_id = "org.gamelog.recoverytest." + uuid.uuid4().hex
+            domain = "safetytest" if key == "safety" else "recoverytest"
+            bundle_id = f"org.gamelog.{domain}.{uuid.uuid4().hex}"
             (bundle / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle_id, "CFBundleExecutable": suite, "CFBundlePackageType": "APPL"}))
             env["GAMELOG_TEST_BUNDLE_ID"] = bundle_id
-            run_command = [str(executable), "--gamelog-test-root", str(suite_home)]
+            run_command = [str(executable)]
+            if key == "recovery-import":
+                run_command += ["--gamelog-test-root", str(suite_home)]
         text = run(suite + "-run", run_command, timeout=600)
         passed = len(re.findall(r"^PASS", text, re.M))
         failed = len(re.findall(r"^FAIL", text, re.M))

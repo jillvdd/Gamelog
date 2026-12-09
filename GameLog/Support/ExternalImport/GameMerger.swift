@@ -1,6 +1,72 @@
 import Foundation
 import SwiftData
 
+/// Value-only draft shared by duplicate merges and library transfers.
+struct ReviewMergeDraft: Equatable {
+    enum Choice {
+        case undecided, existing, incoming, both, edit
+    }
+
+    struct Field: Equatable {
+        let existing: String
+        let incoming: String
+        var choice: Choice = .undecided
+        var edited: String
+
+        init(existing: String, incoming: String) {
+            self.existing = existing
+            self.incoming = incoming
+            self.edited = existing
+        }
+
+        private var existingIsBlank: Bool {
+            existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        var hasConflict: Bool {
+            !existingIsBlank && !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && existing != incoming
+        }
+
+        var result: String? {
+            hasConflict ? chosenText : (existingIsBlank ? incoming : existing)
+        }
+
+        /// For callers that have already classified a conflict, including deletions.
+        var chosenText: String? {
+            switch choice {
+            case .undecided: return nil
+            case .existing: return existing
+            case .incoming: return incoming
+            case .both: return existing + "\n\n" + incoming
+            case .edit: return edited
+            }
+        }
+    }
+
+    var short: Field
+    var long: Field
+
+    init(existingTitle: String, existingBody: String, incomingTitle: String, incomingBody: String) {
+        short = Field(existing: existingTitle, incoming: incomingTitle)
+        long = Field(existing: existingBody, incoming: incomingBody)
+    }
+
+    init(source: Game, target: Game) {
+        self.init(existingTitle: target.reviewTitle, existingBody: target.reviewBody,
+                  incomingTitle: source.reviewTitle, incomingBody: source.reviewBody)
+    }
+
+    var isResolved: Bool {
+        (!short.hasConflict || short.choice != .undecided) && (!long.hasConflict || long.choice != .undecided)
+    }
+
+    func matches(source: Game, target: Game) -> Bool {
+        short.existing == target.reviewTitle && short.incoming == source.reviewTitle
+            && long.existing == target.reviewBody && long.incoming == source.reviewBody
+    }
+}
+
 /// 外部记录与 `Game` 之间的**手动**绑定、解绑，以及「两个 Game 合成一个」。
 ///
 /// 与 `GameLinker` 的分工是一条清晰的红线：
@@ -70,6 +136,8 @@ enum GameMerger {
         return marked
     }
 
+    enum ReviewError: Error { case changed, unresolved }
+
     // MARK: - 合并
 
     /// 一次合并搬了多少东西（给 UI 回执用）。
@@ -90,7 +158,7 @@ enum GameMerger {
     /// **① 把所有子对象改挂到 target，② 最后才 `delete(source)`**。此刻 source 上已经
     /// 什么都不剩，级联无对象可删。
     ///
-    /// 合并的取舍只有一条：**target 优先，source 补空**。
+    /// 短评和长评分别处理，冲突时采用用户选择的文字。其他字段默认 target 优先。
     /// - 标量字段：target 有值就不动，target 为空才从 source 取。
     /// - 图片：target 那一类有图就不动，没有才从 source 搬。
     /// - 通关记录 / 持有 / 分组 / 外部记录：**全部搬过去**（它们是多条事实，不存在覆盖问题）。
@@ -104,35 +172,30 @@ enum GameMerger {
     /// 「把一个已通关的游戏并进一个未分类的游戏」的结果是：记录确实在库里，但详情页不显示，
     /// 用户看到的是一个刚搬过去的游戏显示「一条记录都没有」—— 只能靠手动改状态去把它找回来。
     ///
-    /// 为什么评价是「搬」而不是「并」：把两段文字拼起来会造出一段**谁都没写过**的话。
-    ///
-    /// ⚠️ **顺序前提**：本方法读 `source.completions` / `source.copies` / `source.groups` /
-    /// `source.externalRecords` 这四个 **inverse 数组**，而 `ImportCoordinator` 里写明了
-    /// 「inverse 在 save 之前不保证一致」。这里的调用点全部满足前提 —— 被合并的两个 Game
-    /// 都是用户从界面上选中、早已落盘的对象，且本方法是「先搬子对象、最后删 source」，
-    /// 中途不涉及新建关系的写入。**若将来出现「刚插入还没 save 就直接合并」的调用点，
-    /// 必须先把这里改成 FetchDescriptor 查询。**
-    ///
+    /// Resolve both review fields and fetch all children before mutating either game.
     /// - Returns: 搬运数量摘要；`source === target` 时原样返回空摘要（不删任何东西）。
     @discardableResult
     static func merge(_ source: Game, into target: Game, in context: ModelContext,
-                      now: Date = .now) -> MergeReport {
+                      reviews: ReviewMergeDraft? = nil, now: Date = .now) throws -> MergeReport {
         guard source.isLive, target.isLive, source.persistentModelID != target.persistentModelID else {
             return MergeReport()
         }
         let sourceID = source.persistentModelID
         var report = MergeReport()
 
-        // ① Fetch children directly instead of reading SwiftData inverse arrays, which may lag
-        // behind recent saves from background @ModelActor contexts.
-        let completions = ((try? context.fetch(FetchDescriptor<Completion>())) ?? [])
+        let draft = reviews ?? ReviewMergeDraft(source: source, target: target)
+        guard draft.matches(source: source, target: target) else { throw ReviewError.changed }
+        guard let title = draft.short.result, let body = draft.long.result else { throw ReviewError.unresolved }
+        let completions = try context.fetch(FetchDescriptor<Completion>())
+            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
+        let copies = try context.fetch(FetchDescriptor<PhysicalCopy>())
+            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
+        let externalRecords = try context.fetch(FetchDescriptor<ExternalGameRecord>())
             .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
         for completion in completions {
             completion.game = target
             report.completions += 1
         }
-        let copies = ((try? context.fetch(FetchDescriptor<PhysicalCopy>())) ?? [])
-            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
         for copy in copies {
             copy.game = target
             report.copies += 1
@@ -142,8 +205,6 @@ enum GameMerger {
             target.groups.append(group)   // 多对多：`group.games` 由 inverse 自动更新
             report.groups += 1
         }
-        let externalRecords = ((try? context.fetch(FetchDescriptor<ExternalGameRecord>())) ?? [])
-            .filter { $0.isLive && $0.game?.persistentModelID == sourceID }
         for record in externalRecords {
             record.link(to: target)
             report.records += 1
@@ -158,10 +219,8 @@ enum GameMerger {
         if Self.isBlank(target.publisher) { target.publisher = Self.nonBlank(source.publisher) }
         if Self.isBlank(target.genre) { target.genre = Self.nonBlank(source.genre) }
         if target.platform.isEmpty { target.platform = source.platform }
-        if Self.isBlank(target.reviewTitle) && Self.isBlank(target.reviewBody) {
-            target.reviewTitle = source.reviewTitle
-            target.reviewBody = source.reviewBody
-        }
+        target.reviewTitle = title
+        target.reviewBody = body
         target.isFavorite = target.isFavorite || source.isFavorite
         // 来源标记：并进来的东西可能是同步建的，删掉「由导入创建」这个来路会让
         // 「清空该账号导入数据」漏掉它（它现在是 target 的一部分了，见 purgeImportedData）。

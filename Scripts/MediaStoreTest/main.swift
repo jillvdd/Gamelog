@@ -49,7 +49,10 @@ context.insert(game)
 context.insert(copy)
 try context.save()
 
+// A prior file may exist under the correct hash but contain different bytes.
+try Data("damaged before migration".utf8).write(to: MediaStore.url(for: h1)!)
 let migrated = try MediaMigration.migrate(container: container)
+check(MediaStore.data(for: h1) == png, "migration repairs the stored image before clearing its legacy BLOB")
 check(migrated >= 2, "migrated legacy game + copy")
 let verifyContext = ModelContext(container)
 let refreshedGame = try verifyContext.fetch(FetchDescriptor<Game>()).first!
@@ -107,5 +110,69 @@ check(MediaStore.exists(h1) && MediaStore.exists(h2) && MediaStore.exists(protec
       "cleanup keeps current library and snapshot-only media")
 check(!MediaStore.exists(expiredHash) && !fm.fileExists(atPath: oldTmp.path),
       "cleanup still removes abandoned files when references are readable")
+
+// 5. Report the on-disk restore point even when it predates freshness reporting.
+AutoBackup.recoveredLibraryID = root.lastPathComponent
+AutoBackup.recoveredBackupDirectory = backupDir
+defer {
+    AutoBackup.recoveredLibraryID = nil
+    AutoBackup.recoveredBackupDirectory = nil
+}
+do {
+    _ = try LocalSnapshotBackup.rollingDate(in: backupDir)
+    check(false, "snapshot with missing store must report a read error")
+} catch { check(true, "snapshot with missing store reports a read error") }
+let legacyStore = try DatabaseSnapshot.capture(store: storeURL, in: root)
+try fm.copyItem(at: legacyStore.store, to: snapshot.appendingPathComponent("Existing.store"))
+check(try LocalSnapshotBackup.rollingDate(in: backupDir) == manifest.createdAt,
+      "existing SQLite snapshot reports its manifest time without defaults")
+let backup = AutoBackup()
+UserDefaults.standard.set(false, forKey: UserCustomization.autoBackupKey)
+backup.setup(container: container)
+NotificationCenter.default.post(name: .gameLogFirstFrameReady, object: nil)
+try await Task.sleep(nanoseconds: 2_200_000_000)
+
+// Make the SQLite destination unwritable while leaving the JSON destination writable.
+let snapshots = LocalSnapshotBackup.snapshotsRoot(in: backupDir)
+try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: snapshots.path)
+let partial = await withCheckedContinuation { continuation in
+    backup.writeNowWithStatus { continuation.resume(returning: $0) }
+}
+check(partial == .jsonOnly && AutoBackup.snapshotCaptureError != nil,
+      "routine capture reports a committed JSON and a failed SQLite snapshot")
+let jsonPoint = await AutoBackup.findAutomaticBackup()
+check(jsonPoint?.isSnapshot == false && jsonPoint?.date == AutoBackup.lastBackupDate,
+      "a newer JSON file is the selected restore point after SQLite failure")
+let jsonDate = AutoBackup.lastBackupDate
+check(jsonDate == EmptyRestoreInfo.modifiedDate(of: AutoBackup.backupFileURL) && jsonDate != nil,
+      "JSON time matches the committed JSON file")
+check(try LocalSnapshotBackup.rollingDate(in: backupDir) == manifest.createdAt,
+      "failed routine capture preserves the existing snapshot time")
+try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: snapshots.path)
+
+let otherLibrary = root.appendingPathComponent("OtherBackups")
+AutoBackup.recoveredLibraryID = "other-" + root.lastPathComponent
+AutoBackup.recoveredBackupDirectory = otherLibrary
+check(try LocalSnapshotBackup.rollingDate(in: AutoBackup.backupDir) == nil &&
+      AutoBackup.snapshotCaptureError == nil && AutoBackup.lastBackupDate == nil,
+      "another recovered library has independent backup dates and capture status")
+AutoBackup.recoveredLibraryID = root.lastPathComponent
+AutoBackup.recoveredBackupDirectory = backupDir
+
+let marker = "background capture after JSON"
+container.mainContext.insert(Game(name: marker))
+await backup.captureRollingSnapshot(in: backupDir, container: container)
+let point = try LocalSnapshotBackup.rolling(in: backupDir)
+check(point.manifest.createdAt > manifest.createdAt && AutoBackup.snapshotCaptureError == nil &&
+      AutoBackup.lastBackupDate == jsonDate, "snapshot-only retry advances SQLite and clears its failure")
+let selected = await AutoBackup.findAutomaticBackup()
+check(selected?.isSnapshot == true && selected?.date == point.manifest.createdAt,
+      "restore confirmation uses the selected snapshot timestamp")
+let inspection = root.appendingPathComponent("Inspection", isDirectory: true)
+try DatabaseSnapshot.clone(point.store.deletingLastPathComponent(), to: inspection)
+let inspectedStore = inspection.appendingPathComponent(point.store.lastPathComponent)
+let capturedDB = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: inspectedStore)])
+check(try capturedDB.mainContext.fetch(FetchDescriptor<Game>()).contains { $0.name == marker },
+      "selected snapshot contains the edit made after the JSON backup")
 
 print("MediaStoreTest: \(passed) PASS / 0 FAIL")

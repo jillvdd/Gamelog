@@ -456,3 +456,54 @@ extension PSNAPI {
         return .apiChanged("psn api returned an error object inside a 200 response")
     }
 }
+
+/// Only an exhausted listing can establish that a previously seen record is absent.
+struct PSNListing<Item> {
+    var items: [Item]
+    var complete: Bool
+
+    static func collect(limit: Int, id: (Item) -> String?,
+                        page: (Int) async throws -> ([Item]?, Double?, Double?)) async throws -> Self {
+        var items: [Item] = []
+        var seen = Set<String>()
+        var offset = 0
+        var expected: Int?
+        var valid = true
+        for _ in 0..<PSNAPI.maxPages {
+            let response: ([Item]?, Double?, Double?)
+            do {
+                response = try await page(offset)
+            } catch let error as ExternalAPIError where !items.isEmpty && error != .authExpired {
+                break
+            }
+            guard let rows = response.0 else {
+                if items.isEmpty { throw ExternalAPIError.apiChanged("missing listing") }
+                break
+            }
+            if let raw = response.1 {
+                guard let total = Int(exactly: raw), total >= 0 else { break }
+                if let expected, total != expected { valid = false }
+                expected = total
+            }
+            let before = seen.count
+            for row in rows {
+                guard let key = id(row) else { valid = false; continue }
+                if seen.insert(key).inserted { items.append(row) }
+            }
+            if !rows.isEmpty && before == seen.count { break }
+            if let raw = response.2 {
+                guard let next = Int(exactly: raw), next > offset, !rows.isEmpty else { break }
+                offset = next
+            } else if let expected, seen.count >= expected {
+                return Self(items: items, complete: valid && seen.count == expected)
+            } else if rows.isEmpty || (expected == nil && rows.count < limit) {
+                return Self(items: items, complete: valid && expected == nil)
+            } else {
+                let next = offset.addingReportingOverflow(rows.count)
+                guard !next.overflow else { break }
+                offset = next.partialValue
+            }
+        }
+        return Self(items: items, complete: false)
+    }
+}

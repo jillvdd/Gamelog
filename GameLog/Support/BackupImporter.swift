@@ -17,15 +17,15 @@ actor BackupImporter {
     ///   - dto: 已解码的备份（调用方在主线程 `BackupManager.decode` 得到）。
     ///   - onProgress: 已处理游戏数/总数（约每 50 个游戏一次 + 末尾一次），后台线程回调，
     ///     调用方负责 hop 回主线程（如 `MainActor.run`）再更新 UI。
-    func applyDTO(_ dto: BackupDTO, onProgress: @escaping (Int, Int) -> Void, coordinated: Bool = true, allowEmpty: Bool = false) async throws {
+    func applyDTO(_ dto: BackupDTO, onProgress: @escaping (Int, Int) -> Void, coordinated: Bool = true, allowEmpty: Bool = false, preserveDeviceAccounts: Bool = false) async throws {
         // 0 款游戏 = 空文件/结构损坏：绝不当成「清空库」执行（2026-10-21 加固）。
         guard allowEmpty || BackupValidation.hasContent(games: dto.games.count, groups: dto.groups, accounts: dto.accounts, records: dto.records) else { throw ImportError.emptyBackup }
         for game in dto.games { try BackupValidation.game(game) }
         if coordinated { await LibraryIOGate.shared.acquire() }
         defer { if coordinated { LibraryIOGate.shared.release() } }
         let session = try BackupManager.beginReplace(
-            groups: dto.groups, into: modelContext, batching: false)
-        try session.applyAccounts(dto.accounts)
+            groups: dto.groups, into: modelContext, batching: false, history: dto.history)
+        try session.applyAccounts(dto.accounts, preserveDeviceAccounts: preserveDeviceAccounts)
         let total = dto.games.count
         for (index, gameDTO) in dto.games.enumerated() {
             if index % 50 == 0 || index + 1 == total { onProgress(index + 1, total) }
@@ -53,13 +53,18 @@ actor BackupImporter {
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
         // 清库之前就拒绝：0 款的备份（空文件/扫描结构假有效）不能把现有库换没。
         guard allowEmpty || BackupValidation.hasContent(games: scan.gameRanges.count, groups: groups, accounts: accounts, records: records) else { throw ImportError.emptyBackup }
+        let history = try scan.historyRange.map { range in
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            return try JSONDecoder().decode(TransferHistory.self, from: StreamingBackupReader.read(handle, range))
+        }
         let total = max(1, scan.gameRanges.count)
         let validationHeader = BackupHeaderData(groups: groups, accounts: accounts, records: records, customization: BackupCustomization())
         if !prevalidated { try BackupValidation.file(at: url, scan: scan, header: validationHeader) }
         if coordinated { await LibraryIOGate.shared.acquire() }
         defer { if coordinated { LibraryIOGate.shared.release() } }
         do {
-            let session = try BackupManager.beginReplace(groups: groups, into: modelContext, batching: true)
+            let session = try BackupManager.beginReplace(groups: groups, into: modelContext, batching: true, history: history, archiveScope: scan.archiveDigest)
             try session.applyAccounts(accounts)
             // 在 beginReplace（已清库）之后打开：读盘失败经外层 catch 归为 replacementFailed → 触发回滚。
             let fh = try FileHandle(forReadingFrom: url)

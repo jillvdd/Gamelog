@@ -98,6 +98,7 @@ struct GameLogApp: App {
                             iOSRootView()
                             #endif
                         }
+                        .modifier(TransferFileOpenPresenter())
                         .environment(\.appLanguageCode, languageCode)
                         .environment(\.locale, Locale(identifier: languageCode))
                         #if os(macOS)
@@ -207,6 +208,14 @@ final class StartupContainer: ObservableObject {
     @Published private(set) var result: Result<ModelContainer, Error>
     @Published private(set) var isRecovering = false
     @Published var recoveryError: String?
+    @Published private(set) var failedImages: [StartupRecoveryImporter.AppearanceImage] = []
+
+    func retryAppearance() {
+        failedImages = StartupRecoveryImporter.restoreImages(failedImages)
+    }
+
+    func dismissAppearanceWarning() { failedImages = [] }
+
     private let factory: @MainActor () throws -> ModelContainer
     init(factory: @escaping @MainActor () throws -> ModelContainer = GameLogApp.makeContainer) {
         _ = CollectorCurrency.initialize(language: UserDefaults.standard.string(forKey: "appLanguage") ?? AppLanguage.chinese.localeCode)
@@ -235,18 +244,10 @@ final class StartupContainer: ObservableObject {
                         throw ImportError.emptyBackup
                     }
                 }
-                let custom = prepared.customization
-                try? UserCustomization.applyCustomization(
-                    username: custom.username,
-                    avatarBase64: custom.avatarBase64,
-                    iconBase64: custom.iconBase64,
-                    bannerTitle: custom.bannerTitle,
-                    bannerSubtitle: custom.bannerSubtitle,
-                    bannerBackgroundBase64: custom.bannerBackgroundBase64
-                )
-                UserCustomization.applyPreferences(prepared.preferences)
                 AutoBackup.recoveredBackupDirectory = backupDirectory
                 AutoBackup.recoveredLibraryID = prepared.workspace.lastPathComponent
+                failedImages = StartupRecoveryImporter.restoreAppearance(prepared.customization)
+                UserCustomization.applyPreferences(prepared.preferences)
                 result = .success(prepared.container)
             } catch {
                 recoveryError = error.localizedDescription
@@ -274,6 +275,11 @@ private struct StartupContainerView<Content: View>: View {
         switch startup.result {
         case .success(let container):
             content().modelContainer(container)
+                .safeAreaInset(edge: .top) {
+                    if !startup.failedImages.isEmpty {
+                        appearanceWarning
+                    }
+                }
         case .failure(let error):
             GeometryReader { proxy in
                 ScrollView {
@@ -325,7 +331,7 @@ private struct StartupContainerView<Content: View>: View {
             .platformConfirmDialog(
                 L10n.tr("backup.restoreNow", lang: languageCode),
                 isPresented: $confirmRestore,
-                message: message("恢复游戏资料和账号记录，保留本机外观设置及原资料库。", "ゲームデータとアカウント記録を復元します。この端末の外観設定と元のライブラリは保持されます。", "Restore games and account records. This device’s appearance settings and the original library are preserved."),
+                message: message("将在新资料库中恢复游戏资料和账号记录，并应用备份中包含的个性化设置和偏好。原资料库将保留。", "ゲームデータとアカウント記録を新しいライブラリに復元し、バックアップに含まれるカスタマイズと設定を適用します。元のライブラリは保持されます。", "Restore games and account records to a new library and apply the customization and preferences included in the backup. Your original library is preserved."),
                 cancelTitle: L10n.tr("common.cancel", lang: languageCode),
                 actions: [
                     ConfirmAction(title: message("选择备份", "バックアップを選択", "Choose Backup")) {
@@ -345,6 +351,29 @@ private struct StartupContainerView<Content: View>: View {
                 }
             )
         }
+    }
+
+    private var appearanceWarning: some View {
+        let names = startup.failedImages.map { image in
+            switch image {
+            case .avatar: message("头像", "アバター", "avatar")
+            case .icon: message("应用图标", "アプリアイコン", "app icon")
+            case .bannerBackground: message("横幅背景", "バナー背景", "banner background")
+            }
+        }.joined(separator: message("、", "、", ", "))
+        return VStack(spacing: 8) {
+            Text(verbatim: message("资料库已恢复。以下项目未能恢复：\(names)。",
+                                  "ライブラリを復元しました。復元できなかった項目：\(names)。",
+                                  "Your library was recovered. Failed to restore: \(names)."))
+            HStack {
+                Button(message("重试", "再試行", "Try Again")) { startup.retryAppearance() }
+                Button(message("关闭", "閉じる", "Dismiss")) { startup.dismissAppearanceWarning() }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
     }
 
     @ViewBuilder

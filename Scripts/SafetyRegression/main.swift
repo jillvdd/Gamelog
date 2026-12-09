@@ -6,10 +6,12 @@ import SQLite3
 
 // Runs against the real app sources, including AutoBackup; Security is replaced
 // by MemorySecurity at link time. No production store, preferences or keys.
-guard let fixedHome = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"],
+guard let suiteID = ProcessInfo.processInfo.environment["GAMELOG_TEST_BUNDLE_ID"],
+      suiteID.hasPrefix("org.gamelog.safetytest."), Bundle.main.bundleIdentifier == suiteID,
+      let fixedHome = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"],
       fixedHome.contains("isolated-home"),
       URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath() == URL(fileURLWithPath: fixedHome).resolvingSymlinksInPath() else {
-    print("Refusing to run without the isolated home created by Scripts/verify.py")
+    print("Refusing to run outside the isolated home and preferences domain created by Scripts/verify.py")
     exit(2)
 }
 let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Fixtures", isDirectory: true)
@@ -154,6 +156,80 @@ for (label, text) in invalids {
     check("preflight failure never enters the replacement UI phase: \(label)", !replacementStarted && backup.importProgress == nil)
     check("bad input never changes original library: \(label)", try games(db).map(\.name) == ["KEEP"])
     check("bad input never creates a destructive transaction: \(label)", try ImportTransaction.load(in: AutoBackup.backupDir) == nil)
+}
+
+// Import must be able to reproduce every referenced byte in its JSON rollback snapshot.
+for artwork in [true, false] {
+    for corrupt in [false, true] {
+        let field = artwork ? "poster" : "photo 2"
+        let label = "\(corrupt ? "corrupt" : "missing") \(field)"
+        let db = try disk(label)
+        let context = ModelContext(db)
+        let game = Game(name: "KEEP \(label)")
+        let copy = PhysicalCopy(version: "Box")
+        context.insert(game)
+        context.insert(copy)
+        copy.game = game
+        let first = Data("first photo".utf8)
+        let expected = Data(label.utf8)
+        let hash = try MediaStore.put(expected)
+        let mediaURL = MediaStore.url(for: hash)!
+        if artwork { game.coverHash = hash }
+        else { copy.imageHashes = [try MediaStore.put(first), hash] }
+        try context.save()
+        let file = root.appendingPathComponent("previous-\(label).json")
+        _ = try await BackupService.write(to: file, context: context)
+        let previous = try Data(contentsOf: file)
+        if corrupt { try Data("damaged".utf8).write(to: mediaURL) }
+        else { try FileManager.default.removeItem(at: mediaURL) }
+
+        // Unrelated legacy bytes must never satisfy the reference.
+        if artwork { game.coverData = first } else { copy.images = [first] }
+        try context.save()
+        do {
+            _ = try BackupManager.encode(games: [game], groups: [])
+            check("manual export rejects \(label)", false)
+        } catch {
+            check("manual export identifies \(label)", error.localizedDescription.contains(hash)
+                  && error.localizedDescription.contains(field))
+        }
+        do {
+            _ = try await BackupService.write(to: file, context: context)
+            check("rolling backup rejects \(label)", false)
+        } catch {
+            check("rolling backup preserves prior bytes for \(label)", try Data(contentsOf: file) == previous)
+        }
+
+        let backup = AutoBackup()
+        var replacing = false
+        let observer = backup.$isReplacingLibrary.sink { if $0 { replacing = true } }
+        let incoming = root.appendingPathComponent("incoming-\(label).json")
+        let incomingBytes = Data(valid.utf8)
+        try incomingBytes.write(to: incoming)
+        do {
+            try await backup.importBackup(fromFile: incoming, into: context, requestAccess: false)
+            check("import refuses incomplete snapshot for \(label)", false)
+        } catch ImportError.snapshotFailed(let reason) {
+            check("snapshot failure identifies \(label)", reason.contains(hash) && reason.contains(field))
+        }
+        observer.cancel()
+        check("import never begins replacement for \(label)", !replacing)
+        check("no replacement journal for \(label)", try ImportTransaction.load(in: AutoBackup.backupDir) == nil)
+        check("import source file survives \(label)", try Data(contentsOf: incoming) == incomingBytes)
+        let reader = ModelContext(db)
+        let originals = try reader.fetch(FetchDescriptor<Game>())
+        check("original game and media reference survive \(label)", originals.count == 1
+              && originals.first?.name == game.name
+              && (artwork ? originals.first?.coverHash : originals.first?.copies.first?.imageHashes.last) == hash)
+
+        if artwork { game.coverData = expected } else { copy.images = [expected] }
+        try context.save()
+        _ = try await BackupService.write(to: file, context: context)
+        let restored = try BackupManager.decode(Data(contentsOf: file)).games.first
+        check("matching legacy bytes recover \(label)", artwork
+              ? restored?.coverBase64 == expected.base64EncodedString()
+              : restored?.copies?.first?.images == [first.base64EncodedString(), expected.base64EncodedString()])
+    }
 }
 
 // A malformed element after the first batch is also rejected before any clear/save.
@@ -593,14 +669,66 @@ do {
     context.insert(source); context.insert(target); context.insert(comp); context.insert(copy); context.insert(rec)
     try context.save()
 
-    let merged = GameMerger.merge(source, into: target, in: context)
+    let draft = ReviewMergeDraft(source: source, target: target)
+    check("short conflict and blank long review resolve independently",
+          !draft.isResolved && draft.long.result == "SourceBody")
+    do {
+        try GameMerger.merge(source, into: target, in: context)
+        check("unresolved review rejected", false)
+    } catch GameMerger.ReviewError.unresolved {
+        check("unresolved review leaves both entries and their children intact",
+              !context.hasChanges && comp.game === source && target.reviewBody.isEmpty)
+    }
+
+    var discarded = draft
+    discarded.short.choice = .edit
+    discarded.short.edited = "discard me"
+    check("cancelled draft edits leave models untouched",
+          discarded.isResolved && !draft.isResolved && !context.hasChanges && target.reviewTitle == "TargetTitle")
+
+    var selected = draft
+    selected.short.choice = .existing
+    let fullText = String(repeating: "段落🌿\n", count: 300) + "  "
+    target.reviewBody = fullText
     try context.save()
-    check("GameMerger transfers children without overwriting target reviewTitle",
+    do {
+        try GameMerger.merge(source, into: target, in: context, reviews: selected)
+        check("stale review rejected", false)
+    } catch GameMerger.ReviewError.changed {
+        check("stale decision leaves the latest review intact", !context.hasChanges && target.reviewBody == fullText)
+    }
+
+    selected = ReviewMergeDraft(source: source, target: target)
+    selected.short.choice = .incoming
+    check("second conflict requires its own choice", !selected.isResolved && selected.short.result == "SourceTitle")
+    selected.short.choice = .edit
+    selected.short.edited = "Edited short"
+    selected.long.choice = .both
+    let transaction = ModelContext(db)
+    transaction.autosaveEnabled = false
+    let entries = try transaction.fetch(FetchDescriptor<Game>())
+    let pendingSource = entries.first { $0.name == "Source" }!
+    let pendingTarget = entries.first { $0.name == "Target" }!
+    try GameMerger.merge(pendingSource, into: pendingTarget, in: transaction, reviews: selected)
+    // Force the production commit validation to reject the entire merge.
+    let pendingCopy = try transaction.fetch(FetchDescriptor<PhysicalCopy>())[0]
+    pendingCopy.priceEn = -1
+    check("failed merge commit rolls back", !Persistence.commit(transaction))
+    let restored = try transaction.fetch(FetchDescriptor<Game>())
+    check("failed merge preserves both original reviews and child ownership",
+          restored.count == 2 && restored.first { $0.name == "Target" }?.reviewBody == fullText
+              && restored.first { $0.name == "Target" }?.reviewTitle == "TargetTitle"
+              && restored.first { $0.name == "Source" }?.reviewBody == "SourceBody"
+              && pendingCopy.game?.name == "Source" && !transaction.hasChanges)
+
+    let merged = try GameMerger.merge(source, into: target, in: context, reviews: selected)
+    try context.save()
+    check("resolved merge transfers children and preserves complete edited and combined reviews",
           merged.completions == 1 && merged.copies == 1 && merged.records == 1
               && comp.game?.persistentModelID == target.persistentModelID
               && copy.game?.persistentModelID == target.persistentModelID
               && rec.game?.persistentModelID == target.persistentModelID
-              && target.reviewTitle == "TargetTitle" && target.reviewBody.isEmpty)
+              && target.reviewTitle == "Edited short" && target.reviewBody == fullText + "\n\nSourceBody")
     check("linked demo record isShownAsIgnored returns false", !rec.isShownAsIgnored)
 }
 
@@ -707,5 +835,6 @@ for (mode, expected) in [("crash-setup", Int32(0)), ("crash-stop", Int32(73)), (
 }
 
 try? FileManager.default.removeItem(at: AppTemporaryFiles.directory)
+UserDefaults.standard.removePersistentDomain(forName: suiteID)
 print("SAFETY REGRESSION \(failures == 0 ? "PASSED" : "FAILED")")
 exit(failures == 0 ? 0 : 1)

@@ -4,6 +4,7 @@ import SwiftData
 /// 自定义分组（如"塞尔达系列"）。一个游戏可进多个分组，不可嵌套。
 @Model
 final class GameGroup {
+    var localId: UUID? = nil
     var name: String
     /// 分组评价（自由文字，可空）。
     var review: String = ""
@@ -13,6 +14,7 @@ final class GameGroup {
     var games: [Game]
 
     init(name: String, review: String = "", createdAt: Date = .now) {
+        self.localId = UUID()
         self.name = name
         self.review = review
         self.createdAt = createdAt

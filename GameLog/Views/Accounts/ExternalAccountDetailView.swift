@@ -153,6 +153,12 @@ struct ExternalAccountDetailView: View {
             LabeledContent(L10n.tr("account.detail.lastSync", lang: language)) {
                 Text(verbatim: lastSyncText)
             }
+            sourceDate("account.source.titles", account.lastTitlesSyncAt)
+            if account.provider == .playstation { sourceDate("account.source.trophies", account.lastTrophySyncAt) }
+            if account.provider == .xbox { sourceDate("account.source.playtime", account.lastPlaytimeSyncAt) }
+            if account.lastTitlesIncomplete { LText("account.titlesIncomplete").foregroundStyle(.orange) }
+            if account.lastTrophiesIncomplete { LText("account.detail.trophyUnavailable").foregroundStyle(.orange) }
+            if account.lastPlaytimeIncomplete { LText("account.detail.playtimeUnavailable").foregroundStyle(.orange) }
             if let error = account.lastSyncError {
                 LText(error.labelKey)
                     .font(.callout)
@@ -198,6 +204,13 @@ struct ExternalAccountDetailView: View {
                     .font(.callout)
                     .foregroundStyle(.red)
             }
+        }
+    }
+
+    private func sourceDate(_ key: String, _ date: Date?) -> some View {
+        LabeledContent(L10n.tr(key, lang: language)) {
+            Text(verbatim: date.map { L10n.date($0, date: .abbreviated, time: .shortened, language: language) }
+                ?? L10n.tr("account.source.noUpdate", lang: language))
         }
     }
 
@@ -516,14 +529,15 @@ struct ExternalAccountDetailView: View {
             syncing = false
             if let error = result.error {
                 errorKey = error.messageKey
-            } else if result.skippedBecauseInFlight {
+            } else if result.skipped {
                 // 同账号已有一轮导入在跑（闸门挡住），不是失败。
-                errorKey = "account.syncBusy"
+                summary = L10n.tr(result.skippedBecauseInFlight ? "account.syncBusy" : "account.skipped", lang: language)
             } else {
                 var text = L10n.tr("account.detail.syncSummary",
                                    [result.summary.createdRecords, result.summary.updatedRecords,
                                     result.summary.autoLinked, result.summary.createdGames],
                                    lang: language)
+                if result.titlesIncomplete { text += "\n" + L10n.tr("account.titlesIncomplete", lang: language) }
                 if result.summary.artworkRefreshed > 0 {
                     text += "\n" + L10n.tr("account.detail.artworkRefreshed",
                                            [result.summary.artworkRefreshed], lang: language)

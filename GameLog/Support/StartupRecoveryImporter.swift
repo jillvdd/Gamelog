@@ -1,8 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Builds a recovered library in a fresh, unpublished workspace. No live
-/// library, backup journal, preferences, or customization files are changed.
+/// Stages the library separately from post-publication appearance recovery.
 @MainActor
 enum StartupRecoveryImporter {
     struct Prepared {
@@ -10,6 +9,47 @@ enum StartupRecoveryImporter {
         let container: ModelContainer
         let customization: BackupCustomization
         let preferences: BackupPreferences?
+    }
+
+    enum AppearanceImage {
+        case avatar(String)
+        case icon(String)
+        case bannerBackground(String)
+
+        fileprivate func save() throws {
+            func decoded(_ value: String) throws -> Data {
+                guard let data = Data(base64Encoded: value) else { throw CocoaError(.coderReadCorrupt) }
+                return data
+            }
+            switch self {
+            case .avatar(let value): try UserCustomization.saveAvatarPNG(decoded(value))
+            case .icon(let value): try UserCustomization.saveIconPNG(decoded(value))
+            case .bannerBackground(let value): try UserCustomization.saveBannerBackgroundPNG(decoded(value))
+            }
+        }
+    }
+
+    /// Called only after publication. Absent fields keep their device values.
+    static func restoreAppearance(_ value: BackupCustomization) -> [AppearanceImage] {
+        if let name = value.username { UserCustomization.setUsername(name) }
+        if let title = value.bannerTitle { UserCustomization.setBannerTitle(title) }
+        if let subtitle = value.bannerSubtitle { UserCustomization.setBannerSubtitle(subtitle) }
+        return restoreImages([
+            value.avatarBase64.map(AppearanceImage.avatar),
+            value.iconBase64.map(AppearanceImage.icon),
+            value.bannerBackgroundBase64.map(AppearanceImage.bannerBackground)
+        ].compactMap { $0 })
+    }
+
+    static func restoreImages(_ images: [AppearanceImage]) -> [AppearanceImage] {
+        images.filter { image in
+            do {
+                try image.save()
+                return false
+            } catch {
+                return true
+            }
+        }
     }
 
     static func prepare(source: URL, requestAccess: Bool,

@@ -115,3 +115,39 @@ guard AutoBackup.lastBackupDate == recoveredDate else { fatalError("recovered ba
 AutoBackup.recoveredLibraryID = nil
 guard AutoBackup.lastBackupDate == oldDate, AutoBackup.lastBackupSize == 999 else { fatalError("original backup metadata changed") }
 print("PASS isolated startup recovery import")
+
+// Simulate independent filesystem failures after the recovered library is active.
+let imagesDirectory = UserCustomization.supportDirectory
+let avatarPath = imagesDirectory.appendingPathComponent("avatar.png")
+let backgroundPath = imagesDirectory.appendingPathComponent("bannerBackground.png")
+for path in [avatarPath, backgroundPath] {
+    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+}
+UserCustomization.setBannerSubtitle("Local subtitle")
+var appearance = prepared.customization
+appearance.avatarBase64 = cover.base64EncodedString()
+appearance.bannerBackgroundBase64 = cover.base64EncodedString()
+appearance.bannerSubtitle = nil
+let failed = StartupRecoveryImporter.restoreAppearance(appearance)
+guard failed.count == 2, case .avatar = failed[0], case .bannerBackground = failed[1],
+      defaults.string(forKey: UserCustomization.usernameKey) == "Backup name",
+      defaults.string(forKey: UserCustomization.bannerTitleKey) == "Backup banner",
+      defaults.string(forKey: UserCustomization.bannerSubtitleKey) == "Local subtitle",
+      try recovery.active()?.store == selected.store else { fatalError("partial appearance recovery mismatch") }
+
+UserCustomization.setUsername("Edited after restore")
+try FileManager.default.removeItem(at: avatarPath)
+let remaining = StartupRecoveryImporter.restoreImages(failed)
+guard remaining.count == 1, case .bannerBackground = remaining[0],
+      UserCustomization.avatarImageData() == cover else { fatalError("partial retry mismatch") }
+let editedAvatar = Data("edited avatar".utf8)
+try UserCustomization.saveAvatarPNG(editedAvatar)
+try FileManager.default.removeItem(at: backgroundPath)
+guard StartupRecoveryImporter.restoreImages(remaining).isEmpty,
+      UserCustomization.bannerBackgroundImageData() == cover,
+      UserCustomization.avatarImageData() == editedAvatar,
+      defaults.string(forKey: UserCustomization.usernameKey) == "Edited after restore",
+      try recovery.active()?.store == selected.store,
+      try ModelContext(reopened).fetchCount(FetchDescriptor<Game>()) == 1,
+      try Data(contentsOf: original) == originalBytes else { fatalError("appearance retry altered recovered or local data") }
+print("PASS partial appearance recovery and selective retry")

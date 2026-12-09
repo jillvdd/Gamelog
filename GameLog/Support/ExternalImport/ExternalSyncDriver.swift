@@ -2,55 +2,6 @@ import Foundation
 import SwiftData
 import Combine
 
-/// 一个账号一次同步的结果。
-///
-/// **刻意不落库**：库里保留的是「上次同步的结果」（`LinkedAccount.lastSyncAt` /
-/// `lastSyncError` …），那是**状态**；本类型描述的是「刚刚这一次怎么样」，
-/// 包括这一轮新建/刷新/忽略各多少条 —— 那是**事件**。两者混为一谈的话，
-/// 第二次读出来的「本轮增量」必然是错的。
-struct ExternalSyncResult: Equatable {
-    var summary = ImportSummary()
-    /// nil = 成功。**只留分类与动作信息**，UI 一律走 `errorKind` 查 L10n，
-    /// 绝不展示 `ExternalAPIError` 的描述（那里面可能有字段路径等诊断细节）。
-    var error: ExternalAPIError?
-    /// true = 这次调用**根本没跑**：同一个账号已经有一次同步在进行中。
-    ///
-    /// 这不是失败，也不代表数据有问题 —— 它是一条**防线**。UI 的三条触发路径
-    /// （账号列表、账号详情、绑定成功回调）各自都加了在飞判断，但那只防住「用户手快点了两下」；
-    /// 真正需要防的是「同一个账号的两份导入同时写库」—— 那正是 beta 3.1 里每个游戏被加进库
-    /// 两次的直接原因。放在驱动层，是因为只要有一条 UI 路径漏了加锁就等于没加。
-    var skippedBecauseInFlight = false
-    /// true = 同步本身成功了，但**奖杯 / PS3·Vita 那一路补充数据没取到**。
-    /// 与 `error` 互斥（有 `error` 时整次同步就没成，谈不上「只有补充数据没取到」）。
-    /// 界面上要把它说出来 —— 否则「PS3 游戏一条都没有」看起来就是功能没做（见 `FetchedRecords`）。
-    var trophyUnavailable = false
-    /// true = 同步本身成功了，但**游玩时长那一路补充数据没取到**（只有 Xbox 会为非）。
-    ///
-    /// 与 `trophyUnavailable` 分开两个字段而不是合成一个「补充数据没取到」：两家 provider
-    /// 各自只会置其中一个，而用户要做的动作完全不同 —— 奖杯那条是「过会儿再同步一次」，
-    /// 时长这条常见原因是**限流**（免费档 150 次/小时）。合成一个的话文案只能写得含混。
-    var playtimeUnavailable = false
-    /// 这一轮收尾时清掉的**空壳条目**数（导入自动建、已无记录指向、用户没碰过）。
-    ///
-    /// ⚠️ 是**全库口径**，不是「这个账号清了 N 条」—— `pruneOrphanImportGames` 扫的是整个库
-    ///（另一条路径造出的空壳也被它收走）。界面上的措辞必须照这个口径写，不做成「该账号清了 N 条」。
-    var prunedGames = 0
-    /// 这一轮清掉的**已被游玩记录覆盖的奖杯记录**数（本账号口径）。
-    ///
-    /// 见 `ExternalAccountBinder.removeSupersededRecords`：跨世代奖杯套（`PS3,PS4` 共用）
-    /// 曾经会被当成一个 PS3 游戏建一条记录，而同一套奖杯本来就有 PS4/PS5 记录在承载。
-    /// 界面要如实报出来 —— 这个动作**会删掉用户手工绑过的记录**（他 2026-09-18 明确选了
-    /// 「全清」），不声不响地删是这里最不该有的行为。
-    var supersededRecords = 0
-
-    var isSuccess: Bool { error == nil }
-    /// 落库用的粗分类（nil = 成功）。
-    var errorKind: AccountSyncErrorKind? { error?.syncErrorKind }
-    /// 是否值得让用户点「再试一次」—— 只有网络抖动 / 5xx / 限流这三类。
-    /// 凭证失效与接口变了重发一万次也是同样的结果。
-    var isRetryable: Bool { error?.isRetryable ?? false }
-}
-
 @MainActor
 final class ExternalSyncState: ObservableObject {
     static let shared = ExternalSyncState()
@@ -96,7 +47,7 @@ enum ExternalSyncDriver {
     static func sync(_ account: LinkedAccount, container: ModelContainer,
                      language: AppLanguage, autoCreateGames: Bool = true,
                      refreshArtwork: Bool = false) async -> ExternalSyncResult {
-        guard account.isLive else { return ExternalSyncResult() }
+        guard account.isLive else { return ExternalSyncResult(interrupted: true) }
         let localId = account.localId
         let generation = LibraryIOGate.shared.generation
 
@@ -118,7 +69,7 @@ enum ExternalSyncDriver {
 
         guard account.isLive, generation == LibraryIOGate.shared.generation else {
             await ImportGate.shared.release(localId)
-            return ExternalSyncResult()
+            return ExternalSyncResult(interrupted: true)
         }
         ExternalSyncState.shared.begin(localId)
         let result = await performSync(account, container: container, language: language,
@@ -161,7 +112,8 @@ enum ExternalSyncDriver {
                 sourceLocale: fetched.usedLocale,
                 autoCreateGames: autoCreateGames,
                 artworkFetcher: ArtworkFetcher(),
-                forceArtworkRefresh: refreshArtwork, expectedGeneration: generation)
+                forceArtworkRefresh: refreshArtwork, titlesComplete: fetched.titlesComplete,
+                trophiesComplete: !fetched.trophyUnavailable, expectedGeneration: generation)
 
             await LibraryIOGate.shared.acquire()
             defer { LibraryIOGate.shared.release() }
@@ -214,13 +166,14 @@ enum ExternalSyncDriver {
             appliedLocale = fetched.usedLocale
             fallbackFrom = fetched.didFallBackLocale ? fetched.requestedLocale : nil
             result.summary = summary ?? ImportSummary()
+            result.titlesIncomplete = !fetched.titlesComplete
             result.trophyUnavailable = fetched.trophyUnavailable
             result.playtimeUnavailable = fetched.playtimeUnavailable
         } catch let error as ExternalAPIError {
             failure = error
             result.error = error
         } catch is CancellationError {
-            return result
+            return ExternalSyncResult(interrupted: true)
         } catch {
             // 兜底：不把任意 Error 的 description 写进库里（可能带响应体或 URL）。
             failure = .internalFailure("unexpected sync failure")
@@ -235,10 +188,10 @@ enum ExternalSyncDriver {
         await LibraryIOGate.shared.acquire()
         defer { LibraryIOGate.shared.release() }
         let statusContext = ModelContext(container)
-        guard generation == LibraryIOGate.shared.generation else { return result }
+        guard generation == LibraryIOGate.shared.generation else { return ExternalSyncResult(interrupted: true) }
         let currentAccount: LinkedAccount
         do {
-            guard let value = try statusContext.fetch(FetchDescriptor<LinkedAccount>()).first(where: { $0.localId == localId }) else { return result }
+            guard let value = try statusContext.fetch(FetchDescriptor<LinkedAccount>()).first(where: { $0.localId == localId }) else { return ExternalSyncResult(interrupted: true) }
             currentAccount = value
         } catch {
             result.error = .internalFailure("account status read failed")
@@ -251,7 +204,7 @@ enum ExternalSyncDriver {
             // 凭证失效要写进账号状态：界面据此显示「需要重新登录」而不是干巴巴一句「同步失败」。
             if failure.syncErrorKind == .authExpired { currentAccount.credentialState = .expired }
         } else {
-            currentAccount.lastSyncAt = .now
+            result.updateSourceDates(on: currentAccount, at: .now)
             currentAccount.lastSyncRecordCount = summary?.processed ?? 0
             currentAccount.lastSyncError = nil
             currentAccount.credentialState = .active
@@ -288,7 +241,7 @@ enum ExternalSyncDriver {
         for target in targets {
             // 每一轮开始前确认账号还在（上一轮 await 期间可能已被解绑）——
             // 不在了就跳过，而不是去碰那个死对象。
-            guard target.account.isLive else { continue }
+            guard target.account.isLive else { results[target.id] = ExternalSyncResult(interrupted: true); continue }
             results[target.id] = await sync(target.account, container: container, language: language)
         }
         return results
@@ -304,6 +257,7 @@ enum ExternalSyncDriver {
         var usedLocale: String
         /// 原本想用的语言标签。与 `usedLocale` 不同 = 发生了回退。
         var requestedLocale: String
+        var titlesComplete = true
         /// true = 这一轮的**奖杯/PS3·Vita 补充数据没取到**（只有 PSN 会为非）。
         ///
         /// 它不是失败：游玩记录已经正常拿回来了，整次同步不该为一条辅助端点回滚。
@@ -345,7 +299,7 @@ enum ExternalSyncDriver {
             let fetched = try await NintendoPlayHistoryClient(auth: auth, locale: locale).fetchRecords()
             return FetchedRecords(records: fetched.records,
                                   usedLocale: fetched.usedLocale,
-                                  requestedLocale: fetched.requestedLocale)
+                                  requestedLocale: fetched.requestedLocale, titlesComplete: fetched.complete)
 
         case .playstation:
             let auth = PSNAuthService(
@@ -373,9 +327,20 @@ enum ExternalSyncDriver {
             // 不是「我们检测到服务端用了什么」—— PSN 侧的 `localeFallbackFrom` 因此恒为空，
             // 不假装能检测（见 `ExternalTitleLocale` 的说明）。
             let locale = requestedAcceptLanguageLocale(account: account, language: language)
-            let records = try await PSNGameService(auth: auth,
-                                                   accountId: externalID,
-                                                   acceptLanguage: locale).fetchRecords()
+            let listing: PSNListing<ExternalGameRecordDTO>
+            var titleError: ExternalAPIError?
+            do {
+                listing = try await PSNGameService(auth: auth, accountId: externalID,
+                                                   acceptLanguage: locale).fetchListing()
+            } catch let error as ExternalAPIError {
+                switch error {
+                case .authExpired, .invalidCredential, .rateLimited: throw error
+                default:
+                    titleError = error
+                    listing = PSNListing(items: [], complete: false)
+                }
+            }
+            let records = listing.items
 
             // 奖杯标题端点**同时**是 PS3 / PS Vita 的唯一来源（`gamelist/v2` 是
             // PS4/PS5/PC 专用的，见 `PSNTrophyService` 头部），所以这一步不是「锦上添花」——
@@ -390,7 +355,9 @@ enum ExternalSyncDriver {
                 let trophies = PSNTrophyService(
                     auth: auth, accountId: externalID,
                     acceptLanguage: locale)
-                let titles = try await trophies.fetchTrophyTitles()
+                let trophyListing = try await trophies.fetchListing()
+                let titles = trophyListing.items
+                trophyUnavailable = !trophyListing.complete
                 // 第一遍（免费）：按名字 + 平台贴，顺带算出「哪些套已经有主」与「谁还没认下」。
                 let namePass = PSNTrophyService.attachByName(gamelist: records, trophies: titles)
 
@@ -407,7 +374,15 @@ enum ExternalSyncDriver {
                 // 进入收尾的认领集合，所以「只问没认下的」不影响规则 ④ 判定的完整性。
                 var byTitleId: [String: PSNTrophyService.TitleTrophies] = [:]
                 if !namePass.unresolved.isEmpty {
-                    byTitleId = try await trophies.fetchTrophies(forTitleIds: namePass.unresolved)
+                    do {
+                        let details = try await trophies.fetchTrophyDetails(forTitleIds: namePass.unresolved)
+                        byTitleId = details.values
+                        trophyUnavailable = trophyUnavailable || !details.complete
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        trophyUnavailable = true
+                    }
                 }
                 let outcome = PSNTrophyService.finish(namePass, trophies: titles,
                                                       byTitleId: byTitleId)
@@ -416,17 +391,12 @@ enum ExternalSyncDriver {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                // 不问是哪种错误：`PSNTrophyService` 内部已经做过一次凭证失效重取，
-                // 到这里就是「这一轮拿不到」，分类对用户没有更多信息量。
-                //
-                // ⚠️ 走到这里时 `merged` 可能**已经带上了**名字匹配那一步的结果（精确对号
-                // 那一半失败）。所以对应的文案是「没取全」而不是「一条都没有」——
-                // 见 `account.detail.trophyUnavailable`。
+                if let titleError { throw titleError }
                 trophyUnavailable = true
             }
 
             return FetchedRecords(records: merged, usedLocale: locale, requestedLocale: locale,
-                                  trophyUnavailable: trophyUnavailable,
+                                  titlesComplete: listing.complete, trophyUnavailable: trophyUnavailable,
                                   claimedTrophySets: claimedTrophySets)
 
         case .xbox:
@@ -450,7 +420,7 @@ enum ExternalSyncDriver {
             //（不是抛出）—— 两次调用是同一个服务里的编排，「怎么分批问」是它的实现细节，
             // 不该漏到这里来。这里只负责把那个标志如实传出去。
             return FetchedRecords(records: fetched.records, usedLocale: locale, requestedLocale: locale,
-                                  playtimeUnavailable: fetched.playtimeUnavailable)
+                                  titlesComplete: fetched.titlesComplete, playtimeUnavailable: fetched.playtimeUnavailable)
         }
     }
 

@@ -11,7 +11,7 @@
 //     -plugin-path /Users/abc/Downloads/Xcode-beta.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins \
 //     -o /tmp/gamelog_bulkfill \
 //     Scripts/BulkArtworkFill/main.swift Scripts/Support/DevStore.swift \
-//     GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
+//     GameLog/Models/TransferHistory.swift GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
 //     GameLog/Models/PhysicalCopy.swift GameLog/Models/Presets.swift \
 //     GameLog/Models/LinkedAccount.swift GameLog/Models/ExternalGameRecord.swift \
 //     GameLog/Support/Achievement.swift GameLog/Support/TrophyStyle.swift \
@@ -22,6 +22,8 @@
 //     GameLog/Support/ExternalImport/ExternalTimestamp.swift \
 //     GameLog/Support/ExternalImport/PlayStation/PSNAPI.swift \
 //     GameLog/Support/ExternalImport/Xbox/XboxAPI.swift \
+//     GameLog/Support/CollectorCurrency.swift GameLog/Support/MediaStore.swift GameLog/Support/AtomicFile.swift \
+//     GameLog/Support/StoreLocation.swift GameLog/Support/BackupDirty.swift GameLog/Support/BoundedImageDownload.swift \
 //     GameLog/Support/ScoreMath.swift \
 //     GameLog/Support/UserCustomization.swift GameLog/Support/PlatformImage.swift \
 //     GameLog/Support/EnumPickerRow.swift GameLog/Support/L10n.swift GameLog/Support/AppLanguage.swift \

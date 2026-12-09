@@ -11,7 +11,7 @@
 <p>
   <img src="https://img.shields.io/badge/macOS-14.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+" />
   <img src="https://img.shields.io/badge/iOS_%2F_iPadOS-18.0+-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 18.0+" />
-  <img src="https://img.shields.io/badge/Release-beta_3.11-0A84FF?style=flat-square" alt="beta 3.11" />
+  <img src="https://img.shields.io/badge/Release-beta_3.12-0A84FF?style=flat-square" alt="beta 3.12" />
   <img src="https://img.shields.io/badge/SwiftUI_%2B_SwiftData-Zero_3rd_Party_Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI + SwiftData" />
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT" />
 </p>
@@ -81,8 +81,8 @@
 ## 安装与上手
 
 1. **安装应用**
-   - **macOS**：在 [Releases](https://github.com/jillvdd/Gamelog/releases) 下载 `GameLog-beta-3.11.dmg`，打开后将 `GameLog.app` 拖入 `Applications`。
-   - **iOS / iPadOS（未签名 IPA）**：下载 `GameLog-beta-3.11.ipa`（arm64 真机包），使用自备证书或重签工具（TrollStore、SideStore、AltStore 等）安装。
+   - **macOS**：在 [Releases](https://github.com/jillvdd/Gamelog/releases) 下载 `GameLog-beta-3.12.dmg`，打开后将 `GameLog.app` 拖入 `Applications`。
+   - **iOS / iPadOS（未签名 IPA）**：下载 `GameLog-beta-3.12.ipa`（arm64 真机包），使用自备证书或重签工具（TrollStore、SideStore、AltStore 等）安装。
 2. **导入演示数据**
    仓库根目录附带包含 50 款三语游戏与 105 条通关记录的 [GameLog-demo-backup.json](GameLog-demo-backup.json)：打开应用 →「关联设置」（macOS 快捷键 `⌘⇧,`）→「导入备份」→ 选择该文件即可完整体验。
 3. **配置 SteamGridDB 封面搜索**
@@ -100,9 +100,9 @@
 
 ---
 
-## 最新版本：`beta 3.11`
+## 最新版本：`beta 3.12`
 
-- 加强备份归档校验与中断恢复，清理媒体时保护快照引用的图片；整库替换时重置界面选择，避免访问旧记录。
+- Mac 与 iPhone 交换备份时可先预览差异，再合并两端的编辑。重复游戏的短评和长评可分别选择。账号同步会保留未完整返回的历史记录，并支持重试。
 
 完整更新历史见 [CHANGELOG.md](CHANGELOG.md)。
 

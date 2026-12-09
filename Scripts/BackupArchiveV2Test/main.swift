@@ -64,6 +64,8 @@ let sourceContainer = try ModelContainer(for: schema, configurations: [ModelConf
 let pngA = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data((0..<512).map { UInt8($0 % 251) })
 let jpgB = Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data((0..<384).map { UInt8(($0 * 7) % 251) })
 
+let historicalPhotos = [pngA, jpgB] + (0..<5).map { Data([UInt8($0)]) }
+
 await MainActor.run {
     let ctx = ModelContext(sourceContainer)
     let group = GameGroup(name: "Favorites", review: "Top picks")
@@ -75,7 +77,7 @@ await MainActor.run {
     g1.groups = [group]
 
     let copy1 = PhysicalCopy(version: "JP", count: 1, notes: "CIB")
-    copy1.setImages([pngA, jpgB])
+    copy1.setImages(historicalPhotos)
     copy1.game = g1
     ctx.insert(copy1)
     ctx.insert(g1)
@@ -112,8 +114,8 @@ check(preview.manifest.gameCount == 2, "manifest.gameCount == 2")
 check(preview.manifest.groupCount == 1, "manifest.groupCount == 1")
 check(preview.manifest.accountCount == 1, "manifest.accountCount == 1")
 check(preview.manifest.recordCount == 1, "manifest.recordCount == 1")
-// pngA referenced 3 times + jpgB referenced 2 times => only 2 unique media entries!
-check(preview.manifest.mediaCount == 2, "SHA-256 dedup yields mediaCount == 2 (got \(preview.manifest.mediaCount))")
+// The historical album exceeds the UI limit and shares two photos with game artwork.
+check(preview.manifest.mediaCount == historicalPhotos.count, "SHA-256 dedup preserves the seven unique photos (got \(preview.manifest.mediaCount))")
 
 // Import into fresh isolated MediaStore & ModelContainer
 let mediaRoot2 = tempRoot.appendingPathComponent("Media2", isDirectory: true)
@@ -124,7 +126,7 @@ try FileManager.default.createDirectory(at: staging1, withIntermediateDirectorie
 let staged1 = try BackupArchiveV2.stageAndValidate(from: archiveURL, stagingDir: staging1)
 check(staged1.reusedMediaCount == 0, "fresh MediaStore reuses 0 media")
 let importedMediaCount = try BackupArchiveV2.commitStagedMedia(staged1.mediaMap)
-check(importedMediaCount == 2, "committed 2 unique media files")
+check(importedMediaCount == historicalPhotos.count, "committed every unique media file")
 
 let (dto, _) = try BackupArchiveV2.toBackupDTO(payload: staged1.payload, mediaMap: staged1.mediaMap)
 let targetStore = tempRoot.appendingPathComponent("Target.store")
@@ -138,7 +140,7 @@ await MainActor.run {
     if let ct = games.first(where: { $0.name == "Chrono Trigger" }) {
         check(ct.artwork(.poster) == pngA, "poster artwork lossless byte-for-byte")
         check(ct.artwork(.hero) == jpgB, "hero artwork lossless byte-for-byte")
-        check(ct.copies.first?.resolvedImages == [pngA, jpgB], "physical copy photos lossless byte-for-byte")
+        check(ct.copies.first?.resolvedImages == historicalPhotos, "all seven historical photos retain their order and bytes")
     } else {
         check(false, "Chrono Trigger missing after import")
     }
@@ -148,11 +150,11 @@ await MainActor.run {
     check(records.count == 1 && records.first?.game?.name == "Chrono Trigger", "external record binding preserved")
 }
 
-// Re-stage against populated MediaStore -> should reuse both media files without rewriting
+// Re-stage against populated MediaStore -> should reuse all media files without rewriting
 let staging2 = tempRoot.appendingPathComponent("stage2", isDirectory: true)
 try FileManager.default.createDirectory(at: staging2, withIntermediateDirectories: true)
 let staged2 = try BackupArchiveV2.stageAndValidate(from: archiveURL, stagingDir: staging2)
-check(staged2.reusedMediaCount == 2, "populated MediaStore reuses 2 media files")
+check(staged2.reusedMediaCount == historicalPhotos.count, "populated MediaStore reuses all files")
 
 let damagedHash = MediaStore.sha256Hex(pngA)
 let damagedURL = MediaStore.url(for: damagedHash)!
@@ -160,7 +162,7 @@ try Data("damaged local image".utf8).write(to: damagedURL)
 let stagingRepair = tempRoot.appendingPathComponent("repair", isDirectory: true)
 try FileManager.default.createDirectory(at: stagingRepair, withIntermediateDirectories: true)
 let stagedRepair = try BackupArchiveV2.stageAndValidate(from: archiveURL, stagingDir: stagingRepair)
-check(stagedRepair.reusedMediaCount == 1, "restore only reuses media with intact bytes")
+check(stagedRepair.reusedMediaCount == historicalPhotos.count - 1, "restore only reuses media with intact bytes")
 let repairedCount = try BackupArchiveV2.commitStagedMedia(stagedRepair.mediaMap)
 check(repairedCount == 1 && MediaStore.data(for: damagedHash) == pngA, "restore repairs the damaged local image from the archive")
 
@@ -191,6 +193,43 @@ await MainActor.run {
     let games = (try? ctx.fetch(FetchDescriptor<Game>())) ?? []
     check(games.count == 2, "v1 JSON compatibility imported 2 games")
 }
+
+// Legacy SHA scope must be identical on the bulk, streaming and preview paths.
+let historical = Data(#"{"version":1,"exportedAt":"2020-01-01T00:00:00Z","groups":[{"name":"Same"}],"games":[{"name":"Same","aliases":[],"reviewTitle":"","reviewBody":"","groupNames":["Same"],"completions":[{"platform":"PC","degree":"done","notes":""},{"platform":"PC","degree":"done","notes":""}]}]}"#.utf8)
+let files = try TransferFiles()
+try historical.write(to: files.input)
+var legacy = try files.readIncoming().payload
+check(legacy.games[0].localId == nil, "raw historical preview preserves unresolved identity")
+try TransferIdentity.normalizeLegacy(&legacy)
+let bulk = try BackupManager.decode(historical)
+check(legacy.games[0].localId == bulk.games[0].localId && legacy.groups[0].localId == bulk.groups[0].localId,
+      "v1 bulk restore and archive preview synthesize identical IDs")
+let ids = legacy.games[0].completions.compactMap(\.localId)
+check(Set(ids).count == 2 && ids == bulk.games[0].completions.compactMap(\.localId), "identical legacy siblings remain distinct")
+let other = try BackupManager.decode(historical + Data(" ".utf8))
+check(other.groups[0].localId != bulk.groups[0].localId && other.games[0].localId != bulk.games[0].localId,
+      "different historical files cannot alias bare games or groups")
+let scan = try StreamingBackupReader.scan(url: files.input)
+let legacyStore = tempRoot.appendingPathComponent("Historical.store")
+let legacyDB = try ModelContainer(for: schema, configurations: [ModelConfiguration(url: legacyStore)])
+try await BackupImporter(modelContainer: legacyDB).applyStreaming(url: files.input, requestAccess: false, scan: scan,
+    groups: [.init(name: "Same")], accounts: nil, records: nil, onProgress: { _, _ in }, coordinated: false)
+let streamedGame = try ModelContext(legacyDB).fetch(FetchDescriptor<Game>()).first!
+check(streamedGame.localId == bulk.games[0].localId && streamedGame.groups.first?.localId == bulk.groups[0].localId,
+      "v1 streaming restore uses preview IDs and membership")
+let privateURL = tempRoot.appendingPathComponent("private.gamelogbackup")
+_ = try await BackupArchiveV2.export(to: privateURL, context: ModelContext(targetContainer), recordTransferCheckpoint: false)
+let snapshot = try JSONDecoder().decode(BackupArchiveV2.LibraryPayloadV2.self,
+                                        from: ZipArchiveReader(url: privateURL).readEntry(named: "library.json"))
+let originalBase = staged1.payload.history!.checkpoints
+let persistedBase = try TransferHistory.load(in: ModelContext(targetContainer))!.checkpoints
+check(snapshot.history?.checkpoints == originalBase && persistedBase == originalBase, "private preview does not advance restored history")
+var retained = TransferHistory()
+for index in 0 ... TransferHistory.retentionLimit { retained.record(["row": String(index)]) }
+check(retained.checkpoints.count == TransferHistory.retentionLimit, "history retention is bounded")
+let first = retained.checkpoints[0]
+let forged = TransferHistory(checkpoints: [.init(id: first.id, generation: first.generation, parents: first.parents, fieldDigests: [:])])
+check(retained.commonBase(with: forged) == nil, "matching UUID with unequal checkpoint content cannot establish ancestry")
 
 // Optional I/O benchmark with 1 GiB of distinct synthetic media. Run the
 // compiled test with GAMELOG_TEST_LARGE_BACKUP=1 and an isolated test home.

@@ -21,10 +21,10 @@
 // 编译运行（Xcode 工具链 + 宏插件路径，勿用 CLT swiftc；`-sdk` 必需，否则标准库加载失败）：
 //   xcrun swiftc -sdk <Xcode-beta MacOSX.sdk> -o /tmp/gamelog_datasmoke \
 //     Scripts/DataSmokeTest/main.swift \
-//     GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
+//     GameLog/Models/TransferHistory.swift GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
 //     GameLog/Models/PhysicalCopy.swift GameLog/Models/Presets.swift GameLog/Models/Artwork.swift \
 //     GameLog/Models/LinkedAccount.swift GameLog/Models/ExternalGameRecord.swift \
-//     GameLog/Support/ExternalImport/ExternalAPIError.swift \
+//     GameLog/Support/ExternalImport/ExternalSyncResult.swift GameLog/Support/ExternalImport/ExternalAPIError.swift \
 //     GameLog/Support/ExternalImport/ExternalHTTPClient.swift \
 //     GameLog/Support/ExternalImport/ExternalGameRecordDTO.swift \
 //     GameLog/Support/ExternalImport/TitleScript.swift \
@@ -347,7 +347,7 @@ let importedCurrencyCopy = holdImported?.copies.first
 check("持有：备份保留三种货币价格", importedCurrencyCopy?.price(for: .cny) == 12.34 && importedCurrencyCopy?.price(for: .jpy) == 0 && importedCurrencyCopy?.price(for: .usd) == 56.78)
 check("持有：备份保留三种货币估值", importedCurrencyCopy?.estValue(for: .cny) == 22.33 && importedCurrencyCopy?.estValue(for: .jpy) == 2400 && importedCurrencyCopy?.estValue(for: .usd) == 44.55)
 
-// 持有：导入时照片数上限 6（防手工构造备份 JSON 塞 >6 张破坏「最多 6 张」不变量）
+// 持有：历史藏品的照片数量可以超过当前界面上限，往返后内容和顺序都应保留。
 let bigGame = Game(name: "Big Photo Test", reviewTitle: "")
 let bigCopy = PhysicalCopy(version: "限定版", count: 1, images: (0..<7).map { Data([UInt8($0)]) })
 bigCopy.game = bigGame
@@ -358,7 +358,7 @@ let bigBackup = try BackupManager.encode(games: [bigGame], groups: [])
 try BackupManager.decodeAndReplace(bigBackup, into: context)
 try context.save()
 let bigImported = (try? context.fetch(FetchDescriptor<Game>()))?.first { $0.name == "Big Photo Test" }
-check("持有：导入照片上限 6 张", bigImported?.copies.first?.imageCount == 6)
+check("持有：保留七张历史照片及顺序", bigImported?.copies.first?.resolvedImages == (0..<7).map { Data([UInt8($0)]) })
 
 // --- 14. 状态机（想玩/在玩/搁置/弃坑/已通关） ---
 check("状态机：默认状态已通关", Game(name: "x", reviewTitle: "").statusValue == .completed)
@@ -2185,6 +2185,34 @@ do {
     check("PSN: 服务端重复返回同一页时自己停下（2 次请求而不是翻满 50 页）",
           psnRequests("/titles").count == 2 && stuck?.count == 2)
 
+    let outcomes = [ExternalSyncResult(), ExternalSyncResult(titlesIncomplete: true),
+                    ExternalSyncResult(trophyUnavailable: true), ExternalSyncResult(playtimeUnavailable: true),
+                    ExternalSyncResult(skippedBecauseInFlight: true), ExternalSyncResult(interrupted: true),
+                    ExternalSyncResult(error: .network("offline")), ExternalSyncResult(error: .authExpired)]
+    check("Account sync results distinguish complete, partial, skipped and failed",
+          outcomes.filter(\.isSuccess).count == 1 && outcomes.filter(\.partial).count == 3
+          && outcomes.filter(\.skipped).count == 2 && outcomes.filter { $0.error != nil }.count == 2)
+    check("Only partial and retryable failures are offered for retry", outcomes.filter(\.isRetryable).count == 4)
+
+    let dateAccount = LinkedAccount(provider: .playstation, externalAccountId: "dates", displayName: "Dates")
+    let firstSync = Date(timeIntervalSince1970: 100)
+    let secondSync = Date(timeIntervalSince1970: 200)
+    outcomes[0].updateSourceDates(on: dateAccount, at: firstSync)
+    outcomes[2].updateSourceDates(on: dateAccount, at: secondSync)
+    outcomes[4].updateSourceDates(on: dateAccount, at: .distantFuture)
+    outcomes[6].updateSourceDates(on: dateAccount, at: .distantFuture)
+    check("Only confirmed sources advance their dates; skipped and failed attempts preserve them",
+          dateAccount.lastTitlesSyncAt == secondSync && dateAccount.lastTrophySyncAt == firstSync
+          && dateAccount.lastPlaytimeSyncAt == nil && dateAccount.lastSyncPartial)
+
+    let thirty = (1...30).map { ["titleId": "CUSA"+String($0), "name": "Game "+String($0)] }
+    let repeatedPage = try JSONSerialization.data(withJSONObject: ["titles": thirty, "totalItemCount": 100])
+    ExternalImportStub.install(psnGameStub { _ in .init(status: 200, body: repeatedPage) })
+    let incomplete = try await PSNGameService(auth: psnGameAuthStuck, accountId: "1", http: psnHTTP).fetchListing()
+    check("PSN: repeated 30 of 100 is partial and advances by received count",
+          incomplete.items.count == 30 && !incomplete.complete && psnRequests("/titles").count == 2
+          && psnRequests("/titles").last?.url?.query?.contains("offset=30") == true)
+
     // (c) 200 带 error：**必须报错**，不能静默变成「你的账号里没有游戏」。
     ExternalImportStub.install(psnGameStub { _ in
         .init(status: 200, headers: ["Content-Type": "application/json"],
@@ -2897,6 +2925,23 @@ do {
           && allRecords().first { $0.titleId == "T1" && $0.externalAccountId == "NA-1" }?
               .presentInLastSync == true)
 
+    let history = (1...100).map { mkDTO("SYNC"+String($0), "Sync "+String($0), platform: "PS4") }
+    let trophyOnly = mkDTO("NPWR-SYNC", "Trophy only", platform: "PS Vita")
+    _ = try await coordinator.importRecords(history + [trophyOnly], intoAccount: psnAccount.localId, autoCreateGames: false)
+    _ = try await coordinator.importRecords(Array(history.prefix(30)), intoAccount: psnAccount.localId, autoCreateGames: false,
+                                            titlesComplete: false, trophiesComplete: false)
+    check("Partial 100 → 30 preserves unseen titles and missing trophy-only record",
+          allRecords().filter { $0.titleId.hasPrefix("SYNC") && $0.presentInLastSync }.count == 100
+          && allRecords().first { $0.titleId == trophyOnly.titleId }?.presentInLastSync == true)
+    _ = try await coordinator.importRecords(Array(history.prefix(30)), intoAccount: psnAccount.localId, autoCreateGames: false,
+                                            titlesComplete: true, trophiesComplete: false)
+    check("Complete title list only marks missing played titles absent",
+          allRecords().filter { $0.titleId.hasPrefix("SYNC") && $0.presentInLastSync }.count == 30
+          && allRecords().first { $0.titleId == trophyOnly.titleId }?.presentInLastSync == true)
+    _ = try await coordinator.importRecords(history, intoAccount: psnAccount.localId, autoCreateGames: false)
+    check("Complete trophy listing confirms missing trophy-only record",
+          allRecords().first { $0.titleId == trophyOnly.titleId }?.presentInLastSync == false)
+
     // 单条坏记录不拖垮整批。
     let roundBad = try await coordinator.importRecords(
         [mkDTO("", "Broken"), mkDTO("T-OK", "Kentucky Route Zero")],
@@ -2964,8 +3009,23 @@ do {
     mergeRecord.link(to: mergeSource)
     try? mergeCtx.save()
 
+    let longReviewText = String(repeating: "段落🌿\n", count: 300) + "  "
+    let complementary = ReviewMergeDraft(existingTitle: "  ", existingBody: longReviewText,
+                                         incomingTitle: " Incoming ", incomingBody: "\n")
+    check("complementary reviews keep exact nonblank texts", complementary.isResolved
+          && complementary.short.result == " Incoming " && complementary.long.result == longReviewText)
+    let equal = ReviewMergeDraft(existingTitle: "same", existingBody: longReviewText,
+                                 incomingTitle: "same", incomingBody: longReviewText)
+    check("identical reviews resolve without duplication", equal.isResolved && equal.long.result == longReviewText)
+    var transferReview = ReviewMergeDraft.Field(existing: longReviewText, incoming: "")
+    transferReview.choice = .incoming
+    check("transfer editor supports explicitly choosing an empty incoming review",
+          transferReview.chosenText == "")
+    transferReview.choice = .existing
+    check("transfer editor keeps the complete existing review", transferReview.chosenText == longReviewText)
+
     let gamesBeforeMerge = allGames().count
-    let report = GameMerger.merge(mergeSource, into: mergeTarget, in: mergeCtx)
+    let report = try GameMerger.merge(mergeSource, into: mergeTarget, in: mergeCtx)
     try? mergeCtx.save()
 
     check("合并: 通关记录 / 持有 / 分组 / 外部记录全部搬过去",
@@ -2990,7 +3050,7 @@ do {
     inContext { context in
         if let same = try context.fetch(FetchDescriptor<Game>())
             .first(where: { $0.name == "NieR: Automata" }) {
-            let noop = GameMerger.merge(same, into: same, in: context)
+            let noop = try GameMerger.merge(same, into: same, in: context)
             check("合并: 自己并自己 = 空操作（不删任何东西）",
                   noop == GameMerger.MergeReport()
                   && (try? context.fetch(FetchDescriptor<Game>()))?.contains {
@@ -3740,8 +3800,8 @@ do {
         http: trophyHTTP).fetchTrophyTitles()
     check("奖杯: 自动翻页收满（2 + 1 = 3 条）", trophyPage?.count == 3)
     check("奖杯: 翻页共发 2 次请求（收满即停）", trophyRequests().count == 2)
-    check("奖杯: 第二页用 offset=800（该端点的上限，不是游玩记录那个 200）",
-          trophyRequests().last?.url?.absoluteString.contains("offset=800") == true)
+    check("奖杯: 第二页用 offset=2（该端点的上限，不是游玩记录那个 200）",
+          trophyRequests().last?.url?.absoluteString.contains("offset=2") == true)
     check("奖杯: 请求带 Bearer、limit=800 与账号级 Accept-Language",
           trophyRequests().first?.value(forHTTPHeaderField: "Authorization") == "Bearer AT"
           && trophyRequests().first?.url?.absoluteString.contains("limit=800") == true
@@ -4392,6 +4452,19 @@ do {
               return asked == 100 || asked == 50
           })
     check("Xbox 分批: 250 条记录一条不少地拿回来", bulk?.records.count == 250)
+
+    ExternalImportStub.install { request in
+        if (request.url?.path ?? "").hasSuffix("/v2/player/stats") {
+            if stubBody(of: request)?.contains("\"T100\"") == true { return .init(status: 500) }
+            return .init(status: 200, body: Data(#"{"code":200,"content":{"statlistscollection":[]}}"#.utf8))
+        }
+        return .init(status: 200, body: Data(#"{"code":200,"content":{"titles":[\#(manyTitles)]}}"#.utf8))
+    }
+    let partialStats = try await XboxGameService(auth: xblAuth, xuid: "1", http: xblHTTP).fetch()
+    check("Xbox keeps completed batches and preserves unknown playtime decisions after a failed batch",
+          partialStats.playtimeUnavailable && partialStats.records.count == 250
+          && partialStats.records.filter { $0.skipVerdict.isUnknown }.count == 150)
+
 
     // 标题端点为空的账号（新号 / 全隐藏）：不该打时长端点，也不该报「没取到时长」。
     ExternalImportStub.install { _ in

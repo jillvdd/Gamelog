@@ -4,7 +4,7 @@
 // 编译运行（Xcode 工具链 + 宏插件路径，勿用 CLT swiftc；`-sdk` 必需，否则标准库加载失败）：
 //   xcrun swiftc -sdk <Xcode-beta MacOSX.sdk> -o /tmp/gamelog_sharetest \
 //     Scripts/ShareRenderTest/main.swift \
-//     GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
+//     GameLog/Models/TransferHistory.swift GameLog/Models/Game.swift GameLog/Models/Completion.swift GameLog/Models/GameGroup.swift \
 //     GameLog/Models/PhysicalCopy.swift GameLog/Models/Presets.swift \
 //     GameLog/Models/LinkedAccount.swift GameLog/Models/ExternalGameRecord.swift \
 //     GameLog/Support/ExternalImport/ExternalGameRecordDTO.swift \

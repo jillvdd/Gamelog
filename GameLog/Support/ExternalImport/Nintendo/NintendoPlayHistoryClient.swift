@@ -9,6 +9,7 @@ import Foundation
 struct NintendoPlayHistoryFetch {
     let records: [ExternalGameRecordDTO]
     /// 真正拿到数据的那次请求用的 `Gentry-Locale`。
+    let complete: Bool
     let usedLocale: String
     /// 请求方原本要的 locale。
     let requestedLocale: String
@@ -60,7 +61,7 @@ struct NintendoPlayHistoryClient {
 
         // ① 主 locale：走完整的 (bearer, locale) 梯子，这一遍决定这次同步成不成功。
         let primary = try await fetchWithLadder(credentials: credentials, locale: locale)
-        var entries = primary.history.playHistories ?? []
+        guard var entries = primary.history.playHistories else { throw ExternalAPIError.apiChanged("missing playHistories") }
 
         // ② 同语言的其它区域写法。**只在「主值用的就是我们要的语言」且「还有条目没落到
         //    目标语言上」时才发** —— 整体回退过（`primary.locale != locale`）说明这个语言
@@ -76,6 +77,9 @@ struct NintendoPlayHistoryClient {
         }
 
         return NintendoPlayHistoryFetch(records: Self.records(from: entries),
+                                        complete: entries.allSatisfy { entry in
+                                            [entry.titleId, entry.titleName].allSatisfy { $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
+                                        },
                                         usedLocale: primary.locale,
                                         requestedLocale: locale)
     }

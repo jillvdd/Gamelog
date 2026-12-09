@@ -34,6 +34,10 @@ struct PSNGameService {
     /// 窗口里失效了（时钟偏差 / 服务端提前作废），重取代价极小，是最可能的原因。
     /// 只重试一次 —— 第二次还拒就是凭证真有问题，该让用户重新绑定，不是继续撞。
     func fetchRecords() async throws -> [ExternalGameRecordDTO] {
+        try await fetchListing().items
+    }
+
+    func fetchListing() async throws -> PSNListing<ExternalGameRecordDTO> {
         var credentials = try await auth.validCredentials()
         do {
             return try await fetchAllPages(bearer: credentials.accessToken)
@@ -55,38 +59,13 @@ struct PSNGameService {
     /// 而 `totalItemCount` 又给了一个偏大的数，前三条**全都不会成立** ——
     /// 没有它就会老老实实翻满 50 页，打 50 次请求。这类「看起来在前进其实没动」的循环
     /// 只有在真的跑起来才看得见，所以用一个不依赖服务端数字的条件兜住。
-    private func fetchAllPages(bearer: String) async throws -> [ExternalGameRecordDTO] {
-        var collected: [PSNAPI.TitleEntry] = []
-        var seenTitleIds = Set<String>()
-        var offset = 0
-
-        for _ in 0..<PSNAPI.maxPages {
+    private func fetchAllPages(bearer: String) async throws -> PSNListing<ExternalGameRecordDTO> {
+        let listing = try await PSNListing<PSNAPI.TitleEntry>.collect(limit: PSNAPI.pageSize, id: Self.usableTitleId) { offset in
             let page = try await fetchPage(bearer: bearer, offset: offset)
-            let titles = page.titles ?? []
-
-            let countBefore = collected.count
-            for entry in titles {
-                // 跨页去重：唯一键是 titleId，重复会让同一条记录在库里自撞。
-                guard let titleId = Self.usableTitleId(entry),
-                      !seenTitleIds.contains(titleId) else { continue }
-                seenTitleIds.insert(titleId)
-                collected.append(entry)
-            }
-
-            if titles.isEmpty { break }
-            if collected.count == countBefore { break }   // 服务端在原地打转
-            if let next = page.nextOffset.flatMap({ $0.isFinite ? Int($0.rounded()) : nil }), next > offset {
-                offset = next
-            } else {
-                offset += PSNAPI.pageSize
-            }
-
-            let total = Int((page.totalItemCount ?? 0).rounded())
-            if total > 0, collected.count >= total { break }
-            if total == 0, titles.count < PSNAPI.pageSize { break }
+            return (page.titles, page.totalItemCount, page.nextOffset)
         }
-
-        return Self.records(from: collected, fallbackPlatform: AccountProvider.playstation.fallbackPlatform)
+        return PSNListing(items: Self.records(from: listing.items, fallbackPlatform: AccountProvider.playstation.fallbackPlatform),
+                          complete: listing.complete)
     }
 
     private func fetchPage(bearer: String, offset: Int) async throws -> PSNAPI.PlayedGamesResponse {

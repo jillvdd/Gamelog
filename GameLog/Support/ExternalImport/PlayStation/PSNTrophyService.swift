@@ -49,6 +49,10 @@ struct PSNTrophyService {
 
     /// 取回该账号的全部奖杯标题（自动翻页）。失败语义与 `PSNGameService` 一致。
     func fetchTrophyTitles() async throws -> [PSNAPI.TrophyTitleEntry] {
+        try await fetchListing().items
+    }
+
+    func fetchListing() async throws -> PSNListing<PSNAPI.TrophyTitleEntry> {
         var credentials = try await auth.validCredentials()
         do {
             return try await fetchAllPages(bearer: credentials.accessToken)
@@ -61,35 +65,12 @@ struct PSNTrophyService {
 
     /// 翻页取全部。收尾条件与 `PSNGameService.fetchAllPages` 同一套（空页 / 原地打转 /
     /// 不满一页 / 收满 / `maxPages` 护栏），理由见那边的注释，不重复。
-    private func fetchAllPages(bearer: String) async throws -> [PSNAPI.TrophyTitleEntry] {
-        var collected: [PSNAPI.TrophyTitleEntry] = []
-        var seen = Set<String>()
-        var offset = 0
-
-        for _ in 0..<PSNAPI.maxPages {
+    private func fetchAllPages(bearer: String) async throws -> PSNListing<PSNAPI.TrophyTitleEntry> {
+        let listing = try await PSNListing<PSNAPI.TrophyTitleEntry>.collect(limit: PSNAPI.trophyPageSize, id: Self.usableId) { offset in
             let page = try await fetchPage(bearer: bearer, offset: offset)
-            let titles = page.trophyTitles ?? []
-
-            let countBefore = collected.count
-            for entry in titles {
-                guard let id = Self.usableId(entry), !seen.contains(id) else { continue }
-                seen.insert(id)
-                collected.append(entry)
-            }
-
-            if titles.isEmpty { break }
-            if collected.count == countBefore { break }   // 服务端在原地打转
-            if let next = page.nextOffset.flatMap({ $0.isFinite ? Int($0.rounded()) : nil }), next > offset {
-                offset = next
-            } else {
-                offset += PSNAPI.trophyPageSize
-            }
-
-            let total = Int((page.totalItemCount ?? 0).rounded())
-            if total > 0, collected.count >= total { break }
-            if total == 0, titles.count < PSNAPI.trophyPageSize { break }
+            return (page.trophyTitles, page.totalItemCount, page.nextOffset)
         }
-        return collected
+        return listing
     }
 
     private func fetchPage(bearer: String, offset: Int) async throws -> PSNAPI.TrophyTitlesResponse {
@@ -164,11 +145,20 @@ struct PSNTrophyService {
     /// ⚠️ 返回的是 `TitleTrophies` 而不是裸进度：同步收尾要靠 `communicationIds` 判定
     /// 「这个套是不是已经有主」（见 `TitleTrophies` 与 `finish`）。
     func fetchTrophies(forTitleIds ids: [String]) async throws -> [String: TitleTrophies] {
+        try await fetchTrophyDetails(forTitleIds: ids).values
+    }
+
+    struct Details {
+        var values: [String: TitleTrophies] = [:]
+        var complete = true
+    }
+
+    func fetchTrophyDetails(forTitleIds ids: [String]) async throws -> Details {
         // 去重且保序：同一条记录可能被算进多次（同捆包 SKU 与本体 SKU 各有 titleId，
         // 但归一化后可能重名），重复查询只是白花一个 id 名额。
         var seen = Set<String>()
         let unique = ids.filter { !$0.isEmpty && seen.insert($0).inserted }
-        guard !unique.isEmpty else { return [:] }
+        guard !unique.isEmpty else { return Details() }
 
         var credentials = try await auth.validCredentials()
         do {
@@ -187,29 +177,36 @@ struct PSNTrophyService {
     /// 只有**一条都没拿回来**时才往外抛 —— 那说明这条路整个不通（不是「这些游戏恰好没奖杯」），
     /// 上层据此置 `trophyUnavailable`，否则「奖杯一个都没有」会与「功能没做」长得一样。
     private func runBatches(_ ids: [String], bearer: String) async throws
-        -> [String: TitleTrophies] {
-        var out: [String: TitleTrophies] = [:]
-        var attemptedBatches = 0
+        -> Details {
+        var result = Details()
         var lastError: Error?
-
-        var index = 0
-        while index < ids.count {
-            let end = min(index + PSNAPI.trophyTitleIdBatchSize, ids.count)
-            let batch = Array(ids[index..<end])
-            index = end
-            attemptedBatches += 1
-
+        for start in stride(from: 0, to: ids.count, by: PSNAPI.trophyTitleIdBatchSize) {
+            let batch = Array(ids[start..<min(start + PSNAPI.trophyTitleIdBatchSize, ids.count)])
             do {
-                out.merge(try await fetchBatch(batch, bearer: bearer)) { _, new in new }
+                result.values.merge(try await fetchBatch(batch, bearer: bearer)) { _, new in new }
             } catch {
-                if Self.isGlobalError(error) { throw error }
-                lastError = error
-                out.merge(try await fetchIndividually(batch, bearer: bearer)) { _, new in new }
+                if Self.isGlobalError(error) {
+                    if error is CancellationError || error as? ExternalAPIError == .authExpired || result.values.isEmpty { throw error }
+                    result.complete = false
+                    break
+                }
+                for id in batch {
+                    do {
+                        result.values.merge(try await fetchBatch([id], bearer: bearer)) { _, new in new }
+                    } catch {
+                        if error is CancellationError || error as? ExternalAPIError == .authExpired { throw error }
+                        lastError = error
+                        result.complete = false
+                        if Self.isGlobalError(error) {
+                            if result.values.isEmpty { throw error }
+                            return result
+                        }
+                    }
+                }
             }
         }
-
-        if attemptedBatches > 0, out.isEmpty, let lastError { throw lastError }
-        return out
+        if result.values.isEmpty, let lastError { throw lastError }
+        return result
     }
 
     private static func isGlobalError(_ error: Error) -> Bool {
@@ -221,25 +218,6 @@ struct PSNTrophyService {
         case .invalidCredential, .apiChanged, .http, .decoding, .internalFailure:
             return false
         }
-    }
-
-    /// 一批被拒时逐条重试。
-    ///
-    /// **为什么需要这一层**：文档写明「查询一个不存在的 titleId 会返回 Resource not found」——
-    /// 那是**整批**失败，一个坏 id 会把同批另外 4 个一起带走。逐条重试让坏 id 只损失它自己。
-    /// 只在批失败时才走到这里，正常路径一次都不发。
-    private func fetchIndividually(_ ids: [String], bearer: String) async throws
-        -> [String: TitleTrophies] {
-        var out: [String: TitleTrophies] = [:]
-        for id in ids {
-            do {
-                out.merge(try await fetchBatch([id], bearer: bearer)) { _, new in new }
-            } catch {
-                if Self.isGlobalError(error) { throw error }
-                continue   // 这一个 id 取不到就跳过；「全都没拿到」由 `runBatches` 判定
-            }
-        }
-        return out
     }
 
     /// 一批（≤5 个 id）的请求。
@@ -261,7 +239,8 @@ struct PSNTrophyService {
         let decoded = try ExternalHTTPClient.decode(
             PSNAPI.TrophyTitlesByIdResponse.self, from: response.data)
         var out: [String: TitleTrophies] = [:]
-        for entry in decoded.titles ?? [] {
+        guard let titles = decoded.titles else { throw ExternalAPIError.apiChanged("missing trophy detail titles") }
+        for entry in titles {
             guard let id = entry.npTitleId?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !id.isEmpty else { continue }
             // 套 id 全收（含隐藏的）—— 这一份数据同时回答「进度是多少」与「这个套属于谁」，

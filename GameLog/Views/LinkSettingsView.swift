@@ -47,6 +47,7 @@ struct LinkSettingsView: View {
     @State private var showingAdd = false
     @State private var syncing: Set<UUID> = []
     @ObservedObject private var syncState = ExternalSyncState.shared
+    @State private var retryAccountIDs: Set<UUID> = []
     @State private var banner: String?
 
     private func isAccountSyncing(_ localId: UUID) -> Bool {
@@ -78,8 +79,7 @@ struct LinkSettingsView: View {
     // MARK: - 备份状态
 
     @State private var statusMessage: String?
-    @State private var showingImportConfirm = false
-    @State private var pendingImportURL: URL?
+    @State private var transferFile: TransferFile?
     /// macOS 分享备份：待分享的临时文件 URL + 分享面板锚点触发开关。
     @State private var backupShareURL: URL?
     @State private var showingBackupShare = false
@@ -159,29 +159,13 @@ struct LinkSettingsView: View {
             if !backupOnly { validateKey() }
         }
         .onChange(of: autoBackup) { _, enabled in if enabled { AutoBackup.shared.scheduleWrite() } }
-        .onChange(of: showingImportConfirm) { _, isPresented in
-            if !isPresented { pendingImportURL = nil }
+        .sheet(item: $transferFile) { file in
+            TransferPreviewSheet(file: file)
         }
         .onDisappear {
             keyValidationTask?.cancel()
             keyCopyResetTask?.cancel()
         }
-        .platformConfirmDialog(
-            L10n.tr("backup.importTitle", lang: language),
-            isPresented: $showingImportConfirm,
-            message: L10n.tr("backup.importConfirm", lang: language),
-            cancelTitle: L10n.tr("common.cancel", lang: language),
-            actions: [
-                ConfirmAction(title: L10n.tr("backup.importAction", lang: language), isDestructive: true) {
-                    if let url = pendingImportURL {
-                        pendingImportURL = nil
-                        importBackupData(from: url, requestAccess: true)
-                    } else {
-                        importBackup()
-                    }
-                }
-            ]
-        )
         .platformConfirmDialog(
             L10n.tr("backup.restoreTitle", lang: language),
             isPresented: $showingAutoRestoreConfirm,
@@ -376,6 +360,10 @@ struct LinkSettingsView: View {
                 Label(L10n.tr("account.add", lang: language), systemImage: "plus")
             }
             #endif
+            if liveAccounts.contains(where: { retryAccountIDs.contains($0.localId) }) {
+                Button(L10n.tr("account.retrySync", lang: language)) { syncAll(only: retryAccountIDs) }
+                    .disabled(anyAccountSyncing)
+            }
             if let banner {
                 Text(verbatim: banner)
                     .font(.callout)
@@ -395,7 +383,7 @@ struct LinkSettingsView: View {
         Section(L10n.tr("links.backup", lang: language)) {
             Toggle(L10n.tr("links.autoBackup", lang: language), isOn: $autoBackup)
 
-            backupInfoRow
+            BackupFreshnessView(showSize: true)
 
             #if os(macOS)
             WrappingLayout(spacing: 8, lineSpacing: 8) {
@@ -422,7 +410,7 @@ struct LinkSettingsView: View {
                         MacSharingAnchor(isPresented: $showingBackupShare) { [url] }
                     }
                 }
-                Button(L10n.tr("backup.import", lang: language)) { showingImportConfirm = true }
+                Button(L10n.tr("transferUI.open", lang: language)) { importBackup() }
                     .appStandardButton()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -434,7 +422,7 @@ struct LinkSettingsView: View {
             // 规避 sheet 首次弹出为空白、需先弹其他窗「预热」的问题）。
             Button(L10n.tr("backup.export", lang: language)) { prepareBackupShare() }
                 .disabled(isExporting)
-            Button(L10n.tr("backup.import", lang: language)) { importBackup() }
+            Button(L10n.tr("transferUI.open", lang: language)) { importBackup() }
             #endif
             if let statusMessage {
                 Text(verbatim: statusMessage)
@@ -461,23 +449,34 @@ struct LinkSettingsView: View {
             syncing.remove(localId)
             // 账号已不在库里（解绑了）：这轮结果无处可归属，直接丢弃。
             guard accounts.contains(where: { $0.isLive && $0.localId == localId }) else { return }
-            banner = result.isSuccess
-                ? L10n.tr("account.syncDone", [displayName, result.summary.processed], lang: language)
-                : L10n.tr("account.syncFailed", [displayName], lang: language)
+            retryAccountIDs.remove(localId)
+            if result.isRetryable { retryAccountIDs.insert(localId) }
+            banner = result.message(name: displayName, language: language)
         }
     }
 
-    private func syncAll() {
-        let targets = accounts.filter(\.isLive)
+    private func syncAll(only ids: Set<UUID>? = nil) {
+        let targets = liveAccounts.filter { ids?.contains($0.localId) ?? true }
+        let names = Dictionary(uniqueKeysWithValues: targets.map { ($0.localId, $0.displayName) })
+        let order = targets.map(\.localId)
         guard !targets.isEmpty else { return }
         syncing = Set(targets.map(\.localId))
         banner = nil
         Task { @MainActor in
-            let results = await ExternalSyncDriver.syncAll(targets, container: context.container,
+            var results = await ExternalSyncDriver.syncAll(targets, container: context.container,
                                                            language: AppLanguage(localeCode: language))
-            syncing.removeAll()
-            let succeeded = results.values.filter(\.isSuccess).count
-            banner = L10n.tr("account.syncAllDone", [succeeded, results.count], lang: language)
+            syncing.subtract(order)
+            for id in order where results[id] == nil { results[id] = ExternalSyncResult(interrupted: true) }
+            retryAccountIDs.subtract(order)
+            retryAccountIDs.formUnion(results.filter { $0.value.isRetryable }.keys)
+            let values = results.values
+            let counts = L10n.tr("account.syncTotals", [values.filter(\.isSuccess).count,
+                                values.filter(\.partial).count, values.filter(\.skipped).count,
+                                values.filter { $0.error != nil }.count], lang: language)
+            let details = order.compactMap { id in
+                results[id]?.message(name: names[id] ?? "", language: language)
+            }.joined(separator: "\n")
+            banner = counts + "\n" + details
         }
     }
 
@@ -632,59 +631,13 @@ struct LinkSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        importBackupData(from: url, requestAccess: false)
+        transferFile = TransferFile(url: url)
         #else
         // iOS：裸 UIDocumentPickerViewController（DocumentPicker），不走 SwiftUI fileImporter。
         DocumentPicker.present(types: [.gamelogBackup, .json]) { url in
-            self.pendingImportURL = url
-            self.showingImportConfirm = true
+            transferFile = TransferFile(url: url)
         }
         #endif
-    }
-
-    /// 解码并整库替换：读盘/解码/落库失败分型报错（统一走 AutoBackup.importBackup(fromFile:)，
-    /// 与 AirDrop/打开方式入口同一实现，防口径漂移）。
-    private func importBackupData(from url: URL, requestAccess: Bool) {
-        let context = context
-        let language = language
-        Task { @MainActor in
-            statusMessage = L10n.tr("backup.importing", lang: language)
-            do {
-                try await AutoBackup.shared.importBackup(fromFile: url, into: context,
-                                                         requestAccess: requestAccess) { _ in }
-                let importedAccounts = (try? context.fetch(FetchDescriptor<LinkedAccount>())) ?? []
-                let missingCreds = importedAccounts.contains { $0.credentialState == .missing }
-                let missingKey = SteamGridDBClient.sanitizedKey(steamGridDBKey).isEmpty
-                if missingCreds || missingKey {
-                    statusMessage = L10n.tr("backup.importDoneNeedsAuth", lang: language)
-                } else {
-                    statusMessage = L10n.tr("backup.importDone", lang: language)
-                }
-            } catch {
-                NSLog("GameLog import failed: %@", String(describing: error))
-                statusMessage = importFailMessageForUser(error, lang: language)
-            }
-        }
-    }
-
-
-    @ViewBuilder
-    private var backupInfoRow: some View {
-        if let date = AutoBackup.lastBackupDate {
-            let dateText = L10n.date(date, date: .abbreviated, time: .shortened, language: language)
-            let sizeSuffix = L10n.tr("backup.sizeSuffix", [ByteFormat.fileSize(Int64(AutoBackup.lastBackupSize))], lang: language)
-            Text(verbatim: L10n.tr(
-                "backup.lastBackup",
-                ["\(dateText)\(sizeSuffix)"],
-                lang: language
-            ))
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        } else {
-            LText("backup.noBackupYet")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
     }
 
     private func backupNow() {
@@ -693,6 +646,7 @@ struct LinkSettingsView: View {
         AutoBackup.shared.writeNowWithStatus { result in
             switch result {
             case .saved: statusMessage = L10n.tr("backup.nowDone", lang: language)
+            case .jsonOnly: statusMessage = L10n.tr("backup.jsonSaved", lang: language)
             case .busy: statusMessage = L10n.tr("backup.nowBusy", lang: language)
             case .failed: statusMessage = L10n.tr("backup.nowFailed", lang: language)
             }
@@ -733,6 +687,54 @@ struct LinkSettingsView: View {
                 statusMessage = L10n.tr("backup.restoreFailed", lang: language)
             }
         }
+    }
+}
+
+struct BackupFreshnessView: View {
+    let showSize: Bool
+    @Environment(\.appLanguageCode) private var language
+    @ObservedObject private var backup = AutoBackup.shared
+    @State private var snapshot: Result<Date?, Error>?
+
+    private func timestamp(_ date: Date?) -> String {
+        guard let date else { return L10n.tr("backup.noBackupYet", lang: language) }
+        return L10n.date(date, date: .abbreviated, time: .standard, language: language)
+    }
+
+    private var jsonText: String {
+        let date = AutoBackup.lastBackupDate
+        let size = showSize && date != nil
+            ? L10n.tr("backup.sizeSuffix", [ByteFormat.fileSize(Int64(AutoBackup.lastBackupSize))], lang: language)
+            : ""
+        return L10n.tr("backup.jsonDate", [timestamp(date) + size], lang: language)
+    }
+
+    var body: some View {
+        let directory = AutoBackup.backupDir
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: jsonText)
+            switch snapshot {
+            case .success(let date):
+                Text(verbatim: L10n.tr("backup.sqliteDate", [timestamp(date)], lang: language))
+            case .failure:
+                LText("backup.sqliteUnreadable")
+            case nil:
+                Text(verbatim: L10n.tr("backup.sqliteDate", ["…"], lang: language))
+            }
+            if let error = AutoBackup.snapshotCaptureError {
+                Text(verbatim: L10n.tr("backup.sqliteFailed", [error], lang: language))
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .task(id: backup.backupStatusRevision) {
+            let result = await Task.detached(priority: .utility) {
+                Result { try LocalSnapshotBackup.rollingDate(in: directory) }
+            }.value
+            if !Task.isCancelled { snapshot = result }
+        }
+        .id(directory)
     }
 }
 
